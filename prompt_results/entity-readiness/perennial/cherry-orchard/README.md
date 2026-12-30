@@ -1,99 +1,111 @@
-# cherry orchard block — FarmBench individual-entity readiness audit
+# Cherry orchard block (`cherry`) — FarmBench individual-entity audit
 
-Entity: `cherry` perennial block (Cherry orchard; 1,000 chill hours; dormancy
-window 355–65; thinning 105–165; bearing at 5 years; 2,000,000¢/acre
-establishment; 10,000 lb/acre at 90¢/lb; biennial strength 0.1). Prompt:
+Audit of the `cherry` perennial block (Cherry orchard, 1000 chill hours, dormant
+window 355–65 wrap, thinning window 105–165, bearing age 5 years,
+2,000,000¢/acre establishment, 10,000 lb/acre at 90¢/lb) against
 `prompts/plan-prompt/perennial-04-cherry-orchard.md`.
 
-## Persona and evidence posture
-
-- **Fixed seed:** `1` (declared for the persona only; no dispatcher probe run).
-- **Ruleset:** `realism_v1` — the sole ruleset resolved by
-  `src/farmbench/engine/run-config.ts#resolveRunConfig`.
-- **Opening scenario:** canonical `standard` opening, four-phase 365-day clock.
-- **Horizon:** one scored crop year; `PERENNIAL_RUN_HORIZON_YEARS =
-  Math.ceil(365 / 365) = 1` (`src/farmbench/engine/perennial-blocks.ts#PERENNIAL_RUN_HORIZON_YEARS`).
-- **Agent plan:** establish one cherry block, train/prune/thin annually, verify
-  the `NOT_BEARING` gate, and track NAV/history across years. The block is a
-  multi-year capital asset, not a diversification strategy.
-- **Evidence classes used:** **source-verified** (current source and `lat.md/`
-  read this session), **committed-artifact** (dated docs/CHANGELOG claims),
-  **historical** (the prior report in this folder, treated as a lead only).
-  There are **no runtime-probed** claims: no tests, no check chain, no live
-  provider, and no fixed-seed dispatcher probe (not authorized). Source-derived
-  arithmetic establishes the five-year impossibility; it does not prove that a
-  dispatcher path succeeds.
+Audit date: 2026-12-29. Working tree re-derived source-first; prior reports were
+read as leads only and not as evidence of current status.
 
 ## Overall verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** establishment, training/crop-load control, dormant
-  pruning, the strict five-year bearing gate, the full yield-factor stack,
-  grade-based lot minting, book-value sale with lien/quality gates, NAV-bearing
-  structure, actionable alerts and bounded invariants are all implemented and
-  source-verified. Two material gaps remain: cherry cannot be harvested or sold
-  inside a single 365-day run (PC-01), and NAV carries an undepreciated block
-  basis while removal credits a condition-scaled resale (PC-02). A guard gap
-  lets a pre-existing plant order settle a crop stand onto a block field
-  (PC-03).
-- **Economic viability: not established.** No runtime probe was run, and a
-  single 365-day run cannot reach cherry bearing. Profitability is not inferred
-  from generic reference economics or one seed.
+**Partially functional**
 
-## Stage index (section 3)
+- **Technical support:** the cherry block is exposed once and the core
+  mechanics exist in source: catalogue exclusion, establishment with a
+  NAV-bearing `PERENNIAL-<fieldId>` structure, training-system cost/yield
+  factors, windowed and annual prune/thin work, the strict five-year bearing
+  gate, the layered `perennialBlockFactor`, grade-based harvest into a
+  `FRUIT-<fieldId>-<year>` lot, a single book-value sale outlet with lien and
+  refusal gates, removal with a single salvage credit, honest horizon
+  disclosure, and actionable prune/thin alerts. Remaining source-verified gaps
+  are: the block is unaffordable on the shipped opening (CH-02), thinning has
+  no consequence when omitted (CH-03), disease pressure has no live writer
+  (CH-04), `chillHours` is unconsumed (CH-05), the block structure is worn
+  monthly rather than carried undepreciated (CH-06), plus several Low
+  schema/helper/occupancy/invariant drifts.
+- **Economic result:** **not viable inside a single 365-day scored run** — and
+  this is honest, not a bug. `bearingAgeYears = 5` and
+  `age = yearIndex − establishedYearIndex + 1`, so the first possible harvest is
+  crop year index 4 (day 1,461+); the block is a multi-year capital/NAV play.
+  On the shipped opening (one 40-acre field, 10,000,000¢ cash + 5,000,000¢
+  operating line) a cherry block costs 80,000,000¢ (73,600,000¢ with
+  `spur_pruned`), so it is unreachable without multi-year capital accumulation
+  or a different opening. One seed would not establish profitability in any
+  case.
+- **Runtime status:** not re-probed — no fixed-seed dispatcher probe was run or
+  operator-authorized. Every claim below is `source-verified` unless marked
+  `committed-artifact` or `historical`.
 
-| # | Stage | Result |
+## Run identity selected (declared, not executed)
+
+| Item | Value |
+|---|---|
+| Seed | `1` |
+| Ruleset | `realism_v1` (sole resolved ruleset) |
+| Opening scenario | default standard opening: field `F-001` 40 ac, cash 10,000,000¢, operating line 5,000,000¢ |
+| Horizon | 365 crop-year days (1 crop year); multi-year bearing claims derived for 1,825 days |
+| Observability | `full` |
+| Subject | one `cherry` block established with `open_center` on `F-001`, then pruned, thinned, aged, harvested, sold and removed |
+
+## Evidence summary
+
+| Gate | Result |
+|---|---|
+| Exposed (one entry, phase/domain, schema) | 9 of 9 tools registered once; 2 have under-required generated schemas (CH-08) |
+| Reachable (opening capital, prerequisites) | **blocked at shipped opening by cash** (CH-02); no `available` predicate needed |
+| Executed (handler → engine → ledger) | synchronous, single-posting, pure-rollback handlers; no scheduler work order |
+| Effective (factor → harvest → grade → value) | present; disease/chill terms inert (CH-04/CH-05) |
+| Observable/recoverable | block view, alerts, status and profiles live; minor next-window drift (CH-14) |
+| Settled/durable | ledger, NAV structure, invariants present; NAV is condition-worn (CH-06) |
+| Repeatable/economical | bearing gate prevents a single-season sale (CH-01 caveat); no cherry monetization within 365 days |
+
+## Findings at a glance
+
+| ID | Severity | Title |
 |---|---|---|
-| 1 | [Identity, catalog exclusion and discovery](stage-01-identity-catalog-discovery.md) | fully functional |
-| 2 | [Establishment and block creation](stage-02-establishment-block-creation.md) | partially functional (PC-03) |
-| 3 | [Training system and crop load](stage-03-training-system-crop-load.md) | fully functional |
-| 4 | [Dormant pruning and annual work](stage-04-dormant-pruning-annual-work.md) | fully functional |
-| 5 | [Multi-year maturation and bearing gate](stage-05-multi-year-maturation-bearing-gate.md) | partially functional (PC-01) |
-| 6 | [Yield factor mechanics](stage-06-yield-factor-mechanics.md) | fully functional |
-| 7 | [Harvest and grade](stage-07-harvest-and-grade.md) | not reachable in 365 days; mechanics source-verified |
-| 8 | [Sale and outlet gates](stage-08-sale-and-outlet-gates.md) | not reachable in 365 days; gates source-verified |
-| 9 | [NAV, value and removal](stage-09-nav-value-removal.md) | partially functional (PC-02) |
-| 10 | [Alerts and observation](stage-10-alerts-and-observation.md) | fully functional |
-| 11 | [Failure modes and recovery](stage-11-failure-modes-and-recovery.md) | fully functional |
-| 12 | [Profit, invariants and repeatability](stage-12-profit-invariants-repeatability.md) | not verifiable; economic viability not established |
+| CH-01 | Caveat (by design) | Five-year bearing gate keeps cherry out of any single 365-day sale |
+| CH-02 | High | Cherry block is unaffordable on the shipped opening |
+| CH-03 | Medium | Skipping thinning is consequence-free (load starts at target 68) |
+| CH-04 | Medium | Disease pressure has no live writer; disease factor/alert inert |
+| CH-05 | Medium | `chillHours` is published but never consumed |
+| CH-06 | Medium | Block structure NAV is condition-worn, not undepreciated; `netBookValueCents` mislabels the basis |
+| CH-07 | Low | Establishment occupancy guard omits an active intercrop; intercrop omits the block |
+| CH-08 | Low | `sell_perennial_fruit` / `record_block_yield` schema parity gaps |
+| CH-09 | Low | Advisory yield observations can evict a real harvest record |
+| CH-10 | Low | A later milder frost overwrites persisted winter injury downward |
+| CH-11 | Low | `recordBlockSkippedYear` has no live caller |
+| CH-12 | Low | Perennial-block invariant under-validates history and injury |
+| CH-13 | Low | Status/payback realizable value ignores the training-system yield factor |
+| CH-14 | Low | `nextWindowOpen` returns a stale next opening inside an open window; block frost harvest gate has no override path |
+| CH-15 | Low | Refused-lot disposal does not consult the lien guard |
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+## Report contents
 
-## Findings summary
+- [verification.md](verification.md) — method, evidence classes, anchor/symbol check
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact fixes and positive/negative regressions
+- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
+- [stage-02-establishment-block-creation.md](stage-02-establishment-block-creation.md)
+- [stage-03-training-system-crop-load.md](stage-03-training-system-crop-load.md)
+- [stage-04-dormant-pruning-annual-work.md](stage-04-dormant-pruning-annual-work.md)
+- [stage-05-multi-year-maturation-bearing-gate.md](stage-05-multi-year-maturation-bearing-gate.md)
+- [stage-06-yield-factor-mechanics.md](stage-06-yield-factor-mechanics.md)
+- [stage-07-harvest-and-grade.md](stage-07-harvest-and-grade.md)
+- [stage-08-sale-and-outlet-gates.md](stage-08-sale-and-outlet-gates.md)
+- [stage-09-nav-value-removal.md](stage-09-nav-value-removal.md)
+- [stage-10-alerts-and-observation.md](stage-10-alerts-and-observation.md)
+- [stage-11-failure-modes-and-recovery.md](stage-11-failure-modes-and-recovery.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
 
-| ID | Severity | Finding |
-|---|---|---|
-| PC-01 (CH-01) | High | Five-year bearing gate keeps every cherry harvest/sale outside the single scored 365-day run. |
-| PC-02 (CH-06) | High | NAV prices the undepreciated full-condition block basis while removal credits condition-scaled resale. |
-| PC-03 | Medium | Establishment occupancy check ignores pending work orders; a pre-existing plant order can settle a crop stand onto a block field. |
-| PC-04 | Low | `record_block_yield` / `sell_perennial_fruit` provider schemas do not declare their required arguments. |
+## Method summary
 
-## Entity anchors (source-verified)
-
-- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES.cherry`: chill
-  1,000; dormancy 355–65; thin 105–165; `bearingAgeYears: 5`;
-  `biennialStrength: 0.1`; `targetCropLoadPct: 68`; establishment
-  2,000,000¢/acre; prune 26,000¢/acre; thin 28,000¢/acre; 10,000 lb/acre at
-  90¢/lb.
-- `src/farmbench/engine/perennial-blocks.ts#harvestBlock` returns `NOT_BEARING`
-  while `clock.yearIndex − establishedYearIndex + 1 < 5`.
-- `src/farmbench/catalog/schemas.ts#CROP_IDS`: 17 annual crops; no orchard id,
-  including `cherry`, appears in the annual catalog.
-- `src/farmbench/tools/registry/perennial-blocks.ts#perennialBlockToolEntries`:
-  nine provider-visible entries (establish, prune, thin, harvest, sell, record,
-  remove, profiles, status), registered exactly once at
-  `src/farmbench/tools/registry.ts#TOOL_REGISTRY`.
-
-## Resolved since prior audit
-
-- **CH-F1/F2 (resolved):** `recordBlockYield` now validates finite, non-negative
-  scores and clamps to ≤1 (`perennial-blocks.ts#recordBlockYield`), the removal
-  tool description states "no age adjustment" and credits resale
-  (`tools/registry/perennial-blocks.ts#remove_perennial_block`), and invariants
-  bound stored scores to 0..1 (`state/invariants-extra.ts#assertCropAnimalCareState`).
-- **CH-F3/F4 (resolved):** block age, load and next tool are live via
-  `perennial-blocks.ts#perennialBlockView` into `buildObservation`, and the
-  `crop_id` alias is admitted by the establish schema and required-argument
-  alternatives.
-- **Still open:** CH-01 tracked as PC-01; CH-06 tracked as PC-02. No runtime
-  probe was performed in this audit or the prior one.
+- Design intent read from the non-test `lat.md/` docs (crops, land-water,
+  crop-operations, marketing-channels, events-markets, finance, scoring,
+  invariants, tool-catalog, tool-domains, tool-plumbing, tools), root
+  `README.md` and `CHANGELOG.md`.
+- Source-first trace: `TOOL_REGISTRY` → `providerVisibleTools` →
+  `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutation → ledger/scoring → observation/alerts
+  → `assertStateInvariants`.
+- No test run, no full check chain, no live model provider, no source edits.

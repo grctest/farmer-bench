@@ -1,59 +1,59 @@
-# Findings and fixes — `river_bottom_80`
+# Findings and fixes
 
-Re-derived from current `src/` on 2026-12-18. Severity: Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable or major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
+Re-derived on 2026-12-29 from current `src/` for `prompts/plan-prompt/land-02-river-bottom-80.md`. Evidence class: `source-verified` only. No runtime probe.
 
-## Finding counts
+Ranking: Critical / High / Medium / Low.
 
-- Critical: **0**
-- High: **1** (RB-01)
-- Medium: **1** (LAND-D)
-- Low: **1** (L-04, caveat needing runtime confirmation)
+## RB-01 — Acquired river-bottom field loses `flood_risk` features and water setback state (Medium)
 
-No money-mint, harness-crash or duplicate-registration defect was found in the river-bottom path.
+- **Evidence (source-verified)**: both acquisition paths create the parcel's field without copying the catalog parcel's `features` or the derived `distanceToWaterM`:
+  - `buy_land` builds the new field object inline in `src/farmbench/tools/registry/leases.ts` (no `parcelFeatures`, no setback distances).
+  - `fieldForParcel` in `src/farmbench/tools/registry/land-auctions.ts` (used by a won rent/renewal or sale auction) likewise omits `parcelFeatures` and setbacks.
+  - By contrast the scenario builder does persist them (`src/farmbench/engine/scenario.ts` `parcelSetbackDistances` → `withFieldSetbacks`), and `fieldSetbackDistancesFromFeatures` maps `flood_risk` to `distanceToWaterM: 8` (`src/farmbench/engine/water-rights.ts`).
+- **Impact**: after purchasing or winning `river_bottom_80`, `field.parcelFeatures` is `undefined` and `field.distanceToWaterM` is `undefined`. `get_field_status` still shows `floodRisk` because it falls back to the catalog parcel (`observability.ts`), but state-level consumers that read `field.parcelFeatures` or the setback distances lose the flood-risk read: `fieldDecisionProjection`'s `waterService` probes `checkIrrigationFeasibility` with no features (`observe-alerts.ts`), and `fieldWaterSetbackCheck` returns no breach and emits `setback_unknown` (`field-work-irrigation-gates.ts`). An agent that purchases the parcel does not get the same flood-risk enforcement as the opening parcels.
+- **Fix**: in both `leases.ts` (`buy_land`) and `land-auctions.ts` (`fieldForParcel`), spread `parcelFeatures: [...parcel.features]` and apply `withFieldSetbacks(field, fieldSetbackDistancesFromFeatures(parcel.features))` before persisting.
+- **Positive regression**: purchase `river_bottom_80`; then `get_field_status` returns `parcelFeatures: ['flood_risk']` and a state read of `field.distanceToWaterM === 8`; an irrigation order above 20 mm near the stream trips the flood-risk setback breach.
+- **Negative regression**: purchase `hill_quarter_160` (no features); it must not set `distanceToWaterM: 8` and must keep `distanceToWaterM: 60` default behavior with no flood flag.
 
----
+## L-01 — Auction pricing constants are module-private (Low)
 
-## RB-01 — High [source-verified] — acquisition fields lose the persisted `flood_risk` feature
+- **Evidence (source-verified)**: `COMMODITY_CYCLE_MIN`, `COMMODITY_CYCLE_MAX`, `AUCTION_CAP_RATE` and `SOIL_RENT_MULTIPLIER` are non-exported local constants in `src/farmbench/engine/lease-engine.ts`; only the aggregate `LEASE_AUCTION_PRICING` is exported. The values agree with the prompt (0.6/1.4, 0.032, A 1.07). This is a local API drift, not an economic bug.
+- **Fix**: either export the individual constants or document that `LEASE_AUCTION_PRICING` is the only supported accessor.
+- **Positive regression**: a test reads the published object and reproduces `leaseAuctionReserveCentsPerAcre` exactly.
+- **Negative regression**: a caller that imports a removed private constant fails at build time rather than silently drifting.
 
-- **Where:** `src/farmbench/tools/registry/leases.ts#buy_land` (new field literal at lines ~984–994) and `src/farmbench/tools/registry/land-auctions.ts#fieldForParcel` (lines 45–69, called at 487–493). Neither copies `parcel.features` onto the new `FieldState`, nor stamps `distanceToWaterM`; the persisted `LandParcelState` record also omits features. Opening fields get them at `engine/scenario.ts:714` (`parcelFeatures: [...lease.features]`), so the loss is specific to acquired parcels.
-- **Why material:** `river_bottom_80` is defined by `flood_risk` (`catalog/data/parcels.json`, `features: ["flood_risk"]`). After `buy_land` or an auction win the engine truth for the field has no feature key. Engine-only readers that key on `field.parcelFeatures` — `engine/water-operations.ts#servicePivot` (irrigation-system gate, line 680) and `engine/observe-alerts.ts#fieldDecisionProjection` (water advisory, line 3789) — therefore cannot see the feature. **Mitigation found in current source:** provider-facing readers fall back to the catalog (`tools/registry/observability.ts#get_field_status` line 540, `tools/registry/water.ts#set_field_setbacks` line 611, `#get_land_auctions` uses catalog features at lines 235–245), so the agent-visible `floodRisk: true` badge and the 8 m `flood_risk` setback default are preserved. The defect is therefore a **persisted-state ↔ observation divergence / hidden state**, not a fully dead capability — but it is materially misleading because the state the agent reads back from `FieldState` disagrees with the status readout. (Historical lead: prior LAND-A/RB-01.)
-- **Fix (exact):** in `fieldForParcel`, add `features: readonly string[]` to the input type, pass `parcel.features` at the call site (`land-auctions.ts:487–493`), and return `parcelFeatures: [...input.features]` plus `distanceToWaterM: fieldSetbackDistancesFromFeatures(input.features).distanceToWaterM` (or call `withFieldSetbacks`). In `leases.ts#buy_land`, add the same two keys to the new-field literal at lines 984–994 and, in the buyout branch, merge them onto the reused field. Optionally add `features` to `LandParcelState` so the parcel record itself carries its catalog truth.
-- **Positive regression:** after `buy_land`/`bid_on_land_auction` for `river_bottom_80`, `state.fields.find(f => f.parcelId === 'river_bottom_80').parcelFeatures` contains `flood_risk` and `distanceToWaterM === 8` (matching `water-rights.ts#fieldSetbackDistancesFromFeatures`).
-- **Negative regression:** acquiring `hill_quarter_160` (features `[]`) yields `parcelFeatures: []` / catalog default 60 m setback; no feature from another parcel leaks.
+## L-03 — Per-parcel profit is not evidenced (Medium, audit gap)
 
----
+- **Evidence (source-verified)**: there is no per-parcel P&L breakdown; `computeDetailedNav` reports zone/lot/head slices of NAV, not per-parcel realized profit across purchase, rent, inputs, and sale. The prompt's stage 12 reconciliation can only be reasoned from source.
+- **Fix**: add a parcel-level cost/proceeds accumulator (or emit a per-parcel reconciliation row) in the `buy_land`/`sell_land` ledger memo plus the existing `land` ledger account.
+- **Positive regression**: buy then sell `river_bottom_80` and the reconciliation shows purchase + closing = basis, sale proceeds net of closing, and gain/loss matching `parcelCapitalGainSignedCents`.
+- **Negative regression**: a rented parcel (no purchase) must not acquire a purchase basis row.
 
-## LAND-D — Medium [source-verified] — `assertLand` does not guard parcel↔field parity
+## L-04 — Zone-history mirror lags the field history (Low)
 
-- **Where:** `src/farmbench/engine/state/invariants.ts#assertLand` (lines 1659–1673). It checks only "owned parcel has `marketValueCents`" and "leased parcel has no mortgage balance". It never asserts that a field exists for a parcel, that acres/soilClass agree, or that `field.parcelFeatures` matches the parcel's declared features.
-- **Why material:** the nightly invariant gate (`engine/state/invariants.ts#assertStateInvariants`, called from `facade.ts#endPhase` and snapshot reads) therefore cannot catch RB-01 corruption; a flood-risk parcel can carry a featureless field across every tick and year boundary undetected. This is a hidden-state / partial-mechanic gap, not a current money loss.
-- **Fix (exact):** extend `assertLand` (or add a pure `assertParcelFieldParity(state, catalog?)` helper called from the hub) to require, for every parcel, a field with matching `parcelId`, equal `acres` (within `ZONE_ACRES_TOLERANCE`-style epsilon), equal `soilClass`, and — when catalog context is available — `parcelFeatures` superset/equality; leave absent catalog seams neutral so standard opens stay valid.
-- **Positive regression:** a state where a `flood_risk` parcel's field lacks `flood_risk` fails `assertStateInvariants` at the phase boundary.
-- **Negative regression:** a valid owned/leased parcel with its correctly featured field passes; a leased parcel with zero mortgage passes (existing rules preserved).
+- **Evidence (source-verified)**: `zoneHistories` are written from zone `priorCropHistory` in `src/farmbench/engine/field-zones.ts#withFieldZoneHistories`, which runs after the zone commit (`crop-zone-commit.ts`), while `withFieldHistoryOncePerCropYear` writes the field-level record at completion. A read taken before the mirror catches up can show a stale zone series.
+- **Fix**: update `zoneHistories` in the same completion write as `withFieldHistoryOncePerCropYear` (pass the zone record through `withFieldZoneHistories`).
+- **Positive regression**: after harvesting a zone-planted stand, `get_field_status` zone history immediately contains the current year.
+- **Negative regression**: a failed harvest must leave prior zone history unchanged.
 
----
+## L-05 — Advisory-only land-rights helpers stay advisory (not a defect; verified)
 
-## L-04 — Low [source-verified caveat; runtime not re-probed] — zone history is mirrored only on the zoned harvest path
+- **Evidence (source-verified)**: `drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre` are consumed only by the `get_field_status` `landRightsAdvisory` block (`observability.ts`) and post no ledger entries. `cropShareSettlementCents` is consumed by the live `settle_crop_share` scheduler path (`leases.ts`). This matches the documentation, so no fix is required; recorded to close the prompt's proof obligation.
 
-- **Where:** `engine/field-history.ts#withFieldZoneHistories` is called only by `engine/field-zones.ts#createFieldZones` (line 502) and `engine/crop-zone-commit.ts#mirrorHarvestZoneHistories` (line 251, invoked at line 1120). The whole-field completion `engine/crop-completion.ts#applyHarvestCompletion` writes `fieldHistory` via `withFieldHistoryOncePerCropYear` (line 1616) but does not mirror `zoneHistories`.
-- **Why:** a direct whole-field completion on a zoned field can leave `zoneHistories` stale by one season, so a subsequent zoned rotation check reads the older series. The tool layer fans out whole-field verbs on heterogeneous fields into zone operations (`lat.md/tool-domains.md`, `engine/zone-fanout.ts`), so in the normal agent path the practical lag is bounded. Recorded as a low-priority caveat, not a confirmed production defect; no runtime probe was run.
-- **Fix (exact):** call `withFieldZoneHistories` from `applyHarvestCompletion` when `field.zones` is present, using the same `zoneHistoryContributions` the zoned path builds, or route whole-field harvest of zoned fields exclusively through `applyZoneDECommit`.
-- **Positive regression:** after a zoned field's final harvest, `field.zoneHistories[z].at(-1).yearIndex` equals the harvest year for every zone.
-- **Negative regression:** a standard field without `zones` keeps `zoneHistories` absent and its hash unchanged.
+## L-06 — Invariant coverage does not assert persisted parcel features or setbacks (Low)
 
----
+- **Evidence (source-verified)**: `assertStateInvariants` has land (`assertLand`), lease rent, drainage, realism-contract zone checks, and history checks, but no check that an acquired parcel field carries the catalog parcel's `flood_risk` feature or that setback distances stay within `MAX_FIELD_SETBACK_M`. RB-01 would have been caught by such a check.
+- **Fix**: add a land-parcel invariant asserting that a field whose catalog parcel has features carries the same `parcelFeatures` set, and that any setback distance is within `0..MAX_FIELD_SETBACK_M`.
+- **Positive regression**: tampering with a field's `parcelFeatures` fails `assertStateInvariants`.
+- **Negative regression**: a parcel with no catalog features leaves `parcelFeatures` undefined and passes.
 
-## Verified NOT findings (resolved since prior audit)
+## L-07 — Catalog rent reserve and the engine rent gate advertise different numbers (Low)
 
-- **LAND-A/L-01 (prior):** auction pricing constants `SOIL_RENT_MULTIPLIER`, `AUCTION_CAP_RATE`, `COMMODITY_CYCLE_MIN/MAX` are no longer private — published via `lease-engine.ts#LEASE_AUCTION_PRICING` (lines 732–749). The reserve is reproducible by reads. RB-01 (feature loss) is a separate, still-open defect reported above.
-- **LAND-B (prior, out of scope for this parcel):** `startingLeaseBuyoutPricePerAcreCents` still uses the catalog minimum price (`leases.ts:202–213`), but it applies only to `starting_lease: true` parcels. `river_bottom_80` has `purchase_price_cents_per_acre: 520000` and `starting_lease: false`, so this quote path never runs for this entity.
-- **LAND-C (prior):** `get_land_auctions` and `bid_on_land_auction` now compute the same `engineReserveCentsPerAcre` from catalog price + soil class + cycle and disclose `reserveCentsPerAcre`, `engineQuoteCentsPerAcre`, `windowCode` and `daysUntilClose`; the bid refusal names the exact gate. No below-reserve rent can be forged.
-- **LAND-E / L-05 (advisory-only helpers):** `drainageAssessmentCents`, `seedProductionContractCents`, `practicePremiumCentsPerAcre` are read only by `get_field_status` (`observability.ts:620–628`); `leaseEarlyTerminationCents`/`leaseImprovementCompensationCents` are read only by `get_lease_status` (`leases.ts:2085–2099`). Source matches the docs' "advisory quote callers only" claim — no doc/source drift, no finding.
-- **Lease notice/renewal/renegotiation (prompt source-current note):** `expireRentRenegotiationsForState` is live via `obligations-night.ts#leaseRentNight` (`finance-system.ts:168`); `renewLeasesOnNoticeDay` and `settleDueCropShare` run in `lending-night.ts#settlementSweepsNight` (lines 130–131); `request_rent_renegotiation` stores `pending` with the 14-day `RENT_RENEGOTIATION_EXPIRY_DAYS` deadline and `renegotiateLeaseRent` is called by `land-auctions.ts:727`. `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` are live in `lease-engine.ts` (lines 1587, 1630, 1661). None is dead or advisory-only.
-- **Capital gain / down-payment fixes:** `revaluedLandQuoteCents` bounds revaluation to book value + 3%/yr over ≤10 yr; `parcelCapitalGainCents` floors at 0; `parcelMinimumDownPaymentCents` enforces the 80% LTV floor (`leases.ts:851–861`). All live.
-- **Zoned stands reach NAV:** `scoring.ts#cropAssetValues` calls `realism/zone-nav.ts#zoneCropValues` (line 1469).
-- **Setback authority:** `water-rights.ts#MAX_FIELD_SETBACK_M = 1000`, `#fieldSetbackDistancesFromFeatures`, `#withFieldSetbacks`, `community.ts#WATER_SETBACK_NEIGHBOUR_ID` are present and live (`tools/registry/water.ts:612, 682`).
+- **Evidence (source-verified)**: `src/farmbench/catalog/data/land-auctions/auctions.json` gives `auction_river_bottom_rent` `reserve_price_cents: 28000` and `rent_cents_per_acre: 28000`, while the engine gate for a rent lot with a purchase price is `leaseAuctionReserveCentsPerAcre` = round(520000 × 0.032 × 1.07) = 17,805¢/acre (`land-auctions.ts#rentAuctionReserveCentsPerAcre`). `get_land_auctions` returns both `reservePriceCents: 28000` and `reserveCentsPerAcre: 17805`; `bid_on_land_auction` gates on 17,805. The read and the bid agree with each other, but a lot row carrying two different "reserve" numbers can mislead an agent into overpaying (bid 28,000 wins) or misreading the precondition.
+- **Fix**: for rent lots, make `reservePriceCents` carry the same engine per-acre reserve (or rename the catalog field `catalog_reference_rent_cents_per_acre` and publish it as a reference, not a reserve).
+- **Positive regression**: `get_land_auctions` returns `reservePriceCents === reserveCentsPerAcre` for every rent lot, and a bid just below that number is rejected as `AUCTION_BELOW_RESERVE`.
+- **Negative regression**: a sale lot still reports its catalog total reserve and a sale bid below it is rejected.
 
-## Economic verdict
+## Historical caveats cross-checked (not re-reported)
 
-**Not verifiable.** No authorized fixed-seed dispatcher probe was run; catalog provenance for `river_bottom_80` is `estimate`/`low`. Source arithmetic confirms the purchase price (520,000¢/acre × 80 ac = 41,600,000¢; 2% closing = 832,000¢; financed 20% down = 8,486,400¢) and the rent-auction window (days 250–265) fall inside the 365-day horizon, but source-only arithmetic cannot prove profitability or dispatcher success. The scripted reference path is not evidence of this parcel's profitability.
+- L-01, L-03, L-04, L-05, L-06 and RB-01 from the prior audit were re-checked against today's tree; RB-01 remains open in source, L-05 is verified as advisory-only matching docs, and the remainder are audit/documentation gaps as noted above. The formerly dead land-rights/crop-share/lease helpers now have live callers (`cropShareSettlementCents` → `settle_crop_share`; `leaseNoticeRequiredDay`/`missedNoticeRecurrenceDay` → `lease-engine.ts`; `expireRentRenegotiations` → `obligations-night.ts`).

@@ -1,57 +1,64 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** under `--seed 1`, does the agent see whether a grid exists, its cell size and its ruleset
-gating before it relies on cell data?
+**Question:** under `--seed 1`, does the agent see whether a grid exists, its
+cell size and its ruleset gating before it relies on cell data?
 
-## What works (source-verified)
+## What the docs promise
 
-- The single realism mode is stamped on every run: `src/farmbench/engine/run-config.ts#SPATIAL_DEFAULTS`
-  is `{ cellM: 1, zonesEnabled: true, gridEnabled: true }` (:82–86) and
-  `#resolveRunConfig` forces `rulesetId: 'realism_v1'` (:233). Live-caller chain:
-  `facade#createRun` → `run-config#applyRunConfigToState` (:405) → opening state. This matches
-  `lat.md/architecture.md#Rulesets and comparability` and `lat.md/spatial-realism.md#Grid truth`.
-- The opening farm physically carries a grid ref and two zones:
-  `src/farmbench/engine/scenario.ts#buildStartingState` (:729–750) calls
-  `#attachRealismZonesToField` (:414–436), which sets `gridRef` from `#buildGridRefForField` (:507–535)
-  with default `cellM = 1` (:513) and `zones`. Field dimensions are 200 m × 809 m (:711–712).
-- The gate is `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled` (:606–610): true when any field
-  has both `gridRef` and `zones`. With the canonical opening this is true from tick 0.
-- The public read tool exists and is registered: `src/farmbench/tools/registry/grid.ts#gridToolEntries`
-  (:134–257), order 1.7, `domain: 'observe'`, `phase: '*'`, `readOnly: true`, spread into
-  `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (:135). It returns per field:
-  `grid` (the `gridRef`: `cellM`, `widthCells`, `heightCells`, `chunkCells`), `liveGrid`, `activeOrders`,
-  `dirtyZones` and persisted snapshot layer/delta checksums. `gridRef` geometry is present even when the
-  live world is absent, so an agent can learn `cellM: 1` before acting.
-- `liveGridSummary` (:49–132) returns `cellM`, `checksum`, `liveChecksum`, whole-field and per-zone moisture,
-  `lastNightClosed`, LOD state (`ladder: [1,5,10]`, `degraded`, warning, cells/chunks/dirty counts,
-  `fieldQDay`, `qDayByZone`) and zone strips. The dispatcher always supplies the needed context:
-  `src/farmbench/runner/dispatcher.ts#createSession` creates a session `gridWorld` (:431) and the tool
-  context passes `gridWorld` + `rollupCache` (:1546–1547).
-- `lat.md/tool-plumbing.md#Grid observability tool` documents exactly this geometry-only, capped-at-25
-  read surface; no raster array is ever returned.
+- `lat.md/spatial-realism.md#Grid truth`: "There is no standard/realism toggle:
+  `SPATIAL_DEFAULTS` keeps zones and grid on at `cellM: 1`, and
+  `gridTickEnabled` is true when a field carries a grid ref and zones", and
+  "the gate is `gridTickEnabled`: it returns false for `standard` and otherwise
+  requires a field carrying both a grid ref and zones."
+- `lat.md/tool-plumbing.md#Grid observability tool`: `get_grid_status` is the
+  only grid entry; each row exposes `gridRef` geometry (`cellM`, `widthCells`,
+  `heightCells`, `chunkCells`) so an agent cannot reconstruct rasters.
 
-## What is broken / missing for an AI agent
+## What the code does
 
-- **Live raster evidence is not available at orientation time.** Rasters are allocated lazily inside the
-  first live grid tick (`ensureFieldGrid`, see `03-allocation.md`), not at scenario build: `gridRef` is a
-  ref only (`scenario.ts#buildGridRefForField` comment :503–505). Before the first `end_phase`,
-  `get_grid_status.liveGrid` is `null` (grid.ts:53–59) even though `gridRef` is present. An agent that
-  wants to "verify rasters are allocated" must advance a phase first; the tool gives no explicit
-  `allocated: false` reason. This is a small observability gap, not a functional failure.
-- **Ruleset gating is not in the grid tool row.** `get_grid_status` exposes `gridRef.cellM` but not
-  `runConfig.rulesetId` / `spatial.gridEnabled`. The agent infers gating from grid geometry presence;
-  there is no tool result field that says `realism_v1` / `gridEnabled: true`. (`gridEnabled`/`zonesEnabled`
-  are stamped into state but are not consulted by any engine gate — only field shape is; grep of
-  `gridEnabled` shows only run-config, advanced-systems-state and invariants.)
+- `createRun` with seed `1` produces `runConfig.rulesetId === 'realism_v1'` and
+  `state.fields[0].gridRef` built by
+  `src/farmbench/engine/scenario.ts#buildGridRefForField` (default 1 m), plus
+  two zones (`Z-01` 20 ac, `Z-02` 20 ac) attached by
+  `attachRealismZonesToField`. `gridTickEnabled(state)` is `true`.
+- `get_grid_status` (`src/farmbench/tools/registry/grid.ts#gridToolEntries`)
+  returns per field: `grid` (`fieldId`, `cellM: 1`, `widthCells: 200`,
+  `heightCells: 809`, `chunkCells: 64`), `liveGrid`, `activeOrders`,
+  `dirtyZones`, `snapshotLayers`.
+- `liveGrid` is **`null` before the first grid tick** because
+  `gridEntryFor(seed, fieldId, world)` finds no entry until
+  `ensureFieldGrid` runs inside `applyGridTickToState`. The dispatcher does
+  attach `gridWorld`/`rollupCache` (`src/farmbench/runner/dispatcher.ts:1586`),
+  so after one phase `liveGrid` populates (probe 4).
+- `get_field_status` and `buildObservation` expose **no** grid geometry:
+  `mentionsGridRef: false`, `mentionsCellM: false`, `mentionsGrid: false`
+  (probe 1). The observation does carry `zones`/`zoneCount` but not the grid.
+- `gridTickEnabled` (`src/farmbench/engine/spatial/grid-tick.ts:612`) checks
+  only `field.gridRef !== undefined && field.zones !== undefined`. There is no
+  ruleset branch, and `RulesetId` has a single member (`'realism_v1'`,
+  `src/farmbench/engine/state/advanced-systems-state.ts:18`). No tool or
+  observation publishes the ruleset.
 
-## How to fix
+## Runtime evidence (`--seed 1`)
 
-- Add `allocated`/`reason` to `get_grid_status.liveGrid` (e.g. `not-yet-ticked`) so orientation is honest
-  at day 0, or allocate rasters on scenario build via `ensureFieldGrid`.
-- Include `runConfig.rulesetId` and `runConfig.spatial.gridEnabled` in the grid status row so the agent
-  sees the ruleset gate in the same call as the cell size.
+From `probes/probe-01-orientation.seed1.out`:
 
-## Evidence chain
+| Surface | Grid visible? | cellM visible? | Ruleset visible? |
+|---|---|---|---|
+| `get_grid_status` (`grid`) | yes | yes (`1`) | no |
+| `get_grid_status` (`liveGrid`, pre-tick) | null | null | no |
+| `get_field_status` | no | no | no |
+| `buildObservation` | no | no | no |
 
-`run-config#SPATIAL_DEFAULTS` → `scenario#attachRealismZonesToField` → `grid-tick#gridTickEnabled` →
-`registry/grid.ts#gridToolEntries` → `dispatcher#toolContext.gridWorld`. **source-verified**.
+## Verdict
+
+**Observed, with a caveat.** The agent can discover that a grid exists and its
+cell size from `get_grid_status.grid` before relying on cell data, and a 1 m
+grid is always present on `realism_v1`. But:
+
+1. the "ruleset gating" the docs describe does not exist in `gridTickEnabled`
+   (no `standard` branch, no ruleset on any surface) — see finding F2;
+2. the observation / `get_field_status` paths never mention the grid, so an
+   agent that only reads the observation will not know a 1 m raster exists;
+3. `liveGrid` is null until the first phase has ticked — expected, but worth
+   knowing before interpreting `liveGrid: null` as "no grid".

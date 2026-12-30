@@ -1,52 +1,94 @@
-# Consequence audit 01 — consequence state contract
+# Consequence audit — consequence state contract
 
-## Scope
+Static audit of whether a farm failure is represented by persisted, stamped,
+replay-stable state rather than a transient flag, notice or advisory projection.
+Re-derived from current `src/` and non-test `lat.md/` truth on 2026-12-28.
+No `src/`, test, catalog, config or `lat.md/` file was modified. No tests, lint,
+typecheck, `lat check`, full check or live provider were run.
 
-Whether a farm failure is represented by persisted, stamped, replay-stable state rather than a transient flag, notice or advisory projection. Contract surfaces audited: cause identity, severity, progression, spread, persistence, recovery, valuation/refusal, settlement, observability and integrity/replay. The audit is cross-system: individual enterprises appear only as coupling paths.
+## Overall verdict
+
+**Partially functional.**
+
+- **Technical support:** Mostly wired end-to-end. The contract surfaces (cause
+  identity, severity, progression, spread, persistence, recovery, valuation
+  refusal, settlement, observability, integrity) each have a live writer, a live
+  reader, and a documented boundary for the principal paths. Three gaps remain
+  (see `findings-and-fixes.md`): out-of-band field mechanical severity fields
+  have no invariant bound check (F-03), and two cited hardened gates are
+  exported with zero callers (F-01, F-02). Drying clears the wet-holding clock
+  without retaining the prior exposure duration on non-overheated lots (F-04),
+  and `HealthEpisodeState.herdId` has no referential invariant (F-05).
+- **Economic result:** **Not re-probed.** No fixed-seed public-dispatcher probe
+  was executed (not authorized in this pass). Static NAV/ledger settlement
+  paths (`postLedgerEntry`, `computeNav`, `forcedLiquidationNav`,
+  `scoreFarmRun`, `computeDetailedNav`) are source-verified only.
+
+### Verdict split
+
+| Result | Verdict | Basis |
+|---|---|---|
+| Technical support | Partially functional | Source-verified writers/readers on all ten surfaces; F-01..F-05 open |
+| Economic result | Not verifiable (source-only) | No runtime probe authorized; no ledger/NAV run re-executed |
 
 ## Run identity
 
-| Knob | Value |
+| Field | Value |
 |---|---|
-| Seed | `1` (seeds `2`/`3` reasoned from source, not executed) |
-| Ruleset | `realism_v1` (the only ruleset; `resolveRunConfig` forces it) |
-| Opening scenario | `standard` (canonical opening) |
-| Observability / detail | `full`; livestock detail `herd` per the audit default (engine default resolves `individual` — see caveat) |
-| Perturbation | `baseline` |
-| Difficulty | `standard` |
-| Stance | `pragmatist` |
-| Horizon | 365 days; 730 days for carryover claims |
+| seed | `1` (repeat seeds `2`, `3`; no runtime executed) |
+| ruleset | `standard` |
+| opening scenario | `standard` (canonical) |
+| observability | `full` |
+| livestock detail | `herd` |
+| perturbation | `baseline` |
+| difficulty | `standard` |
+| stance | `pragmatist` |
+| horizon | `365` days (carryover `730` days; `realism_v1` only where zone/grid seams matter) |
 
 ## Evidence classes
 
-- **source-verified** — read directly in `src/farmbench/**` in this session.
-- **committed-artifact** — stated by committed `lat.md/`, `README.md` or `CHANGELOG.md` and not contradicted by source read here.
-- **runtime-probed** — none. Runtime was not re-probed; no probe was authorized.
-- **historical** — prior `prompt_results/` audits, used only as leads.
+- **source-verified** — read directly in current `src/` or `lat.md/` (all
+  material claims in this report).
+- **committed-artifact** — a committed goldens/reference delta, used only as an
+  id hint, never as runtime proof.
+- **runtime-probed** — none in this pass.
+- **historical** — prior `prompt_results/` audits, used only to track old
+  findings in `findings-and-fixes.md`.
 
-No claim in this report is runtime-probed. Every gate verdict is source-derived.
+## Scope and method
 
-## Overall verdict: Partially functional
-
-The persisted-state spine is real and enforced: state is immutable-spread with canonical JSON hashing (`src/farmbench/core/canonical.ts#canonicalHash`), snapshots are deduplicated on `(run_id, tick, state_hash)` and re-verified on read (`src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow`), the invariant hub runs on Night close and on every snapshot read (`src/farmbench/engine/state/invariants.ts#assertStateInvariants`), and every tool result passes the hub plus the catalog-reference ban before commit (`src/farmbench/runner/dispatcher.ts#invokeToolCore`). Cause-bearing records carry absolute year/day stamps (`HealthEpisodeState.startedYearIndex`, `NoticeState.yearIndex`, `WorkOrderState.pausedYearIndex`).
-
-The contract is not complete: one High, three Medium and three Low gaps remain where a persisted consequence is either not carried to the entity that inherits it, cleared by evidence not bound to it, or not applied by settlement.
-
-## Technical-support result
-
-**Sound.** The hash/persistence/invariant/dispatcher chain fails closed at every sampled boundary: a handler cannot commit unbalanced ledger, catalog aliasing, unsafe integers or malformed seams; a snapshot cannot load with a mismatched digest; a replay of the same seed is addressed by `(seed, stream, day, phase, index)`. No sampled path produces a harness fault.
-
-## Economic result
-
-**Partially sound.** Consequences are priced and NAV-visible, but:
-- a material-vector sale block can be shed by herd replacement after the 14-day marker window, and open episodes have no clearance writer (F-01-02, High);
-- a colony residue flag can be cleared from an unrelated honey lot's stale passing test (F-01-05, Medium);
-- same-tick treatments collide on one id, so precision history is replaced (F-01-06, Medium);
-- deep-compaction carryover is disclosed as a settlement input but never written into state, so NAV prices the undecayed value (F-01-01, Medium).
+- Every cited `src/farmbench/...#Symbol` was resolved against the current tree
+  and checked for caller chains; every cited `lat.md` path was read.
+- `tool-catalog.md`, `tool-plumbing.md` and `tools.md` were treated as the
+  current implementation map, never as proof of runtime behavior.
+- `plans/`, `future_plans/` and old prompts were not used to establish status.
+- Field-level failure, degradation, spread and boundary checks were traced across
+  herds, fields, inventory lots, work orders, finance and observation.
 
 ## Coverage caveats
 
-- Source-only audit across a large engine: a claim is made only for the symbols cited. No runtime success is claimed.
-- No inventory lot-split writer exists in current source, so the "cause survives lot split" clause is reported as a coverage gap, not as passing.
-- The engine's `resolveLivestockDetail` defaults to `individual`; the audit records `herd` as the prompt default but all claims here are detail-independent state-contract claims.
-- `prompt_results/` prior reports are historical; they were re-checked against current source, never trusted.
+- The prompt cites `src/farmbench/engine/weather.ts#assertFrostHarvestGateParity`
+  and `src/farmbench/engine/enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict`
+  as hardened gates, but neither has a caller in `src/` (F-01, F-02).
+- `assertStateInvariants` validates many domain seams; field `compaction`,
+  `deepCompaction`, `sprayDamage` and `phosphorusStratification` are not in the
+  hub's field-domain checks (F-03). Writers currently clamp, so this is a
+  defense-in-depth gap rather than a demonstrated live defect.
+- Realism-only zone/grid seams (`zoneSpray`, `gridQuality`) were checked only
+  for shape ownership; no `realism_v1` runtime was launched.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

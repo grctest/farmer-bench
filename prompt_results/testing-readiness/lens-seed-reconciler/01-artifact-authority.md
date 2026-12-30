@@ -1,32 +1,22 @@
-# 01 - Artifact authority
+# Profitable flags and artifact authority
 
-Authority: `docs/reference/scripted-year-baseline.json` over prose (`lat.md/validity-evidence.md#Counterfactual lens harness`, `lat.md/scoring.md#NAV and counterfactual evidence`).
+Artifact-side `profitable` flags were compared with a fresh 365-day scripted season for each published seed. Evidence: `runtime-probed` (seeds 1–3) and `artifact-derived`.
 
-## What the artifact records (committed-artifact)
+## Recorded vs recomputed attempts
 
-- `seeds`: `["1","2","3"]`.
-- `attempts`: seed 1 `profitCents` -23,045,970; seed 2 -27,508,202; seed 3 -16,597,981; all `profitable: false`; distinct `finalHash` per seed.
-- `lensCounterfactuals`: 120 entries. Every entry has `seed: "3"`, `pass: true`, `deltaCents > 0`, and a `carefulHash` different from its `controlHash`. 55 are environmental and 65 sales specs per `lat.md/validity-evidence.md` line 21.
-- There is **no per-lens `profitable` flag**; profitability exists only on the three attempt rows.
+| Seed | Outcome (art / rec) | Opening NAV (art / rec) | Terminal NAV (art / rec) | Profit (art / rec) | `profitable` (art / rec) | Hash match |
+|---|---|---|---|---|---|---|
+| `1` | `completed` / `completed` | 35,110,638 / 22,178,500 | 12,064,668 / 9,068,938 | −23,045,970 / −13,109,562 | `false` / `false` | **no** |
+| `2` | `completed` / `bankrupt` | 35,110,638 / 22,178,500 | 7,602,436 / −1,622,123 | −27,508,202 / −23,800,623 | `false` / `false` | **no** |
+| `3` | `completed` / `completed` | 35,110,638 / 22,178,500 | 18,512,657 / 15,880,831 | −16,597,981 / −6,297,669 | `false` / `false` | **no** |
 
-## Sampled replay against current source (runtime-probed)
+- Artifact `attempts[0..2]` (seed 1, 2, 3) all carry `profitable: false`, `harvestedCropLots: 0`, and the hashes listed in [05-terminal-hashes.md](05-terminal-hashes.md).
+- Recomputed `profitCents = terminalNavCents - openingNavCents` matches `scoreFarmRun` (`src/farmbench/engine/scoring.ts#scoreFarmRun`, line 1464: `profitCents = terminal.total - opening.total`; line 1470: `profitable: profitCents > 0`). Every recomputed season is still unprofitable (`profitCents < 1`), so `PUBLISHED_PROFITABILITY_FLOOR_CENTS` (1¢, `scripts/reference-year-common.ts#PUBLISHED_PROFITABILITY_FLOOR_CENTS`) agrees with the boolean in both directions.
+- The artifact has **no per-lens `profitable` field**. Each of the 120 `lensCounterfactuals` entries has only `lens`, `seed`, `metric`, `deltaCents`, `carefulHash`, `controlHash`, `pass`, and (for 7 of them) `proxy`. Profitability is a seed-level fact (`attempts[].profitable`); the prompt's "each lens's recorded `profitable` flag" is therefore interpreted as the seed flag attached to the lens entry (`seed: "3"`).
 
-Method: `runLensCounterfactual(lens, recordedSeed)` then `publishLensCounterfactual`, compared field by field with the artifact entry. Same call shape as `scripts/check-reference-year.ts#boundedLensCounterfactuals` (79-88), except the seed was passed explicitly.
+## Verdict
 
-| Artifact index | Lens | Recorded delta | Replayed delta | Drifted fields |
-|---|---|---|---|---|
-| 0 | heavy-rain-crusting-farmer | 54,392 | 52,440 | deltaCents, carefulHash, controlHash |
-| 1 | rainfall-regime-farmer | 142,479 | 131,624 | deltaCents, carefulHash, controlHash |
-| 60 | macro-coupling-farmer | 14,952 | 14,952 | carefulHash, controlHash |
-| 119 | 65-oilseed-sunflower-buyer-farmer | 13,948 | 13,948 | carefulHash, controlHash |
+The `profitable` booleans match after replay (all `false`), but the seasons they describe do not: all three required seasons opened 12,932,138¢ lower, seed 2 changed outcome to `bankrupt` (terminal NAV negative), and all three terminal hashes differ. This is an artifact-drift failure, not a profitability-flag failure.
 
-`pass` stayed `true` and every delta stayed positive in the sample. A second replay of lens 119 produced the identical delta and both identical hashes (deterministic), which rules out run-to-run flakiness and points at a stale committed artifact.
+No dispatcher tool rejection codes apply to this replay (it runs the scripted driver directly); the floor check produced no problems because `profitable` and `profitCents` agree on both sides.
 
-`scripts/check-reference-year.ts` compares precisely these fields through `src/farmbench/runner/scenario-library.ts#assertLensCounterfactualDelta` (989-1022), so a full `bun run reference:check` would report drift for these entries. That full check was not run (it replays 120 lens pairs plus three scripted years; see the brief's compute restriction).
-
-## Authority chain (source-verified)
-
-- `src/farmbench/runner/scenario-library.ts#publishLensCounterfactual` (966-986) trims a result to the published fields, retaining `proxy` and `pass`.
-- `src/farmbench/validity/counterfactual.ts#multiSeedLensResults` (355-420) derives `pass` only from a measured positive delta; an unmeasured pair is `synthetic` and cannot pass (410-411).
-- `src/farmbench/validity/evidence.ts#buildValidityEvidence` (116-185) maps supplied sections into the V1-V13 evidence shape; the lens sweep is folded into `runtimeReprobe` through `personaLensSweepEvidence` (170-177), and a missing section is omitted rather than passed.
-- `src/farmbench/validity/gates.ts#evaluateReference` (932-944) checks V5 on the clock contract (`REFERENCE_TICKS`), finite NAV and viability; it does not re-hash the lens artifact, so the drift is caught by the reference-check script rather than the V5 gate.

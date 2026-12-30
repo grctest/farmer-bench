@@ -1,6 +1,7 @@
 /** Builds the canonical opening farm state from the run's loaded catalogs. */
 import type { LoadedCatalogBundle } from '../catalog/loader.ts';
 import { uniform } from '../core/rng.ts';
+import { LIVE_NORMAL_ANNUAL_PRECIP_MM } from './calibrated-weather.ts';
 import { initialClock } from './clock.ts';
 import { createNeighbourState } from './community.ts';
 import { buildStripField, legacyToolGuard } from './crop-zones.ts';
@@ -20,9 +21,15 @@ import {
 import { fuelCapacityFor } from './machinery-system.ts';
 import { createMarketState, marketCrop } from './markets.ts';
 import { COUNTERPARTY, createReputationState } from './reputation.ts';
-import { createSoil, type SoilState } from './soil.ts';
+import {
+  coverFractionForField,
+  createSoil,
+  erosionLossKgHaPerYear,
+  type SoilState,
+  slopePctForField,
+} from './soil.ts';
 import { initialStoneLoadForTexture } from './soil-grading.ts';
-import { gridGeometryFor } from './spatial/grid.ts';
+import { buildFieldGridRef } from './spatial/field-grid-ref.ts';
 import type {
   RulesetId,
   SpatialCellM,
@@ -435,7 +442,9 @@ function parcelSetbackDistances(features: readonly string[]): {
   return {
     distanceToWaterM: features.includes('flood_risk') ? 8 : 60,
     distanceToWellM: features.includes('home_yard') ? 45 : 60,
-    distanceToHouseM: features.includes('home_yard') ? 25 : 60,
+    // The opening layout must clear the 90 m calibrated manure house setback
+    // so the sole starting field is not permanently in breach.
+    distanceToHouseM: features.includes('home_yard') ? 90 : 120,
   };
 }
 
@@ -492,28 +501,7 @@ export function buildGridRefForField(input: {
   readonly lengthM: number;
   readonly cellM?: SpatialCellM;
 }): GridRef {
-  const cellM = input.cellM ?? 1;
-  if (cellM !== 1 && cellM !== 5 && cellM !== 10) {
-    throw new RangeError('grid cellM must be one of 1, 5, 10.');
-  }
-  if (
-    !Number.isFinite(input.widthM) ||
-    input.widthM <= 0 ||
-    !Number.isFinite(input.lengthM) ||
-    input.lengthM <= 0
-  ) {
-    throw new RangeError('field dimensions must be finite and positive');
-  }
-  const geometry = gridGeometryFor(input.widthM, input.lengthM, cellM);
-  return {
-    fieldId: input.fieldId,
-    cellM,
-    originEastingM: 0,
-    originNorthingM: 0,
-    widthCells: geometry.cols,
-    heightCells: geometry.rows,
-    chunkCells: 64,
-  };
+  return buildFieldGridRef(input);
 }
 
 // @lat: [[engine-support#Engine support utilities#Scenario and seed commitment]]
@@ -709,6 +697,12 @@ export function buildStartingState(
     trafficable: true,
     gddAccrued: 0,
     soil,
+    erosionLossKgHa: erosionLossKgHaPerYear({
+      slopePct: slopePctForField({ soilClass: lease.soil_class }),
+      annualRainMm: LIVE_NORMAL_ANNUAL_PRECIP_MM,
+      coverPct: coverFractionForField({}),
+      residueKgHa: 0,
+    }),
     stoneLoad: initialStoneLoadForTexture(
       soil.texture,
       uniform('farmbench', 'scenario', 0, 'stone-load:F-001', 0),

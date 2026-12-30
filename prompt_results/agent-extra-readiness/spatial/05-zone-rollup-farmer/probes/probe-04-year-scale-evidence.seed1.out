@@ -1,0 +1,47 @@
+{
+  "calendar": {
+    "DAYS_PER_CROP_YEAR": 365,
+    "PHASES_PER_DAY": 4,
+    "TICKS_PER_CROP_YEAR": 1460,
+    "GRID_TICKS_PER_YEAR": 1460,
+    "gridMatchesCalendar": true
+  },
+  "realismBench": {
+    "seed": "1",
+    "mode": "full-year",
+    "ticks": 1460,
+    "gridEnabled": true,
+    "cellM": 1,
+    "cells": 161800,
+    "zonesEnabled": true,
+    "gridNightCloseRuns": 365,
+    "finalStateHash": "a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8"
+  },
+  "realismBaseline": {
+    "seed": "1",
+    "label": "full-year-single-mode-v1",
+    "ticks": 1460,
+    "finalStateHash": "a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8",
+    "sameFinalHashAsBench": true
+  },
+  "scriptedReferenceYear": {
+    "ruleset": "standard",
+    "days": 365,
+    "seeds": [
+      "1",
+      "2",
+      "3"
+    ],
+    "seedOne": {
+      "seed": "1",
+      "outcome": "completed",
+      "openingNavCents": 35110638,
+      "terminalNavCents": 12064668,
+      "profitCents": -23045970,
+      "profitable": false,
+      "harvestedCropLots": 0,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    }
+  },
+  "limitation": "Full 365-day live dispatcher run not executed in this pass; year-scale evidence comes from the committed seed-1 artifacts above plus source-verified live wiring."
+}

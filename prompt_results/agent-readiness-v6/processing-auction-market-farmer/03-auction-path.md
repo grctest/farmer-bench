@@ -1,36 +1,36 @@
-# Stage 3 — Auction path (`manage_livestock action=auction`)
+# Stage 3 — Auction path
 
-**Stage verdict: fully functional with one Medium compliance-consequence defect (PA-05).** The live ring runs seeded bids against an engine reserve, charges commission/yardage/shrink once, enforces transport welfare and the shared sale gate, ignores caller economics, and posts immediate cash. All claims are **source-verified**; no runtime probe.
+**Stage verdict: Functional.** Auction is reachable, prices from persisted herd state, ignores caller economics, applies commission/yardage/shrink/transport, gates on the shared sale gate, and posts cash immediately. Failure (`AUCTION_UNSOLD`) leaves state unchanged.
 
-## Evidence matrix
+## Endpoint
 
-| Required capability | Public tool / action | Registration / availability | Handler + engine symbol | Evidence class |
-| --- | --- | --- | --- | --- |
-| Auction action | `manage_livestock action=auction` | `livestock.ts#livestockToolEntries` → `registry-livestock-depth.ts#manageLivestockDepth` line 269; advertised in `MANAGE_LIVESTOCK_ACTIONS`; phase of `manage_livestock`, livestock domain | source-verified |
-| Integer head scope | `headCount` alias `head`, `Number.isSafeInteger`, `headCount > herd.head → INSUFFICIENT_INVENTORY` | lines 270-284 | source-verified |
-| Seeded bids + reserve | `auctionBidsForState` → `auctionBidsAtSpread`; reserve `0.85 × welfare-adjusted book value` | engine `livestock-processing.ts#auctionBidsForState` (line 1193), `#auctionBidsAtSpread` (line 1156); tool constants `AUCTION_RESERVE_FRACTION=0.85`, `AUCTION_SHRINK_PCT=2.5` (depth lines 88-89) | source-verified |
-| Commission / yardage / shrink | `auctionFeeSchedule` + `cullSettlementCents` | engine `livestock-processing.ts#auctionFeeSchedule` (line 541), `#cullSettlementCents` (line 590), `#auctionSale` (line 678) | source-verified |
-| Transport welfare | `transportWelfare` + `transport.payoutMultiplier` | depth lines 347-370, 411-432 | source-verified |
-| Caller price rejection | `bidSpreadFraction`, `reserveCentsPerHead`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct` echoed in `ignoredArgs` | depth lines 396-402 | source-verified |
-| Immediate cash | `livestockSaleBookValueEntries(..., proceedsAccountId:'cash')` + `postLedgerEntry` + `cashCents = accountBalanceCents(ledger,'cash')` | depth lines 459-481 | source-verified |
-| Processor-net comparison | result publishes `netCents`, `feeCents`, `spreadCents`, `winningBidCentsPerHead`, `settlement` | `AuctionResult` (`livestock-processing.ts` lines 659-675) | source-verified |
+- `manage_livestock action=auction` — tool registered in `livestockToolEntries` (`src/farmbench/tools/livestock/livestock.ts:131`), phase `M/A/E`, `available: livestock.length > 0`, `prerequisite: 'livestock'`; dispatched through `manageLivestock` → `manageLivestockDepth` (`registry-livestock-depth.ts:270`). Evidence: **source-verified**.
+- Schema: closed fallback admits `action`, `herdId`/`herd_id`, `headCount`/`head`/`head_count`, `transport`/`transportCondition`, `transportHours`/`hours`, `premiumChannel`; caller pricing keys are accepted only so they can be echoed as `ignoredArgs` (`bidSpreadFraction`, `reserveCentsPerHead`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct`).
 
-## Complete trace
+## Trace
 
-**Exposed.** `auction` is one action of the single registered `manage_livestock` tool; no duplicate tool name exists. The schema for `manage_livestock` admits `action`, `head`/`headCount`, `herd_id`, `transportCondition`, `hours`, etc. (`input-schema-fallbacks.json tools.manage_livestock`). The action is advertised in `MANAGE_LIVESTOCK_ACTIONS` and dispatched by the depth layer after core/feed/water handlers return `null` (`tool-plumbing.md#Tool plumbing#Livestock action tables`; `registry-livestock.ts` layered dispatch).
+1. Integer head validation: `headCount` from `headCount`/`head`; `VALIDATION_ERROR` if non-positive/non-integer, `INSUFFICIENT_INVENTORY` if `> herd.head`. This is live in `manageLivestockDepth` before any head mutation.
+2. `livestockSaleGate(state, { herd, ordinal, currentTick, allowImmatureLiveSale: true })` (`livestock-sale-gate.ts:494`). It enforces clinical sickness, working-animal, arrival standstill, quarantine, material-vector episodes, reportable standstill/control zone, cohort/individual withdrawal, deadstock, certificate, and broiler maturity (maturity skipped for the live auction due to `allowImmatureLiveSale`). Evidence: **source-verified**.
+3. `lotFoodSafetyBlock` over lots matching `CULL_PRODUCT_BY_SPECIES[species]`; a quarantined/unsafe lot lot blocks before sale.
+4. Bid base: `auctionBookValueCentsPerHead` — catalog meat product base price per lb × live weight lb × 0.74, with genetics premium/discount and a condition factor `0.85 + (condition-1)/4*0.3`; falls back to herd book value only when no catalog price exists. Sheep apply `sheepCarcassGradeForHerd` × `gradeMultiplier`.
+5. Welfare: `herdWelfare` score; `welfarePremiumMultiplier` applied to the base. Transport: `transportWelfare({ condition, hours, head, welfareScore })`; default condition `standard`, hours 4; non-`careful|standard|poor` rejected `VALIDATION_ERROR`.
+6. Bid ladder: `auctionBidsForState` (`livestock-processing.ts:1233`) → spread `auctionSpreadFractionForState` (`AUCTION_BID_SPREAD_FRACTION = 0.16` scaled by persisted `livestock_buyer` standing, 0.5–1.0 of the base spread). Draws come from the seeded `uniform(seed,'livestock', day, rngPhaseCoordinate(yearIndex, phase, 'auction', herdId), index)` stream. Caller cannot set the spread.
+7. Reserve: `AUCTION_RESERVE_FRACTION = 0.85` of the welfare-adjusted base. `auctionSale` (`livestock-processing.ts:718`) picks the highest bid; below reserve returns `sold: false, reason: 'RESERVE_NOT_MET'`; empty ladder returns `'NO_BIDS'`.
+8. Settlement: `feeSchedule = auctionFeeSchedule`)` (`AUCTION_BASE_COMMISSION_BPS = 200`, `AUCTION_YARDAGE_CENTS_PER_HEAD = 150`; repeat seller −25 bps floor 100; `premiumChannel` +50 bps) → `auctionSale` → `cullSettlementCents` (`gross = bid × head`, `commission = round(gross × bps/10000)`, `yardage = 150 × head`, `shrink = round(gross × 2.5%)`, `net = round((gross − fee − shrink) × transportMultiplier)`).
+9. Posting: `auctionSale` success removes head via `removeHeadAndValue` (`{status:'sold'}`), appends a `sale` movement (with removed animal ids capped at 500), and posts `livestockSaleBookValueEntries(valueRemovedCents, { proceedsCents: netCents, proceedsAccountId: 'cash' })` → cash is debited immediately. Evidence: **source-verified**.
+10. Failure path: `AUCTION_UNSOLD` returns the original `state` with the `auctionSale` result (`sold`, `winningBidCentsPerHead`, `reason`), no head removed and no ledger entry. Evidence: **source-verified**.
 
-**Reachable.** No market-maturity gate is applied: `livestockSaleGate` is called with `allowImmatureLiveSale: true` (depth line 289), so an early, lighter animal can be sold at its live value. All structural gates remain (stage 4). Unknown herd, non-integer head and over-inventory are rejected before any mutation.
+## Caller-trust checks
 
-**Executed.** Bids are drawn from the seeded `uniform(seed,'livestock',day,rngPhaseCoordinate(...),index)` stream (depth lines 371-385), spread by persisted buyer standing via `auctionSpreadFractionForState` (`livestock-processing.ts` line 466). `auctionSale` selects the highest bid (tie-broken by `compareCodeUnits`), refuses when below the 85% reserve (`RESERVE_NOT_MET`) or with no bids (`NO_BIDS`), then delegates the single fee/spread calculation to `cullSettlementCents`. Wool/sheep lots use `sheepCarcassGradeForHerd` × `gradeMultiplier` before the ring. On a win, `removeHeadAndValue` retires head, `appendHerdMovement` records `kind:'sale'` with the buyer id and animal ids, and a balanced ledger entry moves `valueRemovedCents` and `result.netCents` to `cash`.
+- Prices: bid base is state/catalog-derived; `reserveCentsPerHead`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct`, `bidSpreadFraction` are ignored and echoed. `transportHours` is a caller knob but only affects `transportWelfare` (which is a legitimate transport condition cost, not a price form). `premiumChannel` only changes the published fee schedule (+50 bps), not a fabricated price.
+- Quantities: safe-integer checks and `headCount <= herd.head`.
+- Non-destructiveness: unsold auction and all gate rejections return prior state (the only state mutation on a rejected path is a once-keyed standstill-evasion fine from `postEvasionFine`, which is deliberate and disclosed).
 
-**Effective.** Every monetary input is caller-untrusted: `AUCTION_RESERVE_FRACTION`, `AUCTION_SHRINK_PCT`, `auctionFeeSchedule.commissionBps` (base 200 bps, 25 bps repeat-seller discount, +50 premium channel) and the standing-derived spread are engine-owned. The result exposes the full `CullSettlement` breakdown and the applied spread so the agent can compare the ring against `send_to_processing` net proceeds. The only caller lever is `premiumChannel: true`, which *raises* commission — it cannot mint value.
+## Stage gates
 
-**Observable and recoverable.** `AUCTION_UNSOLD` returns the full `AuctionResult` (`reason`, winning bid, reserve) for diagnosis, but it returns the pre-gate `state` (PA-05). Retry is safe: no head or cash moved, and the gate's structural reasons are available through the shared codes.
-
-**Settled and durable.** Auction cash posts synchronously once per sale; no scheduled item is created, so no Night receivable is pending. Head/value removals and the movement record survive the next tick and are included in NAV via `livestockNavValueCents` and the ledger cash mirror.
-
-**Repeatable and economical.** A second auction on a later day works; repeat sellers earn the lower commission by `herd.movements.some(kind==='sale'|'processing')` (depth lines 388-395). Guard paths (`NO_BIDS`, `RESERVE_NOT_MET`, gate refusal) leave head and cash untouched.
-
-## Defect localized here
-
-- **PA-05 (Medium):** depth `registry-livestock-depth.ts` line 433-439 returns `{ state, code:'AUCTION_UNSOLD', data: result }` — the original `state`, not `gate.state`. When `livestockSaleGate` posted an unreported-movement evasion fine (`sale-gate.ts` lines 740-746), that ledger fine is silently discarded on an unsold ring. The gate-blocked branch at line 291 correctly returns `gate.state`, so the loss is specific to the downstream unsold path.
+- Exposed: yes; single registration; closed schema.
+- Reachable: yes.
+- Executed: yes — dispatcher → handler → engine settlement → ledger → observation.
+- Effective: yes — commission, yardage, shrink, welfare, transport and grade all change net proceeds.
+- Observable/recoverable: yes — `AUCTION_UNSOLD` carries the bid data and reason; retry is safe (no mutation).
+- Settled/durable: cash posts immediately through the ledger and cash mirror, movement is logged.

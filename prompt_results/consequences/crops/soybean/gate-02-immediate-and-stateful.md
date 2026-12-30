@@ -1,20 +1,45 @@
 # Gate 2 — Immediate and stateful
 
-**Verdict: Pass.** Each soybean omission's first effect lands in persisted state, not in prose: a stand with a changed population/quality, a field with changed soil water/N, a pest pressure record, a work order with a persisted effect, or a harvested lot with grade and moisture.
+**Verdict: Fully functional.** Every prompt-named omission mutates a persisted field, stand, lot, work-order or soil value on its first settlement. Exception: planting-time frost cannot reach its gate (F1), so that one trigger has no first mutation.
 
-| Trace item | Soybean evidence |
-|---|---|
-| Public tool/action and schema | `plant_field`, `spray_field`, `harvest_field`, `irrigate_field`, `store_grain`. |
-| Registration and availability predicate | `TOOL_REGISTRY` → `availableToolsForState` (phase `M/A/E`, no prerequisite for these crop tools). |
-| Handler | `registry-work-order-planting.ts#createPlantingWorkOrder`; `registry-work-orders.ts#createSprayWorkOrder`; `registry-work-order-harvest.ts#createHarvestWorkOrder`; `registry/field-work.ts#fieldWorkToolEntries`. |
-| Engine mutation | `crop-completion.ts#applyPlantCompletion` writes `cropStand` via `phenology.ts#createCropStand`, with `populationFactor` reduced by `effectData.frostStandFailed ? 1 - failedStandRisk : 1` and `seedQuality` from seedbed × rotation; `crop-completion-harvest.ts#applyHarvestCompletion` mints the graded lot through `harvest.ts#harvestToInventory`; `crop-operations.ts#applySprayWorkOrder` stamps carryover/residue/resistance. |
-| Scheduler/Night caller | `scheduler/index.ts#createSchedulerSystem` → `crop-completion.ts#applyCropWorkOrderCompletion`; `agronomy.ts#createAgronomySystem` advances the stand each tick. |
-| Persisted state | `cropStand` (`stage`, `gddAccrued`, `populationFactor`, `cumulativeQuality`, `infectionPressure`, `shatterPct`, `soilNutrientUptakeKgHa`), `field.soil`, `field.fieldHistory`, inventory lot (`quantity`, `moisturePct`, `grade`, `storageQuality`, `wetHoldingHours`). |
-| Observation/alert | `get_field_status` projects the stand; `buildObservation` includes field/alert slices (`observe.ts`, `observe-alerts.ts`). |
-| Recovery action | Replant (`plant_field` with `replant` on a failed stand), spray, dry, terminate (failed/cover). |
-| Buyer/disposal gate | The harvested lot's persisted grade/moisture feed `effectiveGradeForLot` and `settledLotPriceCents`. |
-| Ledger/NAV settlement | Seed and harvest cost post at completion (`postLedgerEntry`); the stand and lot enter `computeNav`. |
-| Exact source symbol | `crop-completion.ts#applyPlantCompletion`; `crop-completion-harvest.ts#applyHarvestCompletion`; `harvest.ts#harvestToInventory`; `phenology.ts#advanceCropStandTick`. |
-| Evidence class | source-verified. |
+Evidence class: `source-verified`. Run identity as in [README.md](README.md).
 
-Concrete first effects: a frost-exposed late planting that draws `frostStandFailed` thins `populationFactor` at completion (`plantingFrostStandFails`); a mature stand left standing accrues `shatterPct` every Night (`phenology.ts`); a too-fast combine changes `crackedGrainPct`/dockage and stamps `combineLossApplied`; damp beans in a bin get a persisted `wetHoldingHours`/`wetHoldingLimitHours` clock and a `storageQuality` record, then Night shrink. Each is durable state, not a warning.
+## Required trace tuple
+
+| Element | Soybean evidence | Symbol | Evidence |
+|---|---|---|---|
+| Public tool/action | `plant_field`, `spray_field`, `harvest_field`, `manage_storage`, `sell_spot`, `settle_elevator`, `settle_specialty_contract` | `fieldWorkToolEntries`, `storageToolEntries` | source-verified |
+| Handler | `createOperationWorkOrder`; `applyCropWorkOrderCompletion`; `applyHarvestCompletion`; storage handlers | `crop-completion.ts:1743`, `crop-completion-harvest.ts:666` | source-verified |
+| First persisted mutation | See table below | — | source-verified |
+| Scheduler / Night caller | `runTick` runs agronomy → stand/GDD/stress → harvest settlement on completion; Night storage pass runs `advanceWetHoldingClocks`, `grainNightShrinkLoss`, `grainGradeAfterStorageDays` | `runTick` (`tick.ts:83`) | source-verified |
+| Persisted state | `cropStand` (`stage`, `gdd`, `cumulativeQuality`, `infectionPressure`, `shatterPct`, `frostDamagePct`, `floweringHotDays`, `pollinationPct`), `soil`, `weedSeedbank`, `compaction`, `inventory` lot (`moisturePct`, `grade`, `storageQuality`, `wetHoldingHours`), `workOrders`, `ledger` | `FarmState` | source-verified |
+| Observation / alert | Field alerts from `observe-alerts.ts`; lot readouts in `observe-views-slices.ts` (`siloHeatingRisk`, `wetHoldingLimitHours`) | `buildObservation` | source-verified |
+| Recovery | replant, spray, `dry_batch`/`aerate`, disposal | see Gate 7 | source-verified |
+| Buyer / disposal gate | `assertLotSaleable`, `settledLotPriceCents`, `specialtyIdentityGates` | `elevator.ts:408` | source-verified |
+| Ledger / NAV | seed, fuel, repairs, drying fee, elevator ticket, sale revenue posted once per order key | `postLedgerEntry` | source-verified |
+
+## First persisted mutation by omission
+
+| Omission / trigger | First persisted mutation | Evidence |
+|---|---|---|
+| Out-of-window planting (late) | `cropStand` with `plantingFitness` reduced by `calibratedPlantingYieldFactor`; `fieldHistory` seed row; seed lot decremented; seed expense ledger entry | source-verified |
+| Frost at R1–R3 after late planting | `stand.frostDamagePct` / `stage:'failed'` / `deathCause:'frost'` from `evaluateCropKillGates` (0 °C default); no planting-time `frostStandFailed` (F1) | source-verified |
+| Cold/wet seedbed | `stand.crustLossPct`, `emergedPlantsPerAcre`, `replantRecommended` written by `crustingEmergenceLossFraction` path | source-verified |
+| Drought at pod fill | `stand.cumulativeQuality` geometric product reduced by `etDeficitYieldFactor` for `R3_R5`; `waterStressKyDiagnostics` readout | source-verified |
+| Heat at flowering | `stand.floweringHotDays` incremented; flowering-heat factor applied to daily quality (threshold 32 °C, 4 days, stage R1_R2) | source-verified |
+| Waterlogging | `soil.nitrateNitrogenKgHa`/`ammoniumNitrogenKgHa` reduced by `dailyDenitrificationLossKgHa`; `field.compaction` raised by `compactionAfterPass` | source-verified |
+| Skip P/K / N credit | `soil` N/P/K pools updated by `applyCropNutrientUptake` at harvest; `nitrogenKgHa` credited 40 lb/ac × 1.12085 on a non-consecutive soybean harvest | source-verified |
+| Skip scouting / bloom spray with hives | `stand.infectionPressure` rises; `spray_field` records insecticide at `flowering`; harvest `beeHazardYieldFactor` → 0.88 and `beeHazardLoss:true` | source-verified |
+| Too-fast combine | harvest lot `crackedGrainPct`/`dockageCentsPerBu` from `combineLossFromSettings`; `shatterLossPct` from calibrated curve | source-verified |
+| Bin damp beans | harvested lot `moisturePct` high; `wetHoldingHours`/`wetHoldingLimitHours` stamped by `wetHoldingClockAtHarvest`; Night `grainNightShrinkLoss` and `mycotoxinRiskIndex` | source-verified |
+| Relabel as food grade | `specialtyIdentityGates` returns `allMet:false`; premium withheld/failed-lot discount applied | source-verified |
+
+## Observer / state checkpoints
+
+- Field-level `get_field_status` exposes stand stage, GDD, `cumulativeQuality`, `pollinationPct`, `infectionPressure`, `yieldLimiters`, and the persisted replant verdict.
+- Lot-level observation exposes `moisturePct`, `grade`, `wetHoldingHours`, `wetHoldingLimitHours`, `siloHeatingRisk`, and the aeration opportunity alert.
+
+## Positive / negative checks
+
+- **Positive:** planting set `field.cropStand.cropId='soybean'` and a `fieldHistory` row the same tick.
+- **Negative:** a rejected `plant_field` (e.g. `FIELD_OCCUPIED`) leaves `state` untouched because the handler is transactional.

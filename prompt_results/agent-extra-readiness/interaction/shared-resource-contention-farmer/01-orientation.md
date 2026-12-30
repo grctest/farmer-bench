@@ -1,34 +1,78 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-**Question:** Before the agent reserves capacity, do observation tools surface the shared crew-day pool, the booked share, the weekly quote, the cancellation penalty, and the enabling booking tool?
-
-**Persona note:** An agent playing a fixed-seed (`--seed 1`) season reads its Morning/Evening status and the contractor market before calling any booking tool. No live model was invoked; all conclusions are from source.
-
-## Design intent
-
-- `lat.md/machinery-labor.md#Contractor capacity` (lines 77–87): every published market field is agent-visible through the Morning briefing; the pool is physical and price cannot create crews; the 25% cancellation term is published.
-- `lat.md/scheduler.md#Capacity` (43–55): capacity is state-derived and reported by `get_action_capacity`; caller attestations never open capacity.
-- `lat.md/compliance-trade.md#Specialty contracts and identity preservation` (71–77) does **not** describe contractor bookings — it prices IP/malting *crop* contracts. It supplies no crew-day or cancellation guarantee for this lens; treat it as background only.
+**Question.** Before the agent reserves contractor capacity, do the observation and
+read-only tools surface the shared weekly crew-day pool, the per-week booked share, the
+weekly quote, the 25% cancellation term, and the enabling booking tools?
 
 ## What works
 
-- **Primary market readout is rich and live.** `get_contractor_market` (`src/farmbench/tools/registry/machinery.ts#get_contractor_market`, lines 1946–1981) publishes, for 8 weeks × 9 services: `poolCrewDays`, `bookedCrewDays` (including this farm's own drawdown), `seededBookedCrewDays`, `remainingCapacityPct`, `availableCrewDays`, `quotedRateCents` / `quotedRateCentsPerAcre`, `index`, `nextWeekWithCapacity`, plus `contractorScore` and `cancellationPct`. Source: `contractorMarketView` (`machinery.ts:448–498`), which applies `contractorAdjustedRemainingPct(quote, contractorContext(...))` at 463–466.
-- **One market view, two tools.** `get_machinery_status` calls the same `contractorMarketView` (`machinery.ts:659`), so the two readouts cannot disagree.
-- **Observation block surfaces the pool and enabling tools.** `src/farmbench/engine/observe-views.ts` (5736–5820) publishes `contractor.bookings` (each with `cancellationPenaltyCents` at 5493), per-service quote strips with `bookedCrewDays`/`availableCrewDays` (5518–5539), `contractorScore`, `contractorAllocationFactor`, `bookingsRemainingCapacityPct`, and `nextAction` hints including `hire_contractor` (5751, 5774, 5782, 5790, 5798, 5806).
-- **Refusals name the next tool.** `observe-alerts.ts:2909–2970` emits notices that name `cancel_contractor_booking`, `hire_contractor`, and `manage_forage` with the forfeiture amount.
-- **Booking tool advertises its own contract.** `hireContractorToolEntry` description (`hire-contractor.ts:207–208`) lists all nine services, the whole-acre rule, the 25% term, and the enabling tools for recorded-only services.
-- **Read/write wiring is live.** `tools/registry.ts:189` spreads `machineryToolEntries` (`machinery.ts:634–2042`); tool codes registered at `tools/tool-codes.ts:96–97`.
+- `get_contractor_market` (`src/farmbench/tools/registry/machinery.ts:2081` →
+  `contractorMarketView`, `machinery.ts:446`) publishes, per service and for eight weeks:
+  `poolCrewDays`, `seededBookedCrewDays`, `bookedCrewDays` (seeded + this farm's
+  bookings/markers), `remainingCapacityPct`, `availableCrewDays`, `quotedRateCents`,
+  `quotedRateCentsPerAcre`, `index`, and `nextWeekWithCapacity`. It also publishes
+  `cancellationPct: 0.25` at the response root.
+- `get_machinery_status` reuses the same `contractorMarketView`, so its contractor block
+  agrees exactly with `get_contractor_market` (`probe-01`: both 38.46% / 9 crew-days / 3930c
+  for seed 1, `till`, week 0).
+- `get_shared_market` (`src/farmbench/tools/registry/foundation.ts:970`, `sharedMarketReport`)
+  publishes the same adjusted quote (`contractorContext` with the NPC share) for the
+  requested service.
+- Observation does name the next enabling tool: `hire_contractor` for combine harvest /
+  till / hauling / tiling / baling / trucking (`src/farmbench/engine/observe-views.ts:8440`),
+  `spray_field` for spraying, `plant_field` for plant/drill.
+- The cancellation term is discoverable before a booking via `get_contractor_market`
+  (`cancellationPct`), the booking tool description, and each booked item's
+  `cancellationPenaltyCents` (`observe-views.ts:8187`).
 
-**Live caller chain (observation):**
-`registry.ts:189` → `machineryToolEntries` (`machinery.ts:634`) → `get_contractor_market` (`machinery.ts:1949`) → `contractorMarketView` (`machinery.ts:448`) → `contractorWeekQuote` (`contractor-capacity.ts:323`) → `contractorPoolCrewDays` (`contractor-capacity.ts:142`) and `contractorContext` (`hire-contractor.ts:144`) → `bookedCrewDaysForWeek` (`hire-contractor.ts:113`).
+## What is broken or missing for an AI agent
 
-## What is broken or missing for the agent
-
-- **F5 — `crewPoolStatus` shows only NPC booked share.** `src/farmbench/engine/workforce.ts#crewPoolStatus` (1239–1273) builds each row from a bare `contractorWeekQuote` (1243) without `contractorContext`, so its `bookedCrewDays` and `remainingCapacityPct` omit the farm's own bookings. It is published as `crewPool` by `get_labor_status` (`tools/registry/labor.ts:2122`). An agent that orients from the labour readout sees stale availability, while the same data in `get_contractor_market` is correct. See `findings-and-fixes.md#F5`.
-- **F3 — the publicly exported pool helper is raw supply, not availability.** `contractorPoolCrewDays` (`contractor-capacity.ts:142–163`) is re-exported in `public/engine.ts:391` and `api-manifest.json:436`; its only live caller is `contractorWeekQuote` (329), so an agent calling it directly sees the seeded pool with no drawdown. See `findings-and-fixes.md#F3`.
-- **Reachability caveat (not a defect):** `hire_contractor` is gated by `externalLaborAllowed` (`hire-contractor.ts:206`; `labour-management.ts:148–150` defaults to allowed; `registry.ts:1071–1073` and `dispatcher.ts:1196` hide the tool when `runConfig.allowExternalLabor === false`). Documented at `lat.md/tool-catalog.md:90`. In a standard `--seed 1` run the tool is present.
+1. **The Morning briefing overstates the shared pool.** `buildObservation`'s contractor
+   quote strips (`observe-views.ts:8201` `quoteWeeksFor`, plus the per-service copies at
+   `8241`, `8269`, `8307`, `8343`, `8379`) build `contractorAdjustedRemainingPct` from
+   `bookedCrewDays` (scheduled items only) and omit the opponent-arena `npcBookedSharePct`
+   that `contractorContext` supplies to the gate. For seed 1, `till`, week 0 they report
+   `remainingCapacityPct: 84.62`, `availableCrewDays: 22`, `quotedRateCents: 2590`, while
+   `get_contractor_market` reports `38.46`, `9`, `3930`.
+   Evidence: `probes/probe-01-orientation-surfaces.seed1.out` → `baseline.observation` vs
+   `baseline.market`.
+2. **Observation ignores immediate-hire crew-day markers.** After an immediate
+   `hire_contractor` (4 crew-days on F-001), `get_contractor_market` moves to
+   `bookedCrewDays: 8`, `availableCrewDays: 8`, while `get_observation` remains at
+   `bookedCrewDays: 4`, `availableCrewDays: 22`. The briefing therefore shows a pool that
+   looks untouched after the agent has spent it.
+   Evidence: `probe-01` → `afterImmediateHire.market` vs `afterImmediateHire.observation`;
+   root cause: `bookedCrewDaysForWeek` (`src/farmbench/tools/registry/machinery/hire-contractor.ts:119`)
+   knows about `hire_contractor_crew:` / `custom_job_crew:` markers, while the observation
+   quote strips filter only `contractorBookings` (`observe-views.ts:8089`).
+3. **Three quote surfaces disagree.** `get_contractor_market` / `get_machinery_status` /
+   `get_shared_market` use the arena-adjusted quote; `get_observation` uses seeded-only
+   remaining capacity; `get_worker_exposure.capacity.crewPool`
+   (`crewPoolStatus`, `src/farmbench/engine/workforce.ts:1391`, exposed only at
+   `src/farmbench/tools/registry/labor.ts:2195`) uses only `contractorWeekQuote`, so it
+   reports `84.615%` remaining even after the gate says `38.46%`.
+   Evidence: `probe-01` → `baseline.workerExposureCrewPool`.
+4. **The briefing omits the cancellation term until a booking exists.** The contractor block
+   in `get_observation` has no `cancellationPct` field; only `get_contractor_market` and the
+   booking response publish it. An agent using only the briefing must learn the 25% term by
+   reading the booking tool description or after booking.
+5. **`get_action_capacity` does not mention contractor capacity.** The primary capacity
+   readout reports crew/machine hours only; the shared contractor pool is reachable only via
+   the dedicated market tool or a worker-specific exposure call.
 
 ## How to fix
 
-- F5: pass `contractorContext(state, service, weekIndex)` into the quote in `crewPoolStatus` and publish `availableCrewDays` alongside `bookedCrewDays`.
-- F3: publish a state-aware wrapper (`contractorAvailableCrewDays(state, service, week)`) in the public API, or document `contractorPoolCrewDays` as raw seeded supply that must not be used for booking decisions.
+- Route every contractor quote surface through one shared view helper built on
+  `contractorContext(state, service, weekIndex, yearIndex)` (pool, seeded demand, own
+  `bookedCrewDaysForWeek`, reputation, `npcContractorSharePct`) and
+  `contractorAvailableCrewDays`. Replace the hand-rolled `quoteWeeksFor` filters in
+  `observe-views.ts:8201-8430` and the per-service copies; stop reading only
+  `contractorBookings` for drawdown.
+- Add `cancellationPct: CONTRACTOR_CANCELLATION_PCT` and `nextAction: 'hire_contractor'`
+  (or the service-specific enabling tool) to the observation contractor block.
+- Make `crewPoolStatus` consume `contractorContext` (or delete it in favour of the market
+  view) and surface the pool in `get_action_capacity` or the Morning briefing so an agent
+  does not have to discover `get_worker_exposure` first.
+- Add a regression test asserting `observation.contractor.quotes[s].weeks[w]` equals
+  `get_contractor_market.quotes[s].weeks[w]` on `remainingCapacityPct`, `availableCrewDays`
+  and `quotedRateCents` after an immediate hire and after scheduled bookings.

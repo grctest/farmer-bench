@@ -1,29 +1,43 @@
-# Stage 5 — Operation, capacity, buffers and refuelling
+# 5. Operation, capacity, buffers and refuelling
 
-**Stage verdict: Fully functional.** The 12 L/h burn against the 400 L tank, the 5 L reserve, the 2,000 L yard tank, the shared catalog/shock/macro diesel quote, 15¢/L delivery and 2%/5% bulk tiers are all live, integer-safe and caller-proof.
+## Scope
+
+12 L/h burn from a 400 L tank. Verify `refuel` draws from the 2,000 L yard tank with a 5 L reserve, `dieselQuoteCentsPerL` bases on the catalog diesel price (120¢/L fallback) with supply-shock/macro adjustment, `fuelDeliveryCostCents` adds 15¢/L delivery with 2% at 500 L and 5% at 1,000 L, elevator pump +20¢/L where relevant, mid-pass outage gating with an actionable refuel path, and integer litres/cents with no caller price.
 
 ## Evidence matrix
 
-| Check | Source symbol | Finding / evidence class |
-|---|---|---|
-| Burn from tank | `machinery.ts#machineFuelBurnL` (#1552) + `machinery-system.ts:404-419,922` burn `fuelBurnAgainstReserve`; capacity stamped from catalog 400 L (`catalogFuelStamp`) | Confirmed — `source-verified` |
-| Reserve | `machinery.ts#FUEL_TANK_RESERVE_L=5` (#1400); `machine-capability.ts:290-304` refuses binding at/below reserve with `FUEL_EMPTY`/`enablingTool:'refuel'`; `machinery.ts#FUEL_RESERVE_LOW_ALERT_CODE` | Confirmed — `source-verified` |
-| Yard tank | `machinery.ts#YARD_TANK_CAPACITY_L=2000` (#1394); `refuelTank` (#613) fills without overfill; `refuel` handler draws FIFO and schedules next-morning delivery for shortfall (`registry/machinery-logistics.ts#refuelToolEntry` #991–1013) | Confirmed — `source-verified` |
-| Diesel quote | `machinery.ts#dieselQuoteCentsPerL` (#1424): catalog base with `DIESEL_PRICE_CENTS_PER_L=120` fallback, supply-shock `fuel` multiplier, macro `commodityReferenceMovePct` coupling | Confirmed — `source-verified` |
-| Delivery + bulk | `fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L=15` (#24), `#FUEL_BULK_DISCOUNT_TIERS` (1000 L→5%, 500 L→2%, no stacking) (#16–19), `#fuelDeliveryCostCents` (#42); `machinery.ts#deliveredFuelPriceCentsPerL` (#1378) | Confirmed — `source-verified` |
-| Elevator premium | `machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L=20` (#1397), applied in `refuel` pump source (#918–920) | Confirmed — `source-verified` |
-| Caller-proof prices | `refuel` ignores caller `grade` for yard draws and echoes it in `ignoredArgs` (#820–836); integer litres required (`Number.isSafeInteger`) (#809); no caller price key in schema | Confirmed — `source-verified` |
-| Outage recovery | `FUEL_EMPTY` / `FUEL_RESERVE_LOW` notices name `refuel`; mid-pass tank draw stops wear/hours on the dry tick and pauses the order (`machinery-system.ts:410-419,511-517`) | Confirmed — `source-verified` |
+| Trace element | Value (source-verified on 2026-12-29) |
+|---|---|
+| Burn rate | Sprayer catalog `fuel_l_per_hour: 12`, `fuel_capacity_l: 400`; `machineFuelBurnL` uses the catalog rate via `fuelRateLPerHour` |
+| Yard tank capacity | `YARD_TANK_CAPACITY_L = 2000` (`machinery.ts`); `refuel` tracks `yardDieselLitres(state)` and refuses `TANK_CAPACITY` when yard + pending + shortfall > 2,000 |
+| Reserve | `FUEL_TANK_RESERVE_L = 5`; `fuelBurnAgainstReserve` never burns below 5 L; `machineCapabilityVerdict` refuses `FUEL_EMPTY` at ≤ 5 L with `enablingTool: refuel`; `lowFuelReserveObservation` reports `usableL` |
+| Diesel quote | `#dieselQuoteCentsPerL`: catalog diesel `base_price.amount_cents` when present, else `DIESEL_PRICE_CENTS_PER_L` (120); applies `activeSupplyShocks` → `supplyShockPriceMultiplier(..., 'fuel', productId)` and `macroAdjustedUnitPriceCents` with commodity reference move |
+| Delivery pricing | `fuelDeliveryCostCents(litres, dieselCentsPerL)`: `gross = litres × (max(120, diesel) + 15)`; discount `+ fuelBulkDiscountRate(litres)` = 5% at ≥ 1,000 L / 2% at ≥ 500 L / 0 (no stacking) |
+| Elevator pump | `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20`; pump path charges `fill × (diesel + 20)` |
+| Refuel tool | `refuel` (order 73, phase `M/A/E`, `src/farmbench/tools/registry/machinery-logistics.ts#refuelToolEntry`) |
+| Refuel schema | `machineId` (optional for yard restock), `litres` (positive integer), `source` (`yard`/`pump`), optional `grade` (`summer`/`winter`) — caller grade is a request label echoed in `ignoredArgs`; tanks grades come from persisted lots |
+| Refuel gates | `VALIDATION_ERROR` (bad litres/source/grade), `UNKNOWN_ID`, `POWER_UNIT_REQUIRED`, `TANK_FULL`, `INSUFFICIENT_FUNDS` (names `borrow_operating_line`), `TANK_CAPACITY`, `FUEL_CONTAMINATED` / `FUEL_GRADE_MISMATCH` (fuel exit gate), `VALIDATION_ERROR` for ungraded lots, `LIMIT_REACHED` near horizon |
+| Refuel mutations | Yard path consumes `fromYard` FIFO from diesel lots, posts `fuel_expense` debit / `inventory` credit, schedules next-morning delivery for the shortfall via `scheduleFuelDelivery` (posts `prepaid_expenses`); pump path posts `fuel_expense`/cash directly; both update `machine.fuelTankL`, `fuelCapacityL`, `winterDiesel` and clear `coldStartRiskPct` on winter grade |
+| Mid-pass outage | `createMachinerySystem` resolves the tank draw before wear; a dry burn sets `fuelTankL` to the reserve floor, adds `dry`, pauses the order (`machine refuel — tank dry`), and posts a `FUEL_RESERVE_LOW` notice naming `refuel`; no wear/hours accrue that tick |
+| Caller price | No refuel argument sets cents; diesel price is computed from persisted catalog + shock + market state |
+| Units | `litres` must be a positive safe integer (`Number.isSafeInteger`); tanks stored to 2 dp; cents are `Math.round`ed integers |
+| Invariants | `invariants.ts` checks non-negative money; `invariants-extra.ts` validates machine state |
 
-## Complete trace
+## Gate verdicts
 
-- **Public tool / schema.** `refuel` (order 73, phase M/A/E) hand-written/fallback schema admits `machineId`, `litres` (integer), `source` (`yard`|`pump`), `grade`, `dry_run`; `refuel` with no `machineId` restocks the yard tank.
-- **Registration / availability.** Single `refuelToolEntry`; no `prerequisite`; dry-run domain `machinery` enabled.
-- **Handler → engine mutation.** `refuel` → quote → yard FIFO draw / pump purchase → `refuelTank` → ledger `fuel_expense`/`cash` or yard delivery → machine `fuelTankL`, `winterDiesel`, `coldStartRiskPct:0`.
-- **Scheduler / Night caller.** `createMachinerySystem.run` handles `deliverDueFuel` (#268), per-tick burn, low-reserve and dry notices; scheduler posts work-order fuel cost from the same `dieselQuoteCentsPerL`.
-- **Persisted state / invariants.** `machine.fuelTankL`, `fuelCapacityL`, `winterDiesel`, `coldStartRiskPct`; yard diesel lots and pending deliveries; `state/invariants.ts` non-negative money/fuel sweeps.
-- **Observation / alert.** `get_machinery_status` publishes `fuelTankL`, `fuelCapacityL`, `fuelReserveL`, `usableFuelL`, `winterDiesel`, `coldExposureApplicable`; `FUEL_RESERVE_LOW`, `FUEL_EMPTY` alerts name `refuel`.
-- **Ledger / NAV settlement.** Balanced `fuel_expense`/`cash` (pump) or `fuel`/`inventory` (yard delivery) postings; fuel cost folded into work-order expense; NAV machinery bucket from resale.
-- **Exact source symbols.** `machinery.ts#machineFuelBurnL`, `#FUEL_TANK_RESERVE_L`, `#YARD_TANK_CAPACITY_L`, `#dieselQuoteCentsPerL`, `#deliveredFuelPriceCentsPerL`, `#refuelTank`; `fuel-pricing.ts#fuelDeliveryCostCents`, `#FUEL_BULK_DISCOUNT_TIERS`; `registry/machinery-logistics.ts#refuelToolEntry`.
+- **Exposed**: yes — one `refuel` entry. (The prompt's "5 L reserve" is the machine-tank reserve; the yard tank's own published constant is capacity 2,000 L.)
+- **Reachable**: yes — with cash or credit for a yard delivery / pump fill.
+- **Executed**: yes — handler draws stock/posts ledger, `createMachinerySystem` burns from the tank.
+- **Effective**: yes — fuel litres, cash, `fuel_expense`, delivery orders and pause state all change.
+- **Observable/recoverable**: yes — `FUEL_EMPTY` and `FUEL_RESERVE_LOW` name `refuel`; `get_machinery_status` exposes `fuelTankL`, `usableFuelL`, `lowFuelReserve`.
+- **Settled/durable**: yes — inventory/lots, ledger, scheduled delivery, machine state.
+- **Repeatable/economical**: static only.
 
-No open findings. Litres and cents are integers at the boundary and no caller can set a price (`source-verified`).
+## Stage verdict
+
+**Fully functional (static)**.
+
+## Findings
+
+None open in this stage.
+

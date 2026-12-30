@@ -1,46 +1,69 @@
 # Stage 3 — Feasibility gates
 
-Verdict: **Fully functional** [source-verified]. All seven named rejection codes exist as specific, non-destructive paths with actionable next tools; both `irrigate_field` and the sensor/schedule paths share the same order-time gate.
+## Scope
+
+`parcelSupportsIrrigation`, `checkIrrigationFeasibility` and each rejection code
+(`NO_WATER_RIGHT`, `WATER_RIGHT_ACREAGE_EXCEEDED`, `WATER_RIGHT_EXCEEDED`,
+`WELL_CAPACITY_EXCEEDED`, `PIPE_BURST_ACTIVE`, `SOIL_SATURATED`,
+`BELOW_WILTING_POINT`): specific, non-destructive, next tool named.
+
+## Trace
+
+- **Land gate:** `parcelSupportsIrrigation(features)` (`water-rights.ts:185`)
+  returns true only for `irrigation_pivot` or `home_yard`. `ensureFieldWater`
+  returns `undefined` when no right exists and the parcel does not support
+  irrigation, or when the held right has expired (`expiresYearIndex < yearIndex`).
+- **Gate:** `checkIrrigationFeasibility` (`water-rights.ts:718`) order:
+  1. `applyBurstFromField` → `PIPE_BURST_ACTIVE` with
+     `{ fieldId, burstUntilDay, enablingTool: 'repair_burst_pipe' }` (data).
+  2. `ensureFieldWater` → `NO_WATER_RIGHT` (`{ fieldId, reason }`).
+  3. soil at/over field capacity → `SOIL_SATURATED`
+     (`waterMm`, `fieldCapacityMm`).
+  4. bare field below wilting point → `BELOW_WILTING_POINT`.
+  5. `acres > right.acres` → `WATER_RIGHT_ACREAGE_EXCEEDED`
+     (`permittedAcres`, `requestedAcres`).
+  6. `mm > remainingRightMm` → `WATER_RIGHT_EXCEEDED`
+     (`remainingMm`, `requestedMm`).
+  7. `mm > remaining well capacity` → `WELL_CAPACITY_EXCEEDED` with
+     `suggestedMm`, `enablingTool: 'irrigate_field'`, `remedies:
+     ['reduce_mm','split_across_days','end_drought']`.
+- **Order-time caller:** `assertIrrigationOrderGates`
+  (`tools/registry/field-work-irrigation-gates.ts`) runs on every
+  `irrigate_field` / `schedule_irrigation` / `schedule_fertigation` order before
+  booking; it also refuses `IRRIGATION_ASSET_FAILED` for a failed well/pump.
+  On success it returns the lazily `ensureFieldWater`-created water state.
+- **Completion re-check:** `applyIrrigateCompletion`
+  (`water-rights.ts:1726`) re-runs `applyBurstFromField` and `ensureFieldWater`;
+  on a missing/expired right it calls `failIrrigationOrder` and posts nothing.
+  On `WATER_RIGHT_EXCEEDED`/capacity it clamps and records an
+  `irrigation_allocation` violation rather than charging.
+- **Non-destructive:** each rejection returns `state` unchanged (no ledger, no
+  water use, no `usedMl` write, no soil change).
+- **Observable:** `fieldDecisionProjection` in `observe-alerts.ts` runs a 1 mm
+  probe of the same gate and publishes `nextRejectionCode` plus a sentence from
+  `WATER_REJECTION_SENTENCES`, refined to `WATER_RIGHT_EXPIRED` when the stored
+  right is expired.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | `irrigate_field` (`tools/registry/field-work.ts:470`), `schedule_irrigation` (`:294`), `schedule_fertigation` (`:349`), all routed through `assertIrrigationOrderGates`. |
-| Reachable | Pass | `parcelSupportsIrrigation` needs `irrigation_pivot` or `home_yard` (`water-rights.ts:185-193`); a held right or tracked pivot makes the field irrigable. |
-| Executed | Pass | `assertIrrigationOrderGates` (`field-work-irrigation-gates.ts:26`) calls `checkIrrigationFeasibility` and `fieldWaterSetbackCheck` before work-order commit. |
-| Effective | Pass | Rejections leave `state` unchanged (each branch returns the original `state`); success persists `feasibility.water`; settlement re-checks the same gates. |
-| Observable/recoverable | Pass | Codes carry `reason`, `suggestedMm`, `remedies`, `enablingTool`; burst gate names `repair_burst_pipe`, capacity names `irrigate_field`. |
-| Settled/durable | Pass | `applyIrrigateCompletion` (`:1726`) re-runs the burst/right/well checks at completion, so a queued order cannot bypass them. |
-| Repeatable/economical | Pass (static) | Guard paths fail safely; no cash posts on denial. |
+| Code | Gate returns code | Non-destructive | Next tool / remedy | Result |
+|---|---|---|---|---|
+| `NO_WATER_RIGHT` | yes | yes | `buy_water_right` (completion path) | pass (expiry code drift → FW05-04) |
+| `WATER_RIGHT_ACREAGE_EXCEEDED` | yes | yes | reduce acres | pass |
+| `WATER_RIGHT_EXCEEDED` | yes | yes | buy right / new source | pass |
+| `WELL_CAPACITY_EXCEEDED` | yes | yes | `suggestedMm`, `reduce_mm`, `split_across_days`, `end_drought` | pass |
+| `PIPE_BURST_ACTIVE` | yes | yes | `repair_burst_pipe` | pass |
+| `SOIL_SATURATED` | yes | yes | wait/free drain | pass |
+| `BELOW_WILTING_POINT` | yes | yes | (no stand to irrigate) | pass |
 
-## Rejection-code map (all source-verified)
+## Notable defect
 
-| Code | Source | Next enabling tool / remedy |
-|---|---|---|
-| `NO_WATER_RIGHT` | `water-rights.ts:757-762` (no held right / parcel not irrigable); expiry variant `WATER_RIGHT_EXPIRED` (`:1775`, `:1534`) | `buy_water_right` |
-| `WATER_RIGHT_ACREAGE_EXCEEDED` | `:797-808` | reduce acres to `permittedAcres` |
-| `WATER_RIGHT_EXCEEDED` | `:812-823` | reduce mm to `remainingMm` |
-| `WELL_CAPACITY_EXCEEDED` | `:833-849` | `reduce_mm`, `split_across_days`, `end_drought`; `enablingTool: irrigate_field`, `suggestedMm` |
-| `PIPE_BURST_ACTIVE` | `:733-748` via `applyBurstFromField` | `repair_burst_pipe`, `burstUntilDay` |
-| `SOIL_SATURATED` | `:768-779` | wait for ET/drainage |
-| `BELOW_WILTING_POINT` | `:780-796` | bare field; no standing crop to reward water |
-| `IRRIGATION_ASSET_FAILED` | `field-work-irrigation-gates.ts:40-60` | `repair_infrastructure_asset`, failed asset ids |
+- **FW05-04 (Low):** `checkIrrigationFeasibility` returns `NO_WATER_RIGHT` for an
+  expired held right (because `ensureFieldWater` collapses expiry to `undefined`),
+  while `applyIrrigateCompletion` and the observation return
+  `WATER_RIGHT_EXPIRED`. Fix: inspect the held right in the feasibility gate.
 
-## Complete trace
+## Status
 
-- **Public tools/actions & schema**: `irrigate_field` requires `[fieldId|field_id]` + `[mm|depthMm|depth_mm]` (`registry.ts:520-523`); its fallback keys include `winterised`, `growthStage`, `uniformityPct` (all caller assertions echoed, not honoured).
-- **Registration/availability**: `field-work.ts:467-489`; shared gate exported at `:114`.
-- **Handler**: `createIrrigateWorkOrder` + `assertIrrigationOrderGates` (`field-work.ts:482-487`); sensor path `crop-animal-expansion.ts:312-332`; fertigation `:358-365`.
-- **Engine mutation**: `checkIrrigationFeasibility` (`water-rights.ts:718-859`) — burst gate first, then `ensureFieldWater`, soil gates, right acreage/limit, well capacity (with `pumpedTodayLitres` and transient drought cut). `wellCapacityMm` (`:366-384`) = `capacityLpm × 1440 × condition/100 × availability / (acres × 4,046.8564224)`.
-- **Scheduler/Night caller**: completion re-check in `applyIrrigateCompletion` (`:1745-1817`); Night burst stamping in `agronomy-field-weather.ts`.
-- **Persisted state/invariants**: `state.water` rights/wells; `state.fields[].soil.waterMm`, `cropStand`, `distanceTo*M`; invalid states rejected by `state/invariants-sensing-marketing-water.ts`.
-- **Observation/alert**: `get_water_status` publishes `wellCapacityMmAtAcres`, `pumpedTodayMm`, `windowAdvice`, `burst`; `nextRejectionCode` is derived from a 1 mm feasibility probe in `observe-alerts.ts#fieldDecisionProjection`.
-- **Ledger/NAV settlement**: denied calls post no ledger entry; a completed pass posts one energy debit (stage 11).
-- **Exact symbols**: `water-rights.ts#checkIrrigationFeasibility`, `#ensureFieldWater`, `#parcelSupportsIrrigation`, `#wellCapacityMm`, `# IrrigationFeasibility`, `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`.
-- **Evidence class**: source-verified.
+Evidence class: `source-verified`. Outcome: functional, with one Low code-consistency defect.
 
-## Notes
-
-- `resolveWaterCallerInput` / `resolveIrrigationCallerInputs` (`water-rights.ts:1542-1671`) is the override-resistance proof: moisture is advisory, uniformity/stage caller values only fill absent persisted values and are echoed in `ignoredArgs`, asserted grade/price/permit are refused.
-- The burst detection inside `checkIrrigationFeasibility` builds a clock with `ticks: 0`/`phase: 'afternoon'`; `burstActive` only reads `yearIndex`/`day`, so this is sound.

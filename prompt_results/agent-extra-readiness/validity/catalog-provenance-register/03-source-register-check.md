@@ -1,66 +1,48 @@
-# Stage 3 - Source register check
+# 03 — Source register check
 
-**Stage question:** tracing `assertSourceRegister`, does it reject untagged
-constants?
+## Scope
 
-## Stage contract
+Trace the source-register assertion and test whether it rejects untagged constants.
 
-`lat.md/catalog-domains.md` says `src/farmbench/catalog/source-register.ts#assertSourceRegister`
-"validates those rows" and that coverage fails closed. The prompt's suspicion is
-that the register is advisory.
+## Source trace (live callers)
+
+`src/farmbench/catalog/loader.ts#buildCatalogBundle` calls, in order:
+
+1. `assertSourceRegister(SOURCE_REGISTER)` — shape, source/citation, tolerance, URL, duplicate ids (`src/farmbench/catalog/source-register.ts#assertSourceRegister`).
+2. `assertSourceRegisterRequired(SOURCE_REGISTER)` — every register row is in the required or non-required list, and every required/non-required id exists (`#assertSourceRegisterRequired`).
+3. `assertCatalogConstantBindings([...SOURCE_REGISTER ids, ...PROVISIONAL_REGISTER ids])` — every entry in `CATALOG_CONSTANT_BINDINGS` has a register row (`src/farmbench/catalog/constant-inventory.ts#assertCatalogConstantBindings`).
+4. `assertCatalogConstantBindingsResolve` — each binding's file and exported symbol exist.
+5. `assertSourceRegisterCitationsResolve` — every `src/farmbench/*.ts#Symbol` citation resolves.
+6. `assertOperatorEvidenceRegistered` → `assertSourceProvenanceEvidence` — operator rows carry `evidenceFile`, `datasetId` and the pinned content hash.
+
+## Seed-1 result
+
+- `assertSourceRegister(SOURCE_REGISTER)` passes; 97 rows, 88 required, coverage 88/88 (100%).
+- A row with empty `source`/`citation` throws `source probe-untagged-price needs a source and citation`.
+- An unaccounted row (`probe-unaccounted-price`) is **not** rejected by `assertSourceRegister` alone (it passes row shape), but `assertSourceRegisterRequired` throws `unaccounted register rows: probe-unaccounted-price`.
+- Dropping `EXCHANGE_FEE_BPS` from registered ids makes `assertCatalogConstantBindings` throw `constant inventory entries have no source or provisional register row: EXCHANGE_FEE_BPS`.
+- Removing the content hash from an operator row makes `assertSourceProvenanceEvidence` throw `source forecast-central-80-coverage has no matching operator evidence content hash`.
+
+Evidence: `probes/probe-02-bundle-and-registers.seed1.out`.
 
 ## What works
 
-- `assertSourceRegister` is asserted on every catalog load
-  (`src/farmbench/catalog/loader.ts:358`) and in `scripts/catalog_lint.ts:16`.
-- `assertSourceRegisterRequired` (`src/farmbench/catalog/source-register.ts:1656-1688`)
-  is also called at load (loader.ts:359). It enforces a three-way consistency:
-  every register row is in `REQUIRED_SOURCE_CONSTANT_IDS` or
-  `NON_REQUIRED_SOURCE_CONSTANTS`, every required/non-required id exists in the
-  register, and no id is both.
-- Row-level validation is real for what it covers: non-empty id/source/citation,
-  finite non-negative tolerance, parseable retrieval date, `http(s)` URL when
-  present, non-empty unit and test id (`assertSourceRecord`, lines 1691-1725),
-  plus duplicate-id rejection (1728-1737).
-- `aggregateCoverage` (`src/farmbench/catalog/source-register.ts:1748-1762`) is
-  checked at load and throws when a required id is missing
-  (`src/farmbench/catalog/loader.ts:361-369`).
+The live load path is fail-closed for malformed rows, missing required register rows, missing citation targets and missing operator evidence hashes. `SOURCE_REGISTER` is not advisory-only: `src/farmbench/engine/perennial-blocks.ts#fastBearingProvisionalHaircutPct` reads its tolerance, and `assertSourceProvenanceEvidence` runs at load.
 
-## What is broken or missing for an AI agent
+## What is broken or missing
 
-1. **The check cannot reject an untagged constant because it never sees one.**
-   `assertSourceRegister(records)` takes only register rows. There is no argument,
-   caller or companion function that derives constant ids from the catalog tables
-   or engine literals. The coverage check is equally closed: because
-   `assertSourceRegisterRequired` already proved
-   `REQUIRED_SOURCE_CONSTANT_IDS ⊆ SOURCE_REGISTER`, `aggregateCoverage`'s
-   `missing` array is structurally always empty at that point. The load-time
-   "coverage" check is a tautology over two hand-maintained lists.
-2. **The reverse direction is unchecked: phantom rows.** Nothing verifies that a
-   `constantId` names a real constant anywhere in `src/`. A row can be added to
-   both `SOURCE_REGISTER` and `REQUIRED_SOURCE_CONSTANT_IDS` and coverage reports
-   100% while nothing in the engine uses it.
-3. **The required list is static, not derived.** `REQUIRED_SOURCE_CONSTANT_IDS`
-   (88 ids, `src/farmbench/catalog/source-register.ts:1520-1609`) is hand-written.
-   Adding a new engine or catalog constant does not add a required id, so the
-   register can only grow by human discipline.
+1. **`assertSourceRegister` itself does not detect "untagged constants".** The name is misleading: it only validates the rows it is given. Coverage is enforced by `assertSourceRegisterRequired` and `assertCatalogConstantBindings`, both of which are called too, so the load path is still guarded for the known lists.
+2. **`CATALOG_CONSTANT_BINDINGS` is a 3-entry manual allowlist.** No check enumerates exported engine prices or scans for numeric settlement literals. A new price constant that is not added to the inventory and not added to the source/provisional registers passes every load check (`source-verified`). This is finding F1 in [findings-and-fixes.md](findings-and-fixes.md).
+3. **Docs row-count drift.** `lat.md/catalog-domains.md#Registers and realism data` says 95 source rows / 78 `none` in `summarizeProvenance`; the register has 97 rows / 80 `none` (`probe-02` and `summarizeProvenance(SOURCE_REGISTER)`). Low severity, but the docs should not claim a false total.
 
-## Evidence chain
+## Fix
 
-`buildCatalogBundle` (`src/farmbench/catalog/loader.ts:358-369`) → `assertSourceRegister`
-→ `assertSourceRecord` (shape only) → `assertSourceRegisterRequired` (register vs
-static lists) → `aggregateCoverage` (static required list vs register).
-No branch reads `bundle`/`loaded` tables. `scripts/catalog_lint.ts:16` repeats the
-same shape assert.
+- Extend the inventory source or emit `CATALOG_CONSTANT_BINDINGS` from a scan/registry of exported engine constants, and add a test that fails when a new engine settlement constant has no register row.
+- Correct the row counts in `lat.md/catalog-domains.md#Registers and realism data`.
 
-## Fixes
+## Evidence
 
-- Add a typed constant inventory, e.g.
-  `src/farmbench/catalog/constant-inventory.ts#CATALOG_CONSTANT_BINDINGS`
-  (`constantId → { file, symbol, unit, read(): number }`), and derive
-  `REQUIRED_SOURCE_CONSTANT_IDS` from it.
-- In `buildCatalogBundle`, assert that every inventory id has a source row and
-  every register id exists in the inventory (no phantoms).
-- For catalog JSON constants, extend `validateCrossReferences`
-  (`src/farmbench/catalog/loader.ts:473`) to walk each table for tagged values
-  (or an accompanying `constantId` field) and reject unknown ids.
+- `probes/probe-02-bundle-and-registers.seed1.ts` / `.out`.
+- `src/farmbench/catalog/source-register.ts#assertSourceRegister`, `#assertSourceRegisterRequired`, `#assertSourceProvenanceEvidence`.
+- `src/farmbench/catalog/constant-inventory.ts#CATALOG_CONSTANT_BINDINGS`, `#assertCatalogConstantBindings`.
+- `src/farmbench/catalog/loader.ts#buildCatalogBundle`.

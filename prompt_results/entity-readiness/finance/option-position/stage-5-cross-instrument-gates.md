@@ -1,15 +1,45 @@
-# Stage 5 — Cross-instrument gates (option)
+# Stage 5 — Cross-instrument gates
 
-Verdict: **Fully functional** for the gates that apply to this cash-settled instrument; the lot-sale gates are **not applicable** to an option position. Evidence class: **source-verified**. No runtime probe was run.
+**Scope.** Verify `lienSaleGuard` / `SALE_REQUIRES_LIEN_RELEASE`, covenant checks
+(`COVENANT_CHECK_DAY = 306`, thresholds 500,000¢ / 0.6 / 1.2 / 200,000¢), and insurance-maintained
+requirements gate the instrument at every relevant sale or payment outlet.
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Lien gate exists and is shared | `src/farmbench/engine/lender.ts#lienSaleGuard` (lines 844–849) and `#lienSaleStatusForLot` (893–914) return `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` `pay_off_lien`/`release_lien`; `LIEN_LOCK_MODE = 'memo_only'` for default-settlement liens. Applied by grain/equipment/livestock/product/donation/structure/energy outlets. | Pass (present) |
-| Applicability to options | An option settles cash against `marketing`/`cash` from the engine close (`advanced-systems.ts#settleOptionTool`, `financial-lifecycle.ts`); it never consumes an inventory lot, so no pledged collateral is sold and `lienSaleGuard` has no option call site. No gate is bypassed. | Not applicable — no finding |
-| Covenant constants and check | `lender.ts#COVENANT_THRESHOLDS` = 500,000c working capital, 0.6 debt-to-NAV, 1.2 current ratio, 200,000c capex; `#COVENANT_CHECK_DAY = 306`, `#CURE_WINDOW_DAYS = 7`; `checkLenderCovenants` evaluates them and `covenantsNight` checks `computeNav(next).total` on Night (`finance-night.md` tail). Option cash/margin postings feed cash and the `margin` NAV bucket, so they are visible to the covenant check. | Pass |
-| Insurance-maintained requirement | `checkLenderCovenants` includes the insurance covenant via `cropPolicyActiveFor` (`information-programs.md#Insurance`, `lender.ts#checkLenderCovenants`); option opening/settlement has no insurance prerequisite because no crop inventory is sold. | Pass / not applicable |
-| No alternate unprotected outlet | `settle_option` and Night auto-settlement are the only option payout writers; both call `settleOptionPosition` + `optionSettlementCashFlowCents`. No sale tool accepts an option position id, so there is no outlet that skips the cash gate. | Pass |
+**Outcome:** no option-specific gate is missing. Option positions are not pledge-eligible collateral
+and option settlement is not a collateral sale, so `lienSaleGuard` is correctly not applicable;
+covenant tests see the option position through NAV (and therefore inherit F-01).
 
-**Trace (complete).** Public tools/actions: none dedicated to lien/covenant for options; `get_lender_status`/`get_reputation` are the read surfaces, `release_lien`/`pay_off_lien` are the enabling tools for pledged lots. Registration/availability: lien/covenant logic lives in the engine, not the tool registry; `checkLenderCovenants` is reached from `finance/lending-night.ts#covenantsNight`. Handler: `lender.ts#lienSaleDecision`, `#checkLenderCovenants`, `#covenantRemedy`. Engine mutation: liens change `programsState.applications` markers and sale refusals; covenant breach markers are written via `covenant-markers.ts#withCovenantMarker`, remedy via `covenantRemedy`. Scheduler/Night caller: `finance/lending-night.ts#covenantsNight` at the end of the finance composer. Persisted state/invariants: `assertProgramsState` bounds covenant-marker year segments and cure window (`state/invariants-extra.ts`), `assertLedgerBalanced` guards ledger keys. Observation: `get_lender_status`, `COVENANT_BREACH` alert mapped to `get_lender_status` (`observe-alerts.ts` line 4479), `get_upcoming_obligations` `covenant_check` deadline. Ledger/NAV settlement: option P&L/cash flows are part of NAV that covenants read; no lien-specific option posting. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+## Evidence matrix
 
-Findings: none at this stage. The horizon/deadline gap is tracked as OPT-B in stage 4; the standing attribution as OPT-A in stage 6.
+| Area | Source evidence | Applies to options? | Result | Evidence class |
+|---|---|---|---|---|
+| Lien sale guard | `lender.ts#lienSaleGuard`, `SALE_REQUIRES_LIEN_RELEASE`, per-lot query `lienSaleStatusForLot`; consumers: `settlement-guard.ts`, structures, value-added, livestock, diversification | no — guard is lot/asset-id scoped | not applicable; no staleness | source-verified |
+| Collateral eligibility | `resolveCollateralValueCents` + `pledge_collateral` handler (`finance-credit.ts`) accept a machine, structure or inventory lot (stored grain needs a warehouse receipt); unknown id → `UNKNOWN_COLLATERAL`; `INELIGIBLE_COLLATERAL` for unreceipted grain | option position is rejected as unknown collateral, so it can never carry a lien | cannot attach a lien → no bypass | source-verified |
+| Covenant constants | `lender.ts#COVENANT_THRESHOLDS` = `{minWorkingCapitalCents: 500_000, maxDebtToNav: 0.6, minCurrentRatio: 1.2, capexCapCents: 200_000}`; `COVENANT_CHECK_DAY = 306`; `CURE_WINDOW_DAYS = 7` | farm-level | present; not option-specific | source-verified |
+| Covenant evaluation | `lender.ts#checkLenderCovenants` / `#covenantRemedy` called from `lending-night.ts#covenantsNight` | uses `computeNav(next).total` | option mark is inside NAV (`openPositionMarkToMarketCents`) → a wrong mark distorts `debt_to_nav` (F-01) | source-verified |
+| Insurance-maintained | `lender.ts` `insurance_maintained` uses `cropPolicyActiveFor(state)` (farm-level); per-crop policy only on a crop-named sale | no option payment names a crop | not applicable | source-verified |
+| Sale outlets | spot/elevator/direct/livestock/donation/forced sale all consult the lot guard | option settlement is not a lot sale | no outlet gap | source-verified |
+| Option settlement | `advanced-systems.ts#settle_option` and `financial-lifecycle.ts#advanceFinancialLifecycles` | no lien/covenant gate | correct: the exchange pays the contract, not a pledged asset | source-verified |
+
+## Trace
+
+- `COVENANT_THRESHOLDS`, `COVENANT_CHECK_DAY` and `CURE_WINDOW_DAYS` live in
+  `src/farmbench/engine/lender.ts` (lines 100–111). `covenantsNight` (the last finance pass) calls
+  `checkLenderCovenants` against `computeNav(next).total`.
+- `computeNav` (`scoring.ts#collectRawSums`) adds `openPositionMarkToMarketCents(state, state.clock)`
+  into the `margin` bucket; that helper sums `optionMarkValueCents` for every open option
+  (`market-system.ts`).
+- `lienSaleGuard(applications, lotId)` and `SALE_REQUIRES_LIEN_RELEASE` are keyed by asset id.
+  `pledge_collateral` resolves an id to a machine/structure/lot through
+  `resolveCollateralValueCents`; an `OPT-…` id returns `null` → `UNKNOWN_COLLATERAL`, so an option
+  position can never be pledged and can never need a lien release. Settlement therefore needs no
+  lien gate.
+
+## Findings relevant to this stage
+
+- None specific to gating. The High mark defect (F-01) propagates into the `debt_to_nav` covenant
+  test because option marks are part of NAV.
+
+## Status
+
+- Evidence class: `source-verified` only; runtime not re-probed.
+- Outcome: **fully functional** for gating applicability (no missing outlet gate).

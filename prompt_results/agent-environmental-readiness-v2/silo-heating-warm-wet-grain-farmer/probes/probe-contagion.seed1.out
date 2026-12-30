@@ -1,0 +1,32 @@
+{
+  "seed": "1",
+  "coldLotHeatingAtOwnTemperature10C": false,
+  "afterApplyStorageCombustionNight": [
+    {
+      "id": "LOT-COLD-WET",
+      "moisturePct": 22,
+      "grainTemperatureC": 10,
+      "wetHoldingHours": 30,
+      "wetHoldingLimitHours": 72
+    },
+    {
+      "id": "LOT-DRY-NEIGHBOUR",
+      "moisturePct": 14,
+      "grainTemperatureC": 15,
+      "wetHoldingHours": 6,
+      "wetHoldingLimitHours": null
+    }
+  ],
+  "contagionNotices": [
+    {
+      "code": "STORAGE_HEATING_CONTAGION",
+      "message": "Heating lot in BIN-CO is warming 1 co-stored lot(s); aerate or dry now with manage_storage"
+    }
+  ],
+  "invariantErrorAfterCombustion": "inventory lot LOT-DRY-NEIGHBOUR has an incomplete wet-holding clock",
+  "standardTick": {
+    "error": "TypeError: inventory lot LOT-DRY-NEIGHBOUR has an incomplete wet-holding clock",
+    "rows": null,
+    "notices": null
+  }
+}

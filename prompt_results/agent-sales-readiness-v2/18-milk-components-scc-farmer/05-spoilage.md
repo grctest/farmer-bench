@@ -1,54 +1,46 @@
-# Stage 5 - Spoilage and the cold chain
+# 05 — Spoilage and cold-chain breaks (`milkSpoilageShare`)
 
-**Persona objective:** a cold-chain break must cost saleable volume and money; fixing the chain must recover it. If spoilage is a warning only, the whole cold-chain edge is cosmetic.
+**Question:** trace `milkSpoilageShare` from a cold-chain break into lost saleable volume and money.
 
-**Docs read:** `lat.md/environmental-systems.md` (waste handling, worker safety), `lat.md/livestock.md` (Dairy and processing: tank thresholds), `lat.md/livestock-systems.md` (Herd-state settlement: grades, slots and tank temperature).
+## Verdict
 
-## Documented intent
+**Live at sale and it does cut cash — but the clock is wrong (days since the herd's last milking, not the lot's age) and the collect-time gate dumps the whole bucket at 5 °C before spoilage can act.**
 
-`dairyTankTick` tracks tank temperature and `tankDumpNotice` flags a failed cold chain; `TANK_TEMP_SAFE_MAX_C` is 4 C and `TANK_TEMP_FULL_DUMP_C` is 9 C (`lat.md/livestock.md`). The sale path reads `bulkTankObservation` so a warm tank reaches the `TEMPERATURE` block instead of an averaged-away pass (`lat.md/livestock-systems.md`).
+## Live-caller chain (`source-verified`)
 
-## Traced chain (live callers)
+- `src/farmbench/engine/dairy-operations.ts#milkSpoilageShare(tankTempC, hoursUncollected)` (line 648) is called only from `src/farmbench/tools/livestock/registry-livestock-sales.ts#sellLivestockProduct` (line 1413):
+  - `tankTempC = milkTankTempC` from `bulkTankObservation` (head-weighted persisted tank temperature);
+  - `hoursUncollected = daysUncollected * 24`, where `daysUncollected = max(0, todayOrdinal − max(herd.lastMilkDay/year))` over dairy herds (lines ~1395–1412);
+  - `revenueCents = round(revenueCents * (1 - milkSpoilageShareApplied))` (line 1417), after the graded `tankDumpShare` (`revenueCents * (1 - dumpShare)`).
+- Cold chain source: `dairy-operations.ts#nextTankTempC` / `#dairyTankTick` drive `herd.tankTempC` on the Night tick (`livestock-tick.ts:1547`), with `TANK_TEMP_SAFE_MAX_C = 4`, `TANK_TEMP_FULL_DUMP_C = 9`; `tankDumpShare` is the same authority used by the sale gate (`dairy-operations.ts`).
+- Documented in `lat.md/livestock.md#Dairy and processing` and `lat.md/environmental-systems.md` (heat/cold chain).
 
-```
-Night/phase tick (livestock.ts -> livestock-tick.ts#advanceHerdForTick)
-  cooler = coolerForHerdWithTank(...)
-  tank = dairyTankTick({priorTankTempC, coolerFailure, ambientC, coolerCapacityCPerTick})
-  -> herd.tankTempC
-  -> productUnitsPerHead(... (1 - dumpShare) ...)
-  -> finalizeHerdTick: if Night && dumpShare >= 1 -> dumpedMilkLossCents -> ledger(losses/livestock_sales), productUnits = 0
-sellLivestockProduct
-  milkTank = bulkTankObservation(welfareHerds)         // head-weighted tank temp
-  milkAndBlock(..., {tankTempC}) -> TEMPERATURE block when tankTempC > 4
-  ...
-  if (milkPricing): dumpShare = tankDumpShare(tankTempC); revenue *= (1 - dumpShare)
-                    milkSpoilageShareApplied = milkSpoilageShare(tankTempC, daysUncollected*24)
-                    revenue *= (1 - milkSpoilageShareApplied)
-```
+## Probe evidence (`runtime-probed`, seed 1)
 
-## Probe result (P2)
+- Pure: `milkSpoilageShare(6,24)=0.8`, `(6,48)=1`, `(5,24)=0.4`, `(4,24)=0`.
+- Cold-chain-break sale (500 lb lot collected day 1, sold day 2 with tank temp 5 °C and no collection in between):
+  - `milkSpoilageShare: 0.4`, `tankDumpShare: 0.2`
+  - `revenueCents: 4541` (vs clean sale 9542), `netRevenueCents: 4530`, `frictionCents: 11`.
+- 2 days uncollected at 6.4 °C → warmth×(48/12)=1.92 → clamped 1.0 → `revenueCents: 0` → `INVALID_SALE` (no sale).
+- The full-season probe shows the cold chain being actively managed: 27 collect blocks from `tank_warm`, `coolCount` and `serviceCount` calls, and the `TANK_FULL` capacity gate hitting twice.
 
-- `milkSpoilageShare(5 C, 24 h)` = **0.4**; `milkSpoilageShare(4 C, 24 h)` = 0; `milkSpoilageShare(9 C, 12 h)` = 1.
-- `milkAndBlock(cow SCC 100k, tankTempC 5)` = `saleBlocked: true, blockReason: 'TEMPERATURE'`.
+## What is broken or missing
 
-## What is broken
+1. **`daysUncollected` is herd-clock, not lot-clock.**
+   `sellLivestockProduct` computes days from `herd.lastMilkDay`. A 5-day-old milk lot held in inventory while the herd is milked every day gets `daysUncollected = 0` → `spoilageShare 0`, even if the tank sat warm; conversely a fresh lot gets spoilage inherited from when the herd last milked. The lot carries `origin.day/yearIndex` and can carry its stored tank temp; using `max(0, today − lot.origin)` and the lot's stored temperature is the correct basis.
+   *Fix:* derive spoilage per sold lot from `lot.origin` + the tank temp history (or persisted lot storage temp), and take the volume-weighted share.
 
-1. **`milkSpoilageShare` can never reduce a settled sale.** It returns 0 at tank temperature <= 4 C, but any temperature > 4 C is refused earlier in the same handler by `milkAndBlock` (`tankCoolingOk` returns false above 4). In the only live caller (`registry-livestock-sales.ts#sellLivestockProduct`) the spoilage line is therefore unreachable with a positive share. The documented "spoiled milk reduces the milk check" flow is a dead branch. See F-02.
-2. **The hours input is not milk age.** `daysUncollected` is measured from the **newest** `lastMilkDay` across dairy herds (`Math.max(lastMilkOrdinals)`), so a ten-day-old lot beside one fresh milking reports zero hours. It never reads the sold lots' collection dates.
-3. **No herd, no spoilage.** The whole `milkPricing` block (and therefore spoilage, dump share and SCC) is skipped when `welfareHerds.length === 0`, so stored milk can be sold after the herd is gone with none of the cold-chain terms - when the tool is even available (F-03).
-4. **Stored milk never spoils.** No Night pass ages milk inventory; unlike eggs (`EGG_WARM_HAIRCUT_DAYS`/`EGG_WARM_SPOIL_DAYS`) or flowers, a milk lot held at room temperature for a year keeps its book value. The only spoilage math is the unreachable sale line. See F-10.
-5. **`holdsTarget` is measured at the current temperature.** `manage_dairy` computes the required cooler capacity from the current `tankTempC`, so a warm 10 C tank that has just been serviced can report `holdsTarget: true` even though it will hold 10 C rather than the 3 C target (`servicedCoolerCapacityCPerTick` itself is target-sized). An agent can misread a warm tank as recovered. See F-04.
+2. **The sale-time spoilage face value is zeroed by `INVALID_SALE` when the share reaches 1.**
+   When `revenueCents` falls to 0 the handler returns `INVALID_SALE` rather than recording a zero-proceeds disposal/donation. The milk then stays in inventory (no cash, no loss entry) unless the agent uses an alternate outlet. Review whether a fully spoiled lot should be disposed with a priced write-off, like the Night full-dump `dumpedMilkLossCents` path.
 
-## What works
+3. **Night full dump is a ledger loss but not a sale-time spoilage.**
+   `livestock-tick.ts` posts `dumpedMilkLossCents` when `tankDumpShareValue >= 1`; sale-time `milkSpoilageShare` has no corresponding ledger loss if the sale halts. There is no single "cold-chain break" ledger authority.
 
-- Tank temperature is real physics: ambient heat leaks in every tick, cooler capacity removes it, and the event `cooler_failure` disables removal (`nextTankTempC`, `dairyTankTick`).
-- A full dump zeroes held product and posts a real ledger loss at Night (`livestock-tick.ts`, `dumpedMilkLossCents`).
-- Partial dump share scales production (`productUnitsPerHead`) and payable cash at sale (`tankDumpShare`).
-- Warm-tank alerts name the enabling tool (`observe-alerts.ts`).
+4. **Collect-time 4 °C hard gate (`milkAndBlock`) dumps the whole bucket** so a 4–9 °C partial dump never reaches the spoilage share for a live lot (see 07-milk-and-block and F-07). The one advertised graded band only works when the tank is warm at sale but cold at collect.
 
 ## Fixes
 
-- Compute spoilage from persisted lot state (collection day, storage temperature, cumulative warm hours) and apply it **before** a hard temperature refusal, or convert the refusal into a priced partial dump. Base the clock on the oldest sold lot, not the newest milking.
-- Add a Night milk-quality aging pass for unsold milk lots (shelf life, warm-hours accumulator, regrade), mirroring the egg cold-chain treatment.
-- Size `service_cooler` at `requiredCoolerCapacityCPerTick(ambientC)` (target 3 C), and compute `holdsTarget` at target, not at the current temperature.
-- Stop gating the milk settlement block on a live herd; sell from lot truth.
+- Compute spoilage against the lot's own age and storage temperature; do not read the herd's last-milking day.
+- Dispose a fully spoiled lot with a priced loss (reuse `dumpedMilkLossCents`) instead of returning `INVALID_SALE` with the stock still in inventory.
+- Use `tankDumpShare(tankTempC)` in the collect gate so the 4–9 °C graded band is actually reachable, then apply `milkSpoilageShare` to the retained share.
+

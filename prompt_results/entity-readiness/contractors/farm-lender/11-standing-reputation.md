@@ -1,41 +1,32 @@
-# Stage 11 - Standing and reputation
+# 11 — Standing and reputation
 
-**Contract:** the STRONG/STABLE/WATCH/RESTRICTED bands respond to package completeness, covenant results and payment behaviour, and counterparty standing moves price/terms through published bands; a letter or denial has a live standing effect; no cosmetic band drifts from real state.
-
-**Verdict:** Partial.
+Verdict: **Partially functional**. The four-band standing surface responds to real events (breach, package completeness, rating), and lender reputation moves the operating-line rate through a live factor. But the band terms only differentiate `RESTRICTED`, and a denial (authoritative or advisory) has no standing effect.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Band inputs | `src/farmbench/engine/lender.ts#lenderStandingBand` reads `openBreaches`, `packageComplete`, `rating` - all state-derived, recomputed per call, never persisted | source-verified |
-| Band responds to package completeness | incomplete package -> WATCH | source-verified |
-| Band responds to covenant results | any open breach -> RESTRICTED | source-verified |
-| Band responds to payment behaviour | only through the rating (`record_returned_payment`, `recordLoanDefaultConsequences`); the lender reputation score is not a band input | source-verified |
-| Band moves terms | only RESTRICTED changes limit/spread (`LENDER_BAND_TERMS`); STRONG/STABLE/WATCH are term-identical | source-verified |
-| Reputation moves terms | `lenderStandingTermFactor` multiplies line and term-loan rates; lender reputation starts neutral 50 and moves on default (`recordDefaultReputation`, -25/-30) | source-verified |
-| Reputation can move upward | no caller credits lender reputation (sales to `'lender'` never occur) | source-verified |
-| Letter/denial has a live effect | `record_credit_denial` is advisory (`ADVISORY_ONLY`); an adverse commercial `request_credit` writes `commercial_denial:<product>` which unlocks government direct, but moves no standing | source-verified |
-| No cosmetic drift | the band is a pure function of state - it cannot drift; the risk is the opposite, that three of four bands are cosmetic | source-verified |
-| Separate identity spaces | band (package/breach/rating), reputation key `'lender'`, advice source `farm_lender`, catalog id - no binding | source-verified |
+| Check | Symbol / source | Result | Evidence |
+|---|---|---|---|
+| Four bands | `lender.ts#LenderStandingBand` STRONG/STABLE/WATCH/RESTRICTED | present | source-verified |
+| Band derivation | `lenderStandingBand({openBreaches, packageComplete, rating})` | breach → RESTRICTED; D → RESTRICTED; incomplete → WATCH; A/B → STRONG; C → STABLE | source-verified |
+| Band consumed by terms | `operatingLineLimit(..., band)` with `LENDER_BAND_TERMS` | STRONG/STABLE/WATCH identical (1/0); RESTRICTED 0.8/1 | source-verified |
+| Band in readouts | `get_lender_status` (`standingBand`, `recorded.standingBand`), `file_lender_package` (`standingBand`) | yes | source-verified |
+| Reputation score | `getReputationScore(state, LENDER_REPUTATION_KEY = 'lender')` | default neutral (50) | source-verified |
+| Reputation → rate | `lenderStandingTermFactor` = 2 − `reputationTermsMultiplier(score)`; used in `operatingLineRateBps` and `issueTermLoan` | yes | source-verified |
+| Positive event | full operating-line repayment → `adjustReputation(..., +3, ...)`, once per year (`lender_repaid_full:<year>`) | live | source-verified |
+| Negative events | loan-holder default → `recordLoanDefaultConsequences` (−25/−30) and rating step-down; returned payment downgrades rating | live | source-verified |
+| Denial standing effect | `record_credit_denial` and adverse `request_credit` | none (advisory; no rating/reputation change) | source-verified |
+| Band cosmetics | WATCH is computed for an incomplete package, which already affects terms separately | no independent term effect | source-verified |
 
 ## Trace
 
-- **Public tool/action and exact schema:** `get_lender_status` (band, rating, guarantee), `get_credit_status`, `get_reputation` (`counterpartyId`).
-- **Registration and availability predicate:** unconditional; reads are phase `*`.
-- **Handler:** `finance.ts#get_lender_status`, `#get_credit_status`.
-- **Engine mutation:** `lenderStandingBand`, `lenderReadoutExtras`, `lenderStandingTermFactor`, `adjustReputation`.
-- **Scheduler/Night caller:** `interestAccrualNight` (standing factor), `serviceDueTermLoans`/`checkLenderCovenants` (reputation on default).
-- **Persisted state and invariants:** `reputation.counterparties.lender`; `credit_rating:*` markers; band not persisted.
-- **Observation/alert:** band in `get_lender_status`; `lenderObservation.enforcementActive`; no dedicated standing notice.
-- **Ledger/NAV settlement:** rate effect only.
-- **Exact source symbol:** `src/farmbench/engine/lender.ts#lenderStandingBand`, `LENDER_BAND_TERMS`; `src/farmbench/engine/reputation.ts#reputationTermsMultiplier`.
-- **Evidence class:** source-verified.
+- **Tool.** `get_lender_status` returns `standingBand`, `rating`, `recorded`, `enforcementActive`, `pledgedCollateral`, `payoffReadyIds`, `releasedLienIds`. `get_credit_status` returns `lenderStandingScore` and `lenderStandingFactor`.
+- **Engine.** `lenderStandingBand` is pure over persisted inputs. `lenderStandingTermFactor` reads the `lender` counterparty's reputation score; `operatingLineRateBps` scales the spread term by it.
+- **Events.** `recordLoanDefaultConsequences` (default) applies `applyCreditRatingEvent(state,'defaulted_loan')` and `recordDefaultReputation`. `recordOperatingLinePayoffCredit` applies +3. `record_returned_payment` applies `applyReturnedPaymentEvent` (rating down) but no reputation.
+- **Observation.** Band surfaced in `get_lender_status`; `enforcementActive` is true when breached, open breaches or `defaultedLoanId`.
+- **Ledger/NAV.** Reputation has no direct ledger posting; it changes the rate on future accrual and term issuance.
+- **Invariants.** Reputation scores are bounded 0..100 by `adjustReputation`; standing reload round-trip is covered by `assertStandingReloadRoundTrip` (per `lat.md/invariants.md`).
 
-## Assessment
+## Notes
 
-The band is honest - derived, never stored, so it cannot drift - but it is mostly cosmetic: only RESTRICTED changes terms, and a D rating with a complete package is classified STABLE at filing. The persisted lender reputation is a second, independent standing that does move rates, but it can only fall (defaults), never rise. The `farm_lender` advice source is a third identity with no binding to either. A denial or a covenant letter moves the rating or markers but not the reputation; there is no single counterparty standing an agent can reason about.
-
-## Findings
-
-- LEND-11 (three bands term-identical; D never RESTRICTED), LEND-18 (no rating/reputation recovery), LEND-A1 (advice source identity).
+- The band is a cosmetic label for STRONG/STABLE/WATCH; only RESTRICTED moves terms. If the benchmark expects four distinct pricing bands, the table must be differentiated.
+- An adverse denial does not reduce lender standing. If the audit expectation is that "a denial has a live standing effect", this is a gap; if the design wants denials advisory, the prompt should not require it.

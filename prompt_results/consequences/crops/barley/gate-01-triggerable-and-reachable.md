@@ -1,30 +1,21 @@
-# Gate 1 — Triggerable and reachable (barley)
+# Gate 1 — Triggerable and reachable
 
-Verdict: **Partial.** Public paths reach every physical failure (late planting, skipped harvest, wet harvest, hot bin, DON, straw), but the malting-specific chain is not reachable in the canonical zoned opening.
+**Verdict: Pass** (source-verified)
 
-Run identity: seed `1`, `standard`, `full`, `herd`, `baseline`, `standard`, `pragmatist`, 365 days (730 for rotation/Fusarium), `realism_v1` for zone/weather seams. Runtime **not re-probed**.
+Evidence classes: all rows **source-verified** unless noted.
 
-| Trace item | Evidence |
+| Trace element | Value |
 |---|---|
-| Public tool/action and schema | `plant_field` (`field_work`, action `plant`, phase `*`, `schemaWithExtraArgs('plant_field','field_work', ZONE_SCOPE_PROPERTIES)`, `src/farmbench/tools/registry/field-work.ts:291-302`); `fertilise_field` (`M/A/E`, `:589-600`); `spray_field` (`M/A/E`, `:370-377`); `harvest_field` (`*`, `:646-654`); `manage_storage` actions `store/dry_batch/aerate/prep_bin`; `sell_spot`, `settle_elevator`, `sign_specialty_contract`, `sample_lot`, `settle_specialty_contract`, `deliver_to_coop`. |
-| Registration / availability predicate | Every tool above is registered through its domain entry array; `plant_field`/`harvest_field` are phase `*`, fertilise/spray `M/A/E`. `availableToolsForState` only narrows by phase, domain prerequisite and external-labor policy (`src/farmbench/tools/registry.ts#availableToolsForState`). No barley-specific gate hides them. |
-| Handler | Planting `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder:661`; harvest `src/farmbench/tools/registry-work-order-harvest.ts#createHarvestWorkOrder:233`; fertiliser `createFertilizerWorkOrder` → `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder`; storage/dryer `src/farmbench/tools/registry/storage.ts`; sale `src/farmbench/tools/registry/logistics.ts#settle_elevator:1406`, `src/farmbench/tools/registry/markets-specialty.ts#settle_specialty_contract:807`. |
-| Engine mutation | Stand creation `src/farmbench/engine/crop-zones.ts#plantZone:485` (zoned) or `src/farmbench/engine/crop-completion.ts#applyPlantCompletion:784` (whole field); harvest `src/farmbench/engine/crop-zone-commit.ts#settleZonedHarvest:307` + `src/farmbench/engine/crop-zones.ts#harvestZone:1229` (zoned) or `src/farmbench/engine/crop-completion-harvest.ts#applyHarvestCompletion:589` (whole field). |
-| Scheduler / Night caller | Scheduler completion split `src/farmbench/engine/scheduler/index.ts:2644-2706`; Night storage `src/farmbench/engine/market-system.ts:528-775`; stored-quality sweep `src/farmbench/engine/agronomy.ts:2194-2201`. |
-| Persisted state | `field.zones[].cropStand` (standard opening), `field.fieldHistory`, lot moisture/grade/testWeight/DON/germination/`storageQuality`, `wetHoldingHours`, bin `storageStructureId`, `harvestSummaries` (whole-field only). |
-| Observation / alert | `get_field_status` (`src/farmbench/tools/registry/observability.ts:686-764`), spray-window alert `src/farmbench/engine/observe-alerts.ts:1444`, planting deadlines `src/farmbench/tools/work-order-planning.ts:306`. |
-| Recovery action | `dry_batch`, `aerate`, re-spray, replant (failed stand only), 0.8 contract fallback, sale/regrade. |
-| Buyer / disposal gate | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:476`, `#cropQualityRefusal` (`src/farmbench/engine/crop-quality.ts:2309`), malting claim `src/farmbench/engine/specialty-contracts.ts#maltingContractClaimStatus:456`. |
-| Ledger / NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav:1032` / `#forcedLiquidationNav:1242`. |
-| Exact source symbol | `src/farmbench/engine/scenario.ts#attachRealismZonesToField:414` (zones unconditional); `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.barley:94`; `#CALIBRATED_PLANTING_WINDOWS.spring_grain:341`; `#FINAL_PLANTING_DAYS.barley:963`. |
-| Evidence class | **Source-verified** and **committed-artifact** (catalog). No dispatcher success asserted. |
+| Public tool / action | `plant_field` (for barley); `fertilise_field`; `harvest_field`; `manage_storage` actions `dry_batch`, `aerate`, `set_drying_temp`, `prep_bin`; `sell_spot`, `settle_elevator`, `settle_specialty_contract`; `terminate_crop`; `get_field_status`, `get_crop_guide`, `get_storage_status` |
+| Schema / registration | defined in `src/farmbench/tools/registry/field-work.ts`, `storage.ts`, `markets*.ts`, `logistics.ts`, `markets-specialty.ts`; all in `TOOL_REGISTRY`; filtered by `availableToolsForState` (phase `'M/A/E'` for field work, storage and sale tools; reads on `'*'`) |
+| Handler | `createPlantWorkOrder` (`registry-work-order-planting.ts`), `applyPlantCompletion` (`crop-completion.ts`), `applyHarvestCompletion` (`crop-completion-harvest.ts`), `applyFertilizerCompletion` (`crop-operations.ts`), `createHarvestWorkOrder` (`registry-work-order-harvest.ts`), `storageToolEntries` handlers, `settleElevatorWorkOrder` / `sellSpotLot` / `settleSpecialtyContract` |
+| Engine mutation | `createCropStand`/`stageForStandGdd`/`advanceStandDayWithClimate`, `barleyProteinPctFromNitrogen`, `maltingBarleyQuality`, `harvestToInventory`, `advanceStoredCropQuality`, `binSpoilageLossBu`, `siloHeatingRisk`, `decayedGerminationPct` |
+| Scheduler / Night caller | `createAgronomySystem` per-tick pass; `createMarketSystem` Night pass (`advanceWetHoldingClocks`, `grainNightShrinkLoss`, `siloHeatingLossBu`, `advanceStoredCropQuality` via agronomy sweep) |
+| Persisted state | `field.cropStand`, `field.proteinInputs`, `field.fieldHistory`, `field.residueKgHa`, `inventory[].grade/moisturePct/germinationPct/donRiskPct/wetHoldingHours`, `elevator.settlements` |
+| Observation / alert | `get_field_status`, `get_crop_guide`, `get_storage_status`; `WET_HOLDING_LIMIT`, `SILO_HEATING`, `storage:aeration:<lot>`, standing-shatter and replant alerts |
+| Recovery action | `manage_storage` dry/aerate; `terminate_crop`; `plant_field` replant |
+| Buyer / disposal gate | `cropQualityRefusal`, `effectiveGradeForLot`, `elevatorMoistureDisposition` / `assertLotSaleable`, `settledLotPriceCents` |
+| Ledger / NAV | `postLedgerEntry`, `buildSettlementTicket`, `computeNav` |
+| Exact symbol | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState` |
 
-## Reachability decisions
-
-- **Wrong planting window: reachable.** `plant_field` accepts dates outside the catalog window; `outsideCatalogWindowWarning` (`src/farmbench/tools/work-order-planning.ts:267-289`) is non-blocking. Late loss is priced by the legacy slope on the zoned path (`plantZone:496-499`) and by calibrated tiers only on the whole-field path (`crop-completion.ts:850-868`). Post-final-date planting (Jan day > 125, i.e. after May 5) voids coverage with `FINAL_PLANTING_VOID_FACTOR` 0.7 only on the whole-field path.
-- **Skipped harvest: reachable.** Harvest is agent-initiated; a mature stand keeps accruing standing shatter (`src/farmbench/engine/phenology.ts:804-817`) and blocks replant (`registry-work-order-planting.ts:848-854`).
-- **Protein overshoot: only partly reachable.** `fertilise_field` is public, but in the canonical zoned opening the N program is applied through `applyFertilizerToZones` (`src/farmbench/engine/spatial-nutrients-spray-health.ts:519`), which never writes `field.proteinInputs`. Protein is recorded only by `applyFertilizerWorkOrder` (`src/farmbench/engine/crop-operations.ts:618-659`) on the whole-field path.
-- **Wet harvest / hot bin: reachable.** Moisture, wet-holding clock and storage quality are stamped on the zoned lot (`crop-zone-commit.ts:575-601`), and Night prices wet holding, shrink and heating (`market-system.ts:528-775`).
-- **Fusarium/DON: reachable by weather and omission.** A skipped heading fungicide raises `diseasePressure` and stamps `donRiskPct` on both paths (`crop-completion-harvest.ts:1121-1164`; `crop-zone-commit.ts:473-499`). A preceding cereal does **not** raise the infection-pressure inoculum (see Gate 4).
-- **Malting grade / premium: not reachable in the canonical opening.** The zoned harvest never calls `maltingBarleyQuality` and never stamps `proteinPct`/`germinationPct` on the lot or report (`crop-zones.ts:1414-1424`), and `settle_specialty_contract` refuses without `report.proteinPct` (`markets-specialty.ts:1430`) and requires `lot.grade === 'malting'` (`:1478`). A catalog identity flag (`SPECIALTY_CROP_IDS` includes barley) changes only an observation field (`observability.ts:1842`), not settlement.
-- **Straw/stubble: reachable.** Zoned harvest mints straw and carries residue (`crop-zone-commit.ts:648-660, 1136-1199`); mulch-before-cultivate bonus is whole-field only (`crop-completion.ts:985-1019`).
+The trigger surface is reachable: the malting flag is not a substitute for the settlement path. Each omission has a public route — late planting (`plant_field` after Apr 25), excess N (`fertilise_field`), skipped harvest (no `harvest_field` order), wet harvest and hot bin (`harvest_field` then `manage_storage`), and Fusarium (preceding cereal in `fieldHistory`, no head fungicide). All of these mutate persisted `field`/`inventory`/`workOrder` state on completion.

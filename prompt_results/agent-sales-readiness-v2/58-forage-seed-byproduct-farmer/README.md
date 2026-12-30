@@ -1,33 +1,54 @@
-# Forage, seed and byproduct sales — agent-readiness audit
+# Prompt: The forage-seed-byproduct farmer
 
-Lens: **hay priced by tested RFV while seed has no revenue path at all**. Persona: an AI
-agent running one fixed-seed 365-day season that cuts and stores hay, tests RFV, sells
-forage through the public tool surface, and tries to sell seed and byproducts.
+Audit report for `prompts/sales-prompts/58-forage-seed-byproduct-farmer.md`.
+Re-derived from current `src/` and `lat.md/` on 2026-12-30 with fixed-seed
+(`--seed 1`) dispatcher probes.
 
-**Verdict: READY-WITH-GAPS.** The hay sale, forage storage and byproduct bulk-sale paths
-are live and post real cash; a tested RFV really reaches the settled quote. But the RFV
-test can only *lower* the quote (it is centred on a ≤100 quality score while untested hay
-defaults to 100), the sales observation is pruned away before the agent sees it, and the
-committed counterfactual for this persona exercises none of it.
+## Verdict
 
-## Stage documents
+**Partially working.** The core hay value path is live and engine-authoritative:
+`manage_forage action=test` revalues the lot, `sell_forage` settles at that
+revalued engine quote (caller price ignored), the FORAGE_STORAGE provenance lot
+is debited with the inventory row, and cash/`crop_sales` are posted. Seed has no
+revenue path at all (buy-only, by design, correctly blocked). The byproduct
+revenue path exists, but not through `sellLivestockProduct` — it is
+`sell_bulk_lot` for `manure`/`straw-bedding`.
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | Forage status is observable; the sales slice is budget-pruned. |
-| 2 | Storage | [02-storage.md](02-storage.md) | `FORAGE_STORAGE` bands and capacities have live callers. |
-| 3 | RFV test | [03-rfv-test.md](03-rfv-test.md) | Test reaches the quote, but expected RFV ≤ 100 vs an untested 100. |
-| 4 | Forage sale | [04-forage-sale.md](04-forage-sale.md) | `sell_forage` settles cash from the engine quote; caller price ignored. |
-| 5 | Seed path | [05-seed-path.md](05-seed-path.md) | Seed is buy-only by design; deposit is 10%, no sale tool exists. |
-| 6 | Byproduct path | [06-byproduct-path.md](06-byproduct-path.md) | Straw/manure sell via `sell_bulk_lot`; the straw once-key is unarmed. |
-| 7 | Settlement ticket | [07-settlement-ticket.md](07-settlement-ticket.md) | Hay posts to cash; bulk lots post `other_income`; no seed mint. |
-| 8 | Settlement and evidence | [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | Committed lens is a hay book-value proxy; no RFV/seed/byproduct evidence. |
+Defects found: RFV is never surfaced in `buildObservation`; the observation's
+hay `netQuoteCentsPerUnit` (18¢/kg) disagrees with the 12¢/kg actually payable;
+`sell_bulk_lot` sells hay at flat catalog 18¢/kg ignoring RFV and leaving the
+forage provenance lot stale; the `sell_forage_byproduct` opportunity is never
+rendered; the full 365-day season could not be probed inside the time budget.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the ranked register.
+## Evidence class summary
 
-## Evidence labels
+| Area | Evidence |
+|---|---|
+| `sell_forage` registry route, price authority, `/cash/crop_sales/` posting | `runtime-probed` (seed 1) |
+| RFV test → lot revaluation → price change | `runtime-probed` (seed 1) |
+| FORAGE_STORAGE provenance debit on sale | `runtime-probed` (seed 1) |
+| Seed buy-only, no sale outlet | `runtime-probed` + `source-verified` |
+| Byproduct sale (`sell_bulk_lot`) vs `sellLivestockProduct` | `runtime-probed` + `source-verified` |
+| Observation surfacing of RFV / hay quotes | `runtime-probed` (seed 1) |
+| Full 365-day season settlement | `blocked` (sleep cost ~6 s/day) |
 
-**source-verified** = read in this checkout; **committed-artifact** = committed scenario or
-baseline entry; **runtime-probed** = a fixed-seed probe run for this audit (none here: the
-operator's compute constraint ruled out a 365-day replay, and no short dispatcher call was
-indispensable). Every finding cites a file/symbol pair with its live-caller chain.
+## Report contents
+
+- [01-orientation.md](01-orientation.md) — what `buildObservation` surfaces
+- [02-storage.md](02-storage.md) — `FORAGE_STORAGE` lots and sale debits
+- [03-rfv-test.md](03-rfv-test.md) — does tested RFV change the quote
+- [04-forage-sale.md](04-forage-sale.md) — `sell_forage` quote authority
+- [05-seed-path.md](05-seed-path.md) — seed is buy-only
+- [06-byproduct-path.md](06-byproduct-path.md) — byproduct sale reality
+- [07-settlement-ticket.md](07-settlement-ticket.md) — ledger posting
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md) — season result
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings & fixes
+- [verification.md](verification.md) — anchor / probe table
+- [probes/](probes/) — pre-existing probes (untouched)
+
+## Method
+
+- Fixed seed `1`, real `createRun` + `invokeTool` dispatcher, no provider.
+- All runtime probes were bounded to a handful of phases (no 365-day loop).
+- Source anchors were resolved against the current tree.
+

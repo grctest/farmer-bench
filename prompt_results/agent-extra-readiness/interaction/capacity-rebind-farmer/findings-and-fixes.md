@@ -1,193 +1,92 @@
-# Findings and fixes — capacity rebind (re-run)
+# Findings and fixes
 
-**Verdict: READY on the central guarantee; 0 High / 3 Medium / 5 Low gaps remain.**
+All findings are ranked by impact on an AI agent's ability to learn from capacity signals and rebind dispatch slots. Each cites either a live caller chain (file + symbol) or a fixed-seed `--seed 1` probe result.
 
-The suspected dead seam — capacity resources frozen from
-`DEFAULT_CAPACITY_RESOURCES` at session creation so purchases never rebind dispatch
-slots — is **not reproducible** in this checkout. `capacityResourcesForState` is
-recomputed from live state on every scheduler tick and every tool invocation; the
-default contributes no crew or truck slot. The prior audit's one High finding
-(out-of-service truck phantom slot) is **fixed**. Remaining gaps are about what the
-agent can *see* and about published helpers with no live consumer.
+| ID | Severity | Finding | Evidence |
+|---|---|---|---|
+| F-01 | High | `get_observation` counts yard-only construct machines as field machine slots; `get_action_capacity` and dispatch do not | `probe-01` (10 vs 11); `observe-views.ts:7920`; `observe.ts:328` |
+| F-02 | High | Documented `capacityTruthView` / `governingConstraint` has no live tool or UI caller | `probe-04` keys; `rg` in `src/`; `capacity.ts:814,981,1052` |
+| F-03 | High | A hired hand is reported as `schedulableCrew` before it is qualified; machine work needs specialty + equipment_training + PPE | `probe-02` `hireOnly` (`REGULATORY_BLOCK`); `probe-01` `crew: 2` |
+| F-04 | High | First freezing Night lays up all idle machines, silently zeroing purchased capacity for the year | `probe-03` (day-2 `machines: 0`); `machinery-system.ts:2603`; `machinery.ts:1595` |
+| F-05 | Medium | `start_work_order` creates `proposed` orders that no phase tick dispatches and returns no enabling tool | `probe-04` (`proposed` before/after tick); `scheduler/index.ts` dispatches `active`/`queued` only |
+| F-06 | Medium | `capacityResourcesForState.machines` counts implements/headers as machine slots; not a power-unit ceiling | `probe-01` (subsoiler adds a slot); `capacity.ts:320,404` |
+| F-07 | Low | `activate_work_order` schema rejects snake-case `attachment_id`, which the handler accepts | `probe-04`; `input-schema-fallbacks.json` (`activate_work_order`); `registry-work-order-activation.ts:1366` |
+| F-08 | Low (doc) | `DEFAULT_CAPACITY_RESOURCES` described as a "floor"; code treats it as a fallback only | `probe-01` base override; `capacity.ts:350,396,404,409`; `lat.md/scheduler.md:49` |
+| F-09 | Medium (evidence) | Committed seed-1 365-day artifact never buys capacity and ends at -23,045,970¢ with 0 harvested lots | `docs/reference/scripted-year-baseline.json`; `rg` over `src/farmbench/runner/` |
 
-**Evidence:** source-verified in this checkout; runtime-probed: none (the fixed-seed
-`--seed 1` dispatcher probe was skipped per operator constraint). Every finding
-below cites a file/symbol pair with its live-caller chain; no finding rests on an
-unrun probe.
+## F-01 — Observation capacity omits the equipment catalog
 
-## Severity summary
+**Where:** `src/farmbench/engine/observe-views.ts:7920` (`buildObservationTail`) calls `capacityResourcesForState(state)`; `src/farmbench/tools/registry/observe.ts:328` (`get_observation`) passes no `catalog` into `buildObservation`.
 
-| ID | Severity | Finding |
-|---|---|---|
-| M1 | Medium | `capacityTruthView`/`governingConstraint`/`dispatchSlots` have no live caller; no per-phase dispatch/settle funnel is on the tool/observation wire. |
-| M2 | Medium | Capacity readout has no per-asset attribution or undelivered/excluded reasons, so a no-slot purchase is invisible. |
-| M3 | Medium | `crew = 1 + employed` counts unavailable hands; `schedulableCrew` can overstate staffable slots. |
-| L1 | Low | Caller-pinnable `base.overheadReserveHours` survives live derivation (documented override). |
-| L2 | Low | Empty-fleet `base.machines = 1` reads as a phantom machine slot in the readout. |
-| L3 | Low | `schedulableCrewSlots` is published/named in docs but has no live dispatch caller. |
-| L4 | Low | No committed same-seed ±machine rebind evidence artifact. |
-| L5 | Low | `hire_contractor` books a separate pool and is not labelled as not rebinding dispatch slots. |
+**Observed:** after `buy_machine {equipmentId:'skid_loader_bucket', used:true}` the same state reads `get_action_capacity.machines = 10` and `get_observation.capacity.machineSlots = 11` (`probe-01-capacity-orientation.seed1.out`).
 
-## Medium
+**Fix:** in `buildObservationTail`, call `capacityResourcesForState(state, undefined, options.catalog?.equipment)`; in `get_observation`, pass `catalog: context?.catalog` to `buildObservation`. For consistency also pass `catalog?.equipment` in `registry-work-order-activation.ts:168`, `registry-work-order-zones.ts:279`, `registry-work-orders.ts:2910`, `engine/herd-work.ts:223`.
 
-### M1 — Published "binding truth" is dead to the agent; no throughput funnel
+## F-02 — Governing-constraint readout is dead
 
-- **Evidence:** `capacity.ts#capacityTruthView` (`src/farmbench/engine/scheduler/capacity.ts:1039-1083`)
-  computes `dispatchSlots` (`:1031, 1057-1062`) and `governingConstraint`
-  (`:1064-1082`) via `governingConstraintForWorkOrder` (`:968-1013`). Grep across
-  `src/**/*.{ts,tsx}` and `*.astro` finds **no live caller**: only tests
-  (`tests/unit/engine/enh-capacity-arbitration.test.ts:204-208`,
-  `enh-governing-constraint.test.ts:224-248`) and the internal
-  `capacityWithChoreReserve` use of `.choreReserveHours` (`capacity.ts:801`).
-  `get_action_capacity`'s payload (`src/farmbench/tools/registry/scheduler.ts:265-334`)
-  has `schedulableMachines`/`schedulableCrew` but no `dispatchSlots`, no
-  `governingConstraint`, and no dispatched/settled/skipped counts.
-- **Doc conflict:** `lat.md/scheduler.md:55` states "The UI reads the label; it
-  never recomputes it" — no such UI caller exists.
-- **Live dispatch uses a *different* call site:** `availableSlotsFor(...)` in
-  `src/farmbench/engine/scheduler/index.ts:1264-1271` (and `:1346-1350`). The
-  formulas agree, but the agent cannot see the result of either.
-- **Impact:** the agent cannot compare "slots shown" with "orders dispatched" — the
-  exact before/after measurement the persona requires. This is a published helper
-  with no caller, which the prompt instructs us to record as a defect.
-- **Fix:** wire `capacityTruthView(state, context?.catalog?.equipment, orderReadout)`
-  into `get_action_capacity` and publish `dispatchSlots` and the
-  `governingConstraint` label; add a per-phase funnel (`slotsAvailable`,
-  `slotsBound`, `ordersCompleted`, `ordersSkippedByGate{reason}`) sourced from
-  `runScheduler` at `src/farmbench/engine/scheduler/index.ts:2528-2560`. Either
-  expose the constraint to the UI or correct `lat.md/scheduler.md:55`.
+**Where:** `src/farmbench/engine/scheduler/capacity.ts#capacityTruthView` (1052) is called only by `capacityWithChoreReserve` (814) for `choreReserveHours`; `governingConstraintForWorkOrder` (981) is called only by `capacityTruthView`. `rg` finds no tool, observation, UI (`src/_astro`, `src/_elysia`), or API-barrel consumer.
 
-### M2 — No per-asset attribution or delivery/exclusion reasons
+**Observed:** `probe-04` shows `get_action_capacity` keys are only the counters and queues; no `governingConstraint` or `bindingConstraint`. An agent cannot tell that seed-1 dispatch is crew-bound (crew 1 vs machines 10).
 
-- **Evidence:** observation `capacity` is aggregate
-  (`src/farmbench/engine/observe-views.ts:5323-5336`: `machineSlots`, `crewSlots`,
-  `serviceableTrucks`); `CapacityTruthView`
-  (`capacity.ts:1022-1037`) has no contributions array. `buy_machine` stamps
-  `availableDay`/`availableYearIndex`
-  (`src/farmbench/tools/registry/machinery.ts:1230-1236`) and
-  `machinery.ts#machineDelivered` (`:710-718`) gates the slot; grounded/laid-up
-  units are filtered at `capacity.ts:372-380`. None of those reasons reach the
-  agent.
-- **Live-caller chain:** `machinery.ts#buyMachineToolEntry` →
-  `equipment-acquisition.ts#buyMachine` → `state.machinery.machines` →
-  `capacity.ts#capacityResourcesForState:372-398` →
-  `scheduler/index.ts:2292-2296` / `observe-views.ts:5325`.
-- **Impact:** buying a machine with lead time raises no slot on the day of purchase
-  and the readout gives no reason or future slot delta; the agent can mistake the
-  purchase for a no-op.
-- **Fix:** add `contributions[]` (machine id, worker id, condition, delivered day)
-  and `excluded[]`/`pendingDelivery[]` with reasons to `CapacityTruthView` and to
-  `get_action_capacity`/observation capacity slices.
+**Fix:** compute a binding-constraint summary in `get_action_capacity` from `availableSlotsFor` and resource counts (e.g. `bindingConstraint: 'crew' | 'machine' | 'implement' | null` plus `limitingValue`). Optionally add a `capacityTruthView` slice to `get_observation`. If the UI truly reads the label, add that caller; otherwise remove the claim from `lat.md/scheduler.md:55`.
 
-### M3 — Unavailable hands count toward crew slots
+## F-03 — Hired crew is counted before it is qualified
 
-- **Evidence:** `capacity.ts:348-351, 389` sets `crew = 1 + employed` over every
-  employed worker without an availability check; availability is enforced later by
-  `scheduler/index.ts#operatorQualifiedForOperation` (`:1283-1290, 1300-1308`,
-  injured/ill/exhausted at fatigue ≥ 90) and by `labor.ts#workerAvailable`.
-- **Live-caller chain:** `dispatcher.ts:1539-1542` → `scheduler.ts:201-205`
-  (`get_action_capacity` publishes `schedulableCrew`, `:297`) →
-  `scheduler/index.ts:708-716` (`bookingCrewSlots`).
-- **Impact:** `get_action_capacity` can advertise a crew slot that dispatch will
-  refuse to staff, so a hire appears to raise throughput when it may not.
-- **Fix:** publish `unavailableCrew` with reasons next to `schedulableCrew`
-  (`src/farmbench/tools/registry/scheduler.ts:297`), or exclude unavailable hands
-  from the slot count in `capacityResourcesForState` while keeping their hours
-  reserve.
+**Where:** `src/farmbench/engine/scheduler/capacity.ts:399` (`bindableCrew` uses `workerAvailable` only) and `763` (`crewSlotsAfterReserves` returns raw headcount); activation gates in `src/farmbench/tools/registry-work-order-activation.ts` (specialty at line 501, `equipmentOperationSafetyGate` at line 519, PPE at line 576).
 
-## Low
+**Observed:** `probe-01` after `hire_worker` reports `crew: 2`, `schedulableCrew: 2`, `bindableCrew: 2`; `probe-02` shows binding that new hand to a till order returns `REGULATORY_BLOCK { required: 'equipment_training' }`, then still `REGULATORY_BLOCK` after adding the specialty, and only succeeds after the cert exam + PPE. The expanded branch needs 9 prep tool calls.
 
-### L1 — Caller-pinnable overhead reserve survives the state derivation
+**Fix:** add an operation-aware crew count to `get_action_capacity` (e.g. `qualifiedCrewByOperation` built from `operatorQualifiedForOperation` and `operatorQualifiedForOperation`'s specialty/cert checks) and list missing gates with `enablingTool` in the hire response. Do not name the raw count `schedulableCrew` without noting the qualification gates.
 
-- **Evidence:** `capacity.ts:386` spreads `base` first and never overwrites
-  `overheadReserveHours`; `resolveOverheadReserveHours` (`:824-825`) returns it
-  verbatim; `src/farmbench/runner/dispatcher.ts:411, 468` lets a caller pass it at
-  `createSession`. The live default `DEFAULT_CAPACITY_RESOURCES` has no such field,
-  and `CapacityResources` documents an explicit zero as an intentional "unreserved
-  hero schedule" opt-in (`capacity.ts:70-76`).
-- **Impact:** not a hidden snapshot, but a caller can freeze part of capacity while
-  assets change, weakening the rebind guarantee for non-default callers.
-- **Fix:** strip `overheadReserveHours` from the live base path, or remove the
-  `capacityResources` parameter from `createSession` and keep it for stateless
-  callers only.
+## F-04 — Winter lay-up zeroes idle capacity
 
-### L2 — Empty-fleet machine floor reads as a phantom slot
+**Where:** `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (2603) auto-lays up every idle machine when `isFreezingSeason` (`machinery.ts:1595`, `day <= 45 || day >= 330`); `machineLaidUpForYear` (`machinery.ts:778`) then excludes it from `capacityResourcesForState` and activation returns `MACHINE_LAID_UP`.
 
-- **Evidence:** `capacity.ts:391-394` returns `base.machines` (1) when
-  `state.machinery.machines.length === 0`, while dispatch finds no capable machine
-  from the same empty fleet (`scheduler/index.ts:1272-1274`).
-  `lat.md/scheduler.md:174` calls this a disclosed "machine floor".
-- **Impact:** a brand-new farm reports one machine slot it cannot use.
-- **Fix:** report `machines: 0` for an actually empty fleet and expose the legacy
-  floor as a separately labelled field.
+**Observed:** `probe-03` shows `machines: 11` in evening then `machines: 0, schedulableMachines: 0` on the next morning after the day-1 Night pass. Recovery needs `end_day` (to exit reflection) then `unlay_machine` per machine — confirmed manually with seed 1.
 
-### L3 — `schedulableCrewSlots` has no live dispatch caller
+**Fix:** add `laidUpMachines` and `daysUntilFreeze` to `get_action_capacity`/`get_observation`, and consider exempting machines acquired within the last few days from automatic lay-up in `applyMachineLayUp` (or emit a critical notice before the Night pass so the agent can keep the unit bound).
 
-- **Evidence:** `capacity.ts#schedulableCrewSlots` (`:766-779`) is re-exported in
-  `src/farmbench/public/engine.ts:806` / `engine-operations.ts:142` and named in
-  `lat.md/scheduler.md:47`, but only tests call it; dispatch uses
-  `crewSlotsAfterReserves` (`capacity.ts:751-759`, `scheduler/index.ts:709-714`).
-- **Impact:** an agent reading docs may treat a fatigue-blind advisory helper as
-  the dispatch authority.
-- **Fix:** wire it into a live readout or explicitly mark it legacy/advisory in the
-  docs and public barrel.
+## F-05 — `start_work_order` makes inert proposals
 
-### L4 — No isolated rebind evidence artifact
+**Where:** `src/farmbench/tools/registry/scheduler.ts:347` (`start_work_order`) calls `createOperationWorkOrder(..., undefined)` with no `requireRunnable`/binding; `createWorkOrder` initialises `status: 'proposed'` (`engine/scheduler/work-orders.ts:669`). `runScheduler` only processes `active` / `queued`.
 
-- **Evidence:** `docs/reference/scripted-year-baseline.json` records `nav`/
-  `profitCents` only (checked by `scripts/check-reference-year.ts`); no committed
-  artifact compares slots before/after a purchase. This re-run did not perform the
-  fixed-seed probe, so no observed result is recorded.
-- **Fix:** add a paired same-seed ±1-machine/hand scripted scenario with per-phase
-  slot and completion counts; commit its artifact beside the reference year.
+**Observed:** `probe-04`: `start_work_order` → `status: 'proposed'` with no `enablingTool`; after one `end_phase` the order is still `proposed`.
 
-### L5 — Contractor hire does not rebind dispatch slots, and is not labelled
+**Fix:** either bind/queue via `bindRunnableCropWorkOrder` as the crop tools do, or return `enablingTool: 'activate_work_order'` and a status message on the proposal. The doc line `lat.md/scheduler.md:102` should not imply every work-order-creating path binds or queues.
 
-- **Evidence:** `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry`
-  (`:199-208`) books against `contractor-capacity.ts#contractorPoolCrewDays` (`:142`)
-  / `#bookContractor` (`:363`), a separate physical pool with recorded-only
-  haul/bale/truck services (`lat.md/machinery-labor.md#Contractor capacity`). It
-  never changes `capacityResourcesForState.crew` (`capacity.ts:348-351, 389`).
-- **Impact:** "hire crew" via contractor does not raise dispatch slots; only
-  `hire_worker` does. The tool surface does not disclose the distinction.
-- **Fix:** add an explicit note to the `hire_contractor` description and label
-  contractor crew-days separately from dispatch crew slots in the observation.
+## F-06 — Machine slots count implements, not power units
 
-## Resolved since prior audit
+**Where:** `src/farmbench/engine/scheduler/capacity.ts:320` (`isYardOnlyMachine` excludes only single-capability `construct` rows) and `capacity.ts:404` (machines = serviceable fleet minus grounded).
 
-- **Prior F1 (High) — out-of-service truck still yielded one truck slot:** FIXED.
-  Prior report cited `capacity.ts:395-398` returning `base.trucks` when
-  `serviceableTrucks === 0`. Current `capacity.ts:398` returns
-  `trucks: serviceableTrucks` with no fallback; the doc comment at `:395-397` now
-  agrees, and `scheduler/index.ts:798, 1729` uses
-  `effectiveResources.trucks ?? 1`, whose fallback is unreachable on the live path.
-  A broken owned truck now contributes zero truck slots.
-- **Prior F2 (Medium) — caller-pinned overhead reserve:** still present but
-  reclassified Low (L1); it is a documented explicit override, and the live
-  default path does not set it.
-- **Prior F3 (Medium) — aggregate readout, no per-asset attribution:** still
-  present, re-verified as M2.
-- **Prior F4 (Medium) — unavailable workers count toward crew slots:** still
-  present, re-verified as M3.
-- **Prior F5 (Low) — no isolated rebind evidence artifact:** still present,
-  re-verified as L4.
+**Observed:** on seed 1 the 10-row fleet includes 2 tractors, 1 combine, 3 headers, a planter, a sprayer, a chisel plow and a cultivator; buying a `subsoiler` raises `machines` 10 → 11 (`probe-01`).
 
-## Verified working (not findings)
+**Fix:** publish a separate `powerUnitSlots` (catalog `power_hp > 0` or `mount !== 'tractor'`) and use it for `availableSlotsFor`/`schedulableMachines`, or rename the current count to `equipmentSlots`.
 
-- No session-frozen capacity snapshot: `dispatcher.ts:1539-1542` and
-  `scheduler/index.ts:2292-2296, 676-680` re-derive on every call/tick; the boot
-  `phaseCapacity` call at `dispatcher.ts:427-430` is discarded validation.
-- Machines exclude grounded, laid-up, out-of-service, undelivered and yard-only
-  `construct` units (`capacity.ts:372-380`).
-- `DEFAULT_CAPACITY_RESOURCES` supplies no crew and no truck slot
-  (`capacity.ts:389, 398`).
-- Purchase tools persist to the exact arrays capacity reads
-  (`machinery.ts:1268-1280` → `state.machinery.machines`;
-  `labor.ts:642-645` → `state.labour.workers`) and post real ledger entries.
-- Dispatch gates on live slots via `availableSlotsFor`
-  (`scheduler/index.ts:1264-1271`) and truck slots via `boundTruckSlots`
-  (`:1257-1262`); completed work settles through `recordCompletedWorkOrder`
-  (`:2537-2560`).
-- Orientation surfaces enabling tools before investment: `crewHint`
-  (`labour-management.ts:153-164`, `observe.ts:4379`) and registered `buy_machine`/
-  `hire_worker` (`registry.ts:189-190`).
+## F-07 — Snake-case `attachment_id` rejected by `activate_work_order`
+
+**Where:** `src/farmbench/tools/input-schema-fallbacks.json` `tools.activate_work_order` lists `attachmentId` but not `attachment_id`; the handler reads both (`registry-work-order-activation.ts:1366`).
+
+**Observed:** `probe-04`: `activate_work_order {..., attachment_id: 'chisel_plow_12ft'}` → `VALIDATION_ERROR` ("must NOT have additional properties"). Camel-case `attachmentId` works.
+
+**Fix:** add `attachment_id`/`header_id` aliases to the `activate_work_order` schema fallback (and regenerate any schema artifacts), or normalise argument names in the dispatcher.
+
+## F-08 — `DEFAULT_CAPACITY_RESOURCES` doc says "floor"
+
+**Where:** `lat.md/scheduler.md:49`; code at `capacity.ts:350-425`.
+
+**Observed:** `probe-01` session base `{crew:9, machines:9, trucks:9}` yields `{crew:1, machines:10, trucks:1}`; a no-worker state yields crew 1 and a no-truck state yields trucks 0, both below the constant.
+
+**Fix:** reword to "fallback only; never a floor or phantom slot" and consider renaming the exported constant to `FALLBACK_CAPACITY_RESOURCES` with a deprecated alias.
+
+## F-09 — No year-scale capacity-purchase evidence; reference year is loss-making
+
+**Where:** `docs/reference/scripted-year-baseline.json` attempt seed 1: `terminalNavCents: 12064668`, `profitCents: -23045970`, `harvestedCropLots: 0`; `src/farmbench/runner/scripted.ts#runScriptedFarmYears` and `lifecycle-drivers.ts` have no `buy_machine`/`hire_worker`/`get_action_capacity` calls.
+
+**Fix:** add a deterministic capacity-expansion scenario to the reference suite (or at least a short reduced-horizon reference) that buys a used implement/tractor and hires+qualifies a hand, and records the dispatch/progress delta and settlement. Until then, the year-scale claim "buying machines or hiring crew raises throughput over a 365-day season" is unverified.
+
+## Non-findings (verified working)
+
+- `capacityResourcesForState` and `phaseCapacity` are live, per-tick, state-derived (`source-verified`; `probe-01`, `probe-03`).
+- A full hire+qualification+purchase expansion does rebind dispatch in the same seed-1 window (`probe-02`: 1 → 2 dispatched, both ~72% progressed).
+- `DEFAULT_CAPACITY_RESOURCES` is never frozen into a session's counts (`probe-01` base-override).
+- Purchase settlement is real (cash/ledger), and the used market delivers immediately (`probe-01`).

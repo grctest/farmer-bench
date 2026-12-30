@@ -1,58 +1,53 @@
-# Gate 6 - Observable and actionable
+# Gate 6 — Observable and actionable
 
-`get_fish_pond_status`, `POND_WATER_SHORTAGE`, `POND_MORTALITY`,
-`POND_HEALTH_ALERT`, `POND_CARE_DUE` and `POND_HARVEST_READY` must disclose
-cause, affected ids, deadline and an enabling tool before irreversible loss.
+**Verdict: partially functional.** The status tool and notices disclose most failure states, but water shortage is not in the status readout, the repair price is misreported, and alerts are suppressed on a harvest-ready pond.
 
 ## Trace tuple
 
-| Field | Evidence |
+| Field | Value |
 |---|---|
-| Public tool/action and schema | `get_fish_pond_status` (`crop-animal-expansion.ts:698-736`, phase `*`), `advance_aquaculture_night` (809-842), `manage_fish_pond` (737-808); notices surface through observation. |
-| Registration and availability predicate | Unconditional; status is available in every phase. |
-| Handler | `fishPondStatus` + `fishProvisionalPrice`; `PondObservation` projection (`observe-views.ts:5380-5410`). |
-| Engine mutation | Read-only. |
-| Scheduler/Night caller | Notices are appended by `advanceAquacultureNight` (1033-1079) on the Night tick. |
-| Persisted state | The status reads persisted pond fields; notices persist in `state.notices`. |
-| Observation/alert | `POND_*` notice map (`observe-alerts.ts:4484-4492`); pond alert rows (1935-2015); lot refusal alerts (2598-2620). |
-| Recovery action | `manage_fish_pond` for care/aerate/treat/repair; `harvest_fish_pond` for harvest; `get_lifecycle_duties` for the season. |
-| Buyer/disposal gate | Lot refusal alert names the actual block code and `enablingTool` from `fishLotConsumptionBlock`. |
-| Ledger/NAV settlement | None (read-only). |
-| Exact source symbols | `fishPondStatus` (376-424), `advanceAquacultureNight` notices (1033-1079), `POND_*` enabling map (`observe-alerts.ts:4484-4492`), pond alerts (`observe-alerts.ts:1935-2015`), `fishOutletRefusalAlerts` (`observe-alerts.ts:2598-2620`), `PondObservation` (`observe.ts:1730-1764`). |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `get_fish_pond_status` (`*`), `get_observation`, `get_notices`, `manage_fish_pond` |
+| Registration and availability predicate | `TOOL_REGISTRY`; `*` phase for reads |
+| Handler | `crop-animal-expansion.ts#get_fish_pond_status`; `observe-alerts.ts` |
+| Engine mutation | read-only for status; mutations through `manage_fish_pond` |
+| Scheduler/Night caller | `advanceAquacultureNight` emits `POND_*` notices |
+| Persisted state | `notices[]`; pond fields |
+| Observation/alert | `POND_WATER_SHORTAGE`, `POND_MORTALITY`, `POND_HEALTH_ALERT`, `POND_CARE_DUE`, `POND_HARVEST_READY`, `POND_OXYGEN_ALERT`, `POND_DISEASE_ALERT`, `POND_SEASON`, `POND_CARE`; observation pond alerts + grade alert |
+| Recovery action | `manage_fish_pond` (care/aerate/treat/repair), `harvest_fish_pond`, `get_lifecycle_duties` |
+| Buyer/disposal gate | `fishOutletRefusalAlerts` on blocked lots |
+| Ledger/NAV settlement | none from observation |
+| Exact source symbol | `animal-enterprises.ts#fishPondStatus`; `observe-alerts.ts:2246-2325`, `:5658-5690`; `observe-views.ts:8038-8072` |
+| Evidence class | `source-verified` |
 
-## What is disclosed
+## Notice -> enabling tool mapping (observe-alerts.ts)
 
-| Signal | Status tool | Observation alert | Enabling tool | Deadline |
-|---|---|---|---|---|
-| Water shortage | **No** (`waterShortagePct`/`waterDeliveredLToday` omitted from `fishPondStatus`) | `POND_WATER_SHORTAGE` notice | `manage_fish_pond` | none |
-| Mortality | **No** count/field | `POND_MORTALITY` notice (generic; mass text unreachable) | `manage_fish_pond` | none |
-| Health | `healthPct` | `POND_HEALTH_ALERT` + `pond:...:health` alert | `manage_fish_pond` | +3 days on the alert |
-| Care due | last-care not published | `POND_CARE_DUE` notice | `manage_fish_pond` | none |
-| Harvest ready | `harvestReady`, `daysPastMaturity`, late estimate | `POND_HARVEST_READY` + alert | `harvest_fish_pond` | `clock.day + daysRemaining` (0 once ready) |
-| Oxygen | `oxygenPct` | `POND_OXYGEN_ALERT` + alert | `manage_fish_pond` (aerate) | +1 day on the alert |
-| Disease | `diseasePressurePct` | `POND_DISEASE_ALERT` + alert | `manage_fish_pond` (treat) | +3 days on the alert |
-| Grade | not on the status row (economics only); `PondObservation.grade` | `pond:...:grade:<grade>` alert | `manage_fish_pond` | +3 days |
-| Structure condition | `conditionPct` (stale after harvest) | none | `manage_fish_pond` (repair) | none |
-| Season | `inSeason` from day only | `POND_SEASON` on days 60/330 | `get_lifecycle_duties` | n/a |
+| Code | Enabling tool | Resolves? |
+|---|---|---|
+| `POND_SEASON` | `get_lifecycle_duties` | yes |
+| `POND_WATER_SHORTAGE` | `manage_fish_pond` | partial - care raises health but cannot change water supply (F-07) |
+| `POND_MORTALITY` | `manage_fish_pond` | yes |
+| `POND_HARVEST_READY` | `harvest_fish_pond` | yes |
+| `POND_HEALTH_ALERT` | `manage_fish_pond` | yes |
+| `POND_CARE_DUE` | `manage_fish_pond` | yes |
+| `POND_CARE` | `manage_fish_pond` | yes |
+| `POND_OXYGEN_ALERT` | `manage_fish_pond` | yes (text names phantom `aerate_fish_pond` - F-17) |
+| `POND_DISEASE_ALERT` | `manage_fish_pond` | yes (text names phantom `treat_fish_pond` - F-17) |
 
-## Gaps
+## Earliest actionable observation per scenario
 
-- The status tool and `PondObservation` omit water shortage/delivered litres,
-  worst-night mortality and last care, even though they are persisted
-  (FB-FISH-10).
-- `POND_MORTALITY` names no death count and points at `manage_fish_pond` even
-  when the cause was water or oxygen.
-- `POND_CARE_DUE`/`POND_HEALTH_ALERT` are suppressed once the pond is
-  harvest-ready; only the grade alert remains.
-- `inSeason` is the calendar window only, not `pondActionInSeason`, so a
-  legal carry-over harvest reads as out of season on days 1-59.
-- `conditionPct` reports 100 after harvest while the structure is worn
-  (FB-FISH-08).
+| Scenario | Earliest disclosure | Gap |
+|---|---|---|
+| Overstocking | `FINGERLING_CAP_EXCEEDED` refusal with `enablingTool: build_fish_pond` | none |
+| Untreated neglect | `POND_CARE_DUE` (after 3 days) / `POND_HEALTH_ALERT` (health <60) / grade alert | grade alert fires every round even when healthy (`low`) |
+| Oxygen crash | `POND_OXYGEN_ALERT` notice immediately + observation `pond:<id>:oxygen` (only if `!harvestReady`) | suppressed when harvest-ready (F-15) |
+| Disease | `POND_DISEASE_ALERT` at >=50 + observation alert | suppressed when harvest-ready (F-15) |
+| Water shortage | `POND_WATER_SHORTAGE` notice >5% | **not in `get_fish_pond_status` / observation**; points at `manage_fish_pond` which cannot fix it (F-07) |
+| Harvest ready | `POND_HARVEST_READY` notice + `pond:<id>:harvest_ready` alert | `inSeason` readout disagrees with carry-over gate (F-18) |
+| Repair need | `conditionPct` in status | repair quote published as 400c/pt vs 4,000c/pt actual (F-12) |
+| Spill | no notice | no live path (F-11) |
 
-## Gate verdict
+## Caveats
 
-**Partially functional.** Every named notice exists, is registered with an
-enabling tool and most have alert deadlines, but water shortage and mortality
-severity are not readable from the status surface and structure condition has
-no alert at all.
+- The observation grade alert text says "call manage_fish_pond to improve health" and carries a 3-day deadline, but never states the actual grade threshold (85/70).
+- `POND_MORTALITY` can flood the 100-notice slice (F-23).
+- `manage_fish_pond` drops the engine `enablingTool` on refusals (F-22).

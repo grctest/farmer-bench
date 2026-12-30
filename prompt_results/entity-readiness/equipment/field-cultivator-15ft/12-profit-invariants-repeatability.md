@@ -1,39 +1,99 @@
-# Stage 12 — Profit, invariants and repeatability
+# 12. Profit, invariants and repeatability
 
-**Stage verdict: Not verifiable** (source-only audit; no runtime probe)
+## Scope
 
-## Claim under test
+Reconcile a fixed-seed 365-day year through purchase or lease, diesel, depth
+work, maintenance, repairs and lay-up against the seedbed and weed-flush
+benefits achieved and ending NAV. Repeat a second year to prove condition,
+residue, weed and compaction state persist, then drive the guard paths and
+confirm `assertStateInvariants`, `postLedgerEntry` and `runTick` hold. Report
+technical support and economic viability separately; one seed or a reference
+margin does not prove this cultivator profitable.
 
-Reconcile a fixed-seed 365-day year through purchase/lease, diesel, depth work, maintenance, repairs and lay-up against seedbed/weed-flush benefits and ending NAV; repeat a second year to prove condition/residue/weed/compaction persist; drive guard paths and confirm `assertStateInvariants`, `postLedgerEntry` and `runTick` hold. Report technical support and economic viability separately; one seed or a reference margin does not prove profitability.
+## Verdict
+
+**Partially functional (technical)** / **economic result not established**
+(no runtime probe). Source-derived arithmetic shows a very small operating
+cost relative to the implement's capital and haircut.
 
 ## Evidence matrix
 
-| Aspect | Finding | Exact source symbol / file | Evidence class |
-|---|---|---|---|
-| Persistence path | `runTick` advances phase, runs systems, then `assertSummaryInvariants` every tick and full `assertStateInvariants` by default | `src/farmbench/engine/tick.ts#runTick` (~L83-116) | source-verified |
-| Post-invoke invariants | Dispatcher runs `assertStateInvariants` on post-invoke state + `assertNoCatalogReferences` | `src/farmbench/runner/dispatcher.ts#invokeToolCore` (~L1614-1630) | source-verified |
-| Ledger single-writer | `postLedgerEntry` is the balanced-entry authority; `applyEffects` recomputes cash from the ledger; once-key guards on repair/spill/leak/auction | `src/farmbench/engine/ledger.ts#postLedgerEntry` (~L150), `#hasLedgerOnceKey`, `#postOnceKeyedLedgerEntry` | source-verified |
-| NAV includes machinery + receivables | `scoreFarmRun` machinery bucket = Σ resale; receivables at par; holding + forced-liquidation marks | `src/farmbench/engine/scoring.ts` (~L780-781, ~L952, ~L1291, ~L1370-1383, ~L1724) | source-verified |
-| Cross-year persistence | `seedbedYearIndex`, `lastTillageYearIndex`, `layUpThroughYearIndex`, `coldExposureCount` keyed by year; condition/residue/weed/compaction are persisted fields | `crop-operations.ts`, `machinery.ts`, `machinery-system.ts`, `scenario.ts` | source-verified |
-| Guard paths fail safely | work-order recoveries, no-till/wet/frozen/broken/cold/auction codes all non-destructive (stage 11) | multiple | source-verified |
-| Seed/ruleset/horizon recorded | audit context recorded in README; constants are seed-independent | README.md audit context | source-verified (arithmetic) |
+| Stage element | Surface and schema | Registration / availability predicate | Handler → engine mutation | Persisted state + invariants | Observation / alert | Ledger / NAV | Exact symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|
+| Invariant hub | n/a | post-invoke and on tick | `assertStateInvariants` runs on post-invoke state in the dispatcher and inside `runTick` (summary every tick, full hub on Night/validateAlways) | machine condition/ids/structure refs; field wheel-seedbank/compaction bounds; ledger balance; unique machine ids | invariant throw names the offending field | — | `src/farmbench/runner/dispatcher.ts:1660`; `src/farmbench/engine/tick.ts:83-124`; `src/farmbench/engine/state/invariants.ts:256` | `source-verified` |
+| Ledger post-once | n/a | every paid action | `postLedgerEntry` appends entries and requires balanced debits/credits; paid actions use `postOnceKeyedLedgerEntry`/`hasLedgerOnceKey` so replays do not double-post | `ledger.postings[]` carries onceKeys; cash balance recomputed from the ledger (`accountBalanceCents`) | — | cash affects NAV directly; no double post | `src/farmbench/engine/ledger.ts:150+` | `source-verified` |
+| Tick durability | n/a | every phase | `runTick` advances the phase, runs systems in canonical order, asserts summary invariants then the full hub; the machinery system runs wear/breakdown/calibration/odometer and Night maintenance/lay-up/cold exposure | condition, soil, weed, residue, compaction, odometer and lay-up state persist across ticks and the year boundary | `MACHINE_*`, `SERVICE_DUE`, `CULTIVATOR_DEPTH_UNCALIBRATED` notices survive | no double post across a tick | `src/farmbench/engine/tick.ts:83-124`; `src/farmbench/engine/machinery-system.ts:266+` | `source-verified` |
+| Second-year persistence | `get_field_status`, `get_machinery_status` | any phase | condition writes (`withRecomputedResale`), `weedSeedbank`, `residueKgHa`, `compaction`, `seedbedYearIndex`, `laidUp/layUpYearIndex` are plain state fields; no per-year reset; seedbed is ignored when `seedbedYearIndex !== currentYearIndex` | values persist; the only expiry is the same-year seedbed check and the 6-night cold-exposure count reset by year | status readouts show the persisted values | NAV carries the carried condition | `src/farmbench/engine/crop-operations.ts:1632-1643`; `src/farmbench/engine/crop-interventions.ts:100-122` | `source-verified` |
+| Conditioning the 40 ac loop | `start_work_order`/`activate_work_order` | — | source-derived: 40 ac, 4.6 m, 6 kph, 0.8 efficiency ≈ 5.46 ac/h → ~7.3 productive h → 102.6 L diesel; 0.37 condition points mild | seedbed 0.42 (uncalibrated) / 0.525 (calibrated); weed multiplier 0.933; compaction per policy | — | fuel ~13,850¢ at 135¢/L; no maintenance at this volume; lay-up 8,500¢ | `src/farmbench/engine/physics.ts`; `src/farmbench/engine/machinery.ts:1627`; `src/farmbench/engine/fuel-pricing.ts:16-55` | `source-verified` (arithmetic) |
+| Capital basis | — | — | new 1,200,000¢ → after first wear the 25 % haircut puts NAV near 890k; used 630,000¢ → 261,000¢ (FC-02); lease 324,000¢/yr → 0 NAV | NAV carries the post-haircut quote | `get_machinery_status` shows resale each step | new/used/lease timeline | `src/farmbench/engine/machinery.ts:550-586`, `:1895-1910` | `source-verified` (arithmetic) |
 
-## What is source-verified
+## Source-derived reconciliation (not a runtime result)
 
-- The full technical life cycle of the cultivator is wired across stages 1–11: registration → availability → handler → engine mutation → Night/scheduler → observation → ledger/NAV → invariants. Each named helper in the prompt (`parseEquipmentCatalog`, `EQUIPMENT_OPERATIONS`, `buyMachine`, `leaseMachineCostCents`, `machineryToolEntries`, `applyMachineWear`, `weatherWearMultiplier`, `machineWorkRateFactor`, `machineGrounded`, `GROUNDED_CONDITION`, `checkMachineConfigure`, `machineHoursUntilService`, `breakdownHazard`, `repairDowntimeDays`, `repairQuoteCents`, `repairToolEntries`, `configureToolEntries`, `createMachinerySystem`, `runScheduledMaintenance`, `applyMachineLayUp`, `applyCalibrationConsequences`, `CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `applyFieldOperationCompletion`, `machineFuelBurnL`, `dieselQuoteCentsPerL`, `buildObservation`, `resaleValueAtCondition`, `auctionRealisedGrossCents`, `runTick`, `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`) has a live caller and an observable consequence.
-- Arithmetic certainties: used cultivator NAV ≈ 261,000¢ vs 630,000¢ price (FC-USED-NAV); starting fleet condition 60 with 600,000¢ catalog anchor; 0-day lead makes immediate acquisition possible; 6-night cold-exposure cap exists.
+Fixed-seed scenario record: seed `field-cultivator-15ft-audit-2026`, ruleset
+`realism_v1`, difficulty `standard`, observability `full`, canonical opening
+field `F-001` (40 ac), 365-day horizon. No dispatcher run was executed; the
+numbers below are arithmetic from current constants, not observed outcomes.
 
-## What is NOT verifiable in this audit
+| Line | New purchase | Used purchase | Lease |
+|---|---:|---:|---:|
+| Cash at acquisition | −1,200,000 | −630,000 | −27,000/mo (324,000/yr) |
+| Opening book value | 1,200,000 (until first wear) | 261,000 (FC-02) | 0 |
+| One 40 ac pass fuel (102.6 L @ 135¢/L) | −13,850 | −13,850 | −13,850 |
+| Lay-up (if wintered) | −8,500 | −8,500 | −8,500 |
+| End-of-year NAV (post-wear, ≈0.4 pt) | ~890,000 | ~261,000 | 0 |
+| Capital round-trip loss (vs cash) | ~310,000 | ~369,000 | 324,000 |
 
-- No fixed-seed 365-day dispatcher run was executed (operator forbids tests and runtime probes). Source inspection proves wiring and arithmetic, **not** that a seeded path reaches terminal state without harness faults.
-- Economic viability of the cultivator is **not established**: neither a reference margin nor one seed proves that preparing seedbeds/weed flushes with this implement is profitable net of diesel, wear, service, repairs and lay-up. The used-acquisition NAV drag is a demonstrated economic defect, but overall entity profitability remains unmeasured.
-- A second-year persistence run was not executed; cross-year seams are source-verified only.
+Observations:
 
-## Separate results
+- **Operating cost is genuinely small**: ~2.6 L and ~346¢ per acre of diesel
+  at 15 cm; the 3 % depth-gauge uplift (if wired, FC-01) would add ~415¢ per
+  40 ac pass, not a material figure.
+- **The capital basis dominates** the economics: the 25 % retained sale
+  haircut alone costs 300k on a new 1.2M purchase and the used-basis defect
+  (FC-02) costs 369k on a 630k purchase. A lease (324k/yr) is the least
+  destructive route for a single 40 ac field but leaves no asset.
+- **Benefit** is a bounded 8 % establishment uplift on a same-year seedbed plus
+  a 6–7 % seedbank reduction (more on deep passes); this is nowhere near
+  paying for a new purchase from 40 ac of cultivation alone.
+- A 100-hour service restores condition to 100 at `machineMaintenanceCostCents`
+  (floored at the restored NAV): for the condition-60 cultivator this is
+  **300,000¢ cash** offset by ~300,000¢ of NAV gain — cash-heavy but NAV
+  neutral. The implement's own 500 km odometer seam (~44 km per 40 ac pass)
+  arrives around the 11th–12th pass, and the tractor's 100 engine-hour seam
+  around the 14th pass, so a season of ~500 ac of cultivation reaches it
+  either way.
+- Therefore technical support and economic viability are reported separately:
+  the loop works, but the entity is not a standalone profit centre; its value
+  is the seedbed/weed benefit on the crop enterprise.
 
-| Dimension | Result |
+## Guard paths
+
+| Guard | Run result (source) |
 |---|---|
-| Technical support | Supported (source-verified wiring across all 12 stages; no runtime success claim). |
-| Economic viability | Not established; one Medium economic defect (FC-USED-NAV) identified. |
+| Second same-equipment acquisition | `DUPLICATE_EQUIPMENT`, no cash |
+| Underpowered tractor (< 150 hp) | `IMPLEMENT_INCOMPATIBLE`, no state change |
+| No-till field | `TILLAGE_SYSTEM_CONFLICT`, no order |
+| Wet/frozen | order paused before advance; no fuel/wear |
+| Grounded/broken | `MACHINE_OUT_OF_SERVICE`, no binding |
+| Service overdue | `DUE_SERVICE`, no binding |
+| Cold start (summer diesel, freeze) | `COLD_START_REFUSED`, no binding |
+| Rejected repair (low skill / no parts / no cash / pending) | no mutation; specific code |
+| Replay of a settled repair / auction | `ALREADY_SETTLED` / once-keyed; no second post |
+| Lease expiry | `machineryLeaseNight` repossesses once; `LEASE_RETURN` |
+| `assertStateInvariants` / `postLedgerEntry` / `runTick` | present and wired (post-invoke, phase, tick) |
 
-Back to [index](README.md).
+## Gaps
+
+- **FC-01 (Medium)**, **FC-02 (Medium)**, **FC-03..FC-07 (Low)** — see
+  `findings-and-fixes.md`.
+- No runtime probe → no claim about observed terminal state or realised
+  profit. A fixed-seed dispatcher run is required before economic viability can
+  be asserted.
+
+## Evidence classes
+
+- `source-verified`: invariants/ledger/tick wiring; arithmetic reconciliation.
+- `committed-artifact`: 33 tests in
+  `tests/unit/entity-readiness/equipment-field-cultivator-15ft.test.ts`.
+- `runtime-probed`: none.
+

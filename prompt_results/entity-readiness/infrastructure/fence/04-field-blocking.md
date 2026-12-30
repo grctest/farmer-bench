@@ -1,35 +1,63 @@
-# Stage 4 — Field blocking and work gating
+# 4. Field blocking and work gating
 
-**Stage verdict: Fully functional**
+## Scope
 
-**Entity:** one `fence`. **Seed / ruleset / opening / horizon:** `fence-audit-140` / `standard` / `standard` / 365 days. All rows **source-verified**.
+Verify `infrastructureBlocksField`, `failedInfrastructureKinds` /
+`failedInfrastructureCount` and their live consumers (`housing.ts`,
+`src/farmbench/tools/registry/field-work-irrigation-gates.ts`,
+`src/farmbench/engine/scheduler/index.ts`) block work when a failed fence has a
+matching `fieldId` or no field scope, and that the rejection is specific and
+clears when the asset is repaired.
 
-> **Scope clarification (source-derived, not a defect).** `infrastructureBlocksField` / `infrastructureFieldGate` are deliberately **drainage/access-only** (`DRAINAGE_ASSET_KINDS = ditch, culvert, lane, field_entrance`; `infrastructure-service.ts:164–169`). A failed fence does **not** block generic field work; its work consequence is (a) refusal of pasture/grazing assignment and (b) raised theft loss. This matches `lat.md/land-water.md` "Drainage" ("blocks field work only for failed access/drainage assets of those kinds") and "Farm utilities" ("failed fences/gates refuse pasture assignment"). The prompt's phrase "block work" is satisfied by the grazing/work-order gating below, not by a drainage-style field pause.
+## Verdict
 
-## Complete trace
-
-| Item | Record |
-|---|---|
-| Public tool / exact schema | `assign_pasture` (housing domain) is the fence-sensitive work action; generated schema admits field/animal ids. Support reads: `get_infrastructure_status` (`blockingCode`, `failedAssetIds`, `failedKinds`, `scope`, `enablingTool`) and `get_structure_status`. |
-| Registration / availability predicate | `assign_pasture` is gated by `hasDomain(state,'livestock')`; infrastructure reads are phase `'*'`. `availableToolsForState` applies no hidden prerequisite to the fence itself. |
-| Handler | `housing.ts#pastureAssignmentGate` (`housing.ts:575–604`) calls `failedInfrastructureKinds(state, fieldId)` (`:589`). |
-| Engine mutation | No new mutation at gate time; it refuses before any herd move. `failedInfrastructureKinds` (`infrastructure-assets.ts:1234–1245`) selects failed assets whose `fieldId` matches or is unscoped. |
-| Scheduler / Night caller | Generic field-work pause uses `infrastructureFieldGate` + `infrastructureBlocksField` in `scheduler/index.ts` (`:968–979`, `:1250`, `:1812`, `:1890`); it names `failedKinds`/`failedAssetIds` and `scope` in the reason and is drainage-only by design. |
-| Persisted state / invariants | `asset.failed`, `asset.fieldId` are bounded by `assertInfrastructureState` (`:3032–3047`). |
-| Observation / alert | `PASTURE_ASSET_FAILED` with `enablingTool: 'repair_infrastructure_asset'` (`housing.ts:591–595`). `get_infrastructure_status` publishes the same gate for a field-scoped fence (`:453–466`). |
-| Ledger / NAV settlement | None at gate time; repair then posts cash and recovers NAV (stages 5, 9). |
-| Exact source symbols | `failedInfrastructureKinds` (`:1234`), `infrastructureBlocksField` (`:1247`), `infrastructureFieldGate` (`infrastructure-service.ts:302`), `housing.ts:589`, `scheduler/index.ts:968`. |
+**Partially functional.** A failed `fence` does block pasture assignment —
+through `failedInfrastructureKinds` in `validatePastureAssignment`, reached from
+`manage_pasture`, `lease_pasture` and `assign_pasture`. It does **not** block
+crop field work in the scheduler: `infrastructureBlocksField` and
+`infrastructureFieldGate` intentionally filter to `DRAINAGE_ASSET_KINDS`
+(ditch, culvert, lane, field_entrance), so a fence is excluded there by design.
+`failedInfrastructureCount` is live only for `barn`, `grain_bin` and `silo`,
+and the irrigation gate only checks `well`/`pump`. The pasture refusal is
+specific enough to name the repair tool but does not name the failed asset id
+or kind (FENCE-09).
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class | Source |
+| Gate | Result | Evidence class | Source |
 |---|---|---|---|
-| Exposed | PASS — one assign-pasture gate and one field gate authority | source-verified | `housing.ts`, `infrastructure-service.ts#infrastructureFieldGate` |
-| Reachable | PASS — gate is reached with a failed fence holding matching or unscoped field scope | source-verified | `failedInfrastructureKinds:1238–1244` |
-| Executed | PASS — `PASTURE_ASSET_FAILED` refusal; scheduler pause names ids/kinds for drainage failures | source-verified | `housing.ts:589–596`, `scheduler/index.ts:974–979` |
-| Effective | PASS — failed fence physically blocks grazing assignment; repair clears the gate | source-verified | `repairInfrastructureAsset` clears `failed` (`:1015–1025`) |
-| Observable / recoverable | PASS — specific code plus `repair_infrastructure_asset` enabling tool | source-verified | `housing.ts:593–594` |
-| Settled / durable | PASS — block derives from persisted `failed` flag, survives ticks | source-verified | `assertInfrastructureState` |
-| Repeatable / economical | PASS technically; no double-charge on gate | source-verified | `housing.ts` gate is read-only |
+| `infrastructureBlocksField` | fence excluded | source-verified | `infrastructure-assets.ts` 1438–1448: `.some(asset => asset.failed === true && DRAINAGE_ASSET_KINDS.some(kind => kind === asset.kind) && (asset.fieldId === fieldId || asset.fieldId === undefined))` |
+| `failedInfrastructureKinds` | pass | source-verified | `infrastructure-assets.ts` 1425–1436: returns every failed kind with `fieldId === fieldId || fieldId === undefined`; a fence is included when the field matches or the fence is unscoped |
+| `failedInfrastructureCount` | barn/bin only | source-verified | `infrastructure-assets.ts` 1336–1344; consumers `housing.ts` (barn), `infrastructure-assets.ts` 1419 (grain_bin/silo) |
+| Pasture block (`assign_pasture`) | pass | source-verified | `registry/housing.ts` 1034–1058 → `validatePastureAssignment` (`housing.ts` 572–597) → `PASTURE_ASSET_FAILED` with `enablingTool: repair_infrastructure_asset` |
+| Pasture block (`manage_pasture` assign) | pass | source-verified | `registry/field-work.ts` 1659–1740 → `validatePastureAssignment` |
+| Grazing lease block (`lease_pasture`) | pass | source-verified | `registry/leases.ts` 1785–1805 → `validatePastureAssignment` |
+| Scheduler field work gate | fence excluded | source-verified | `scheduler/index.ts` 983–995, 1265, 1835, 1913 call `infrastructureBlocksField` / `infrastructureFieldGate`; both are drainage-only, so a failed fence does not pause a crop work order |
+| Irrigation gate | fence excluded | source-verified | `field-work-irrigation-gates.ts` 40–75 checks `failedInfrastructureKinds` for `well`/`pump` only |
+| Rejection specific | partial | source-verified | `PASTURE_ASSET_FAILED` carries `enablingTool` but no `failedAssetIds`/`failedKinds` (FENCE-09) |
+| Clears on repair | pass | source-verified | `repairInfrastructureAsset` sets `failed: false`, condition 100, so `failedInfrastructureKinds` no longer matches |
+| No hidden caller-forged gate | pass | source-verified | every gate reads persisted `state.extendedSystems.infrastructure.assets` |
 
-**Finding links:** none.
+## Complete trace
+
+| Link | Current implementation | Evidence class |
+|---|---|---|
+| Public tool/action | `manage_pasture action=assign` (field_work, M/A/E, order 24); `lease_pasture` (leases, M/A/E); `assign_pasture` (livestock, M/A/E); `get_infrastructure_status` reports `blockingCode`/`failedAssetIds` only for drainage assets | source-verified |
+| Exact schema | generated mutation schemas; `manage_pasture` accepts `fieldId`/`field_id`, `acres`, `action`; `lease_pasture` accepts `fieldId`, `acres`; no fence-specific argument | source-verified |
+| Availability predicate | `manage_pasture` is `field_work`; `lease_pasture` is `leases`; `assign_pasture` is livestock-only (`hasDomain(state,'livestock')` in `availableToolsForState`) | source-verified |
+| Dispatcher | `invokeToolCore` -> normalize -> validate -> handler; a refused pasture assignment is a structured domain rejection, not a throw | source-verified |
+| Handler | `validatePastureAssignment` (`housing.ts` 572–597) returns `{ ok:false, code:'PASTURE_ASSET_FAILED', enablingTool:'repair_infrastructure_asset' }` | source-verified |
+| Engine mutation | none on rejection; on success writes `field.pastureAcres`/`forageKgHa` | source-verified |
+| Scheduler/Night caller | `scheduler/index.ts` uses `infrastructureBlocksField` (drainage only) and `infrastructureFieldGate` for pause reasons; fences are not in that path | source-verified |
+| Persisted state & invariants | gate reads persisted `failed`; `assertInfrastructureState` checks failed-date pairing | source-verified |
+| Observation/alert | `get_infrastructure_status` for a field-scoped fence returns `blockingCode` only when `infrastructureFieldGate` blocks (drainage assets), so a failed fence's pasture block is **not** reflected there; `assetWatch` shows `serviceState:'blocked'`, `affects: ['theft']` | source-verified |
+| Ledger/NAV settlement | rejection changes no cash/NAV; the failed fence's NAV write-down persists until repaired | source-verified |
+| Exact source symbols | `failedInfrastructureKinds`, `infrastructureBlocksField`, `infrastructureFieldGate`, `validatePastureAssignment`, `failedInfrastructureCount` | source-verified |
+
+## Notes
+
+- Because `failedInfrastructureKinds` is kind-agnostic, a failed barn, gate or
+  pump also blocks pasture assignment; this is broader than a fence, but the
+  fence interaction itself is consistent.
+- `assetWatch` maps a fence to watch kind `gate` (`ASSET_WATCH_KIND_BY_INFRASTRUCTURE_KIND`)
+  with `affects: ['theft']`; the pasture block is not surfaced on that row.

@@ -1,109 +1,287 @@
-# Findings and fixes — `neighbour-coop`, `coop_contract` channel
+# Findings and fixes
 
-Severity: **Critical** = core-loop blocker / state corruption / harness crash / money mint; **High** = advertised capability dead, materially misleading or economically exploitable; **Medium** = partial mechanic, hidden state or material agent friction; **Low** = localized schema/document/helper drift. All findings below are `source-verified` from the current tree; none required a runtime probe to establish.
+Re-derived from current `src/` and `lat.md/` on 2026-12-30. All findings are **source-verified**; no runtime probe was executed. Source traces prove reachability/impossibility, not dispatcher success.
 
-Severity counts: High 1, Medium 5, Low 7. Resolved since prior audit: 1. Critical: 0.
-
----
-
-## COOP-H1 (High) — The premium gate reads neighbour standing while buyer tools report a different store; a missed delivery never moves the premium gate
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#deliver_to_coop` gates the 2% premium on `findNeighbour(state, COOP_NEIGHBOUR_ID)?.standing` → `communityStandingBand` ≥ `COOP_PREMIUM_NEIGHBOUR_BAND` (`friendly`), lines 677–687. `get_reputation` (same file, lines 423–475) reports the reputation store via `#getCounterpartyReputation`; `get_buyer`/observation use `#getBuyerStanding`, which blends reputation score with `marketSalePaths.counterpartyStanding` (`src/farmbench/engine/buyer-standing.ts#getBuyerStanding`). The observation `coop.standing` (`src/farmbench/engine/observe.ts#buildObservation`, lines 4530–4568) is the blended buyer score, not the neighbour score that actually pays the premium. A missed delivery is settled by `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` (lines 1023–1116): it lowers `counterpartyStanding[buyer]` and posts the 8c/bu cash penalty, but never touches neighbour standing, `COUNTERPARTY.coopContract` reputation, or `delivery_miss:<buyer>`. No positive writer for `delivery_miss:` exists in current source (only reads/clears in `buyer-standing.ts`, `direct-channels.ts`, `logistics.ts`, `community.ts`), so `deliver_to_coop`'s `daysLate`/`standingDelta` (lines 664, 790–792) is always `0`/on-time. Three stores therefore describe the same relationship inconsistently.
-- **Impact.** An agent cannot reason about the actual premium credential from the tools that advertise "standing"; consistent late/missed delivery does not downgrade the premium, and a collapse of buyer/reputation standing is invisible to the gate.
-- **Fix.** Make one authority the premium input: in `src/farmbench/tools/registry/community.ts#deliver_to_coop`, replace the `findNeighbour` standing read with `getBuyerStanding(state, COOP_DELIVERY_BUYER_ID).score` band, and fold that score into `mirrorNeighbourStanding` so neighbour and buyer/reputation stores move together on delivery and on `applyDeliveryWindowMisses`. In `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses`, write `deliveryMissKey(buyer)` with the missed bushels and call `adjustReputation`/`adjustNeighbourStanding` for `COOP_DELIVERY_BUYER_ID`/`COOP_NEIGHBOUR_ID` (bounded delta) so a miss is visible to the premium gate. Publish the same score in `src/farmbench/engine/observe.ts#buildObservation` `coop.standing`.
-- **Positive regression.** Deliver on time from standing 50: premium applies, neighbour/buyer/reputation scores all rise by the same published delta, `get_community` and `get_reputation('coop_contract')` agree with `coop.standing`.
-- **Negative regression.** Miss a same-day co-op booking past its window: `delivery_miss:coop_contract` is written, premium band drops below `friendly` (premium 0), and all three standing reads fall; retry shows a specific `BUYER_SUSPENDED`/low-standing refusal, not the premium.
-
-## COOP-M1 (Medium) — `deliver_to_coop` does not require the covering same-day booking it advertises
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#deliver_to_coop` description says it "consumes a same-day co-op delivery booking", but lines 660–663 set `booking = coopBookings.find(...)`, `clearanceBu = booking === undefined ? 0 : bushels`, and the handler continues to `sellSpotLot` when `booking === undefined`. Lines 805–808 only remove the booking if one exists. The capacity check (line 647) adds the delivered bushels to `bookedCoopBu` whether or not a booking exists.
-- **Fix.** In `#deliver_to_coop`, return `NO_DELIVERY_BOOKING` with `enablingTool: 'schedule_delivery'` when `booking === undefined` (or allow an explicitly documented "walk-in" path with a lower premium and no standing credit), and only then consume the booking and clear `deliveryMissKey`.
-- **Positive regression.** Book `schedule_delivery` to `coop_contract` for N bu, deliver N bu same day: booking is removed, `clearanceBu = N`, `delivery_miss` cleared, on-time standing delta granted.
-- **Negative regression.** Deliver with no booking: refused with `NO_DELIVERY_BOOKING`, inventory and ledger unchanged, no premium posted.
-
-## COOP-M3 (Medium) — One co-op buyer publishes two different daily receiving capacities
-
-- **Evidence.** `src/farmbench/catalog/data/markets/markets.json` `coop_contract.daily_capacity_units = 4000`, read by `src/farmbench/tools/registry/community.ts#deliver_to_coop` line 634. `src/farmbench/catalog/data/grain-handling/receiving.json` `coop_contract.capacity_bu_per_day = 6000`, read by `src/farmbench/tools/registry/logistics.ts#receivingCapacityBu`/`#remainingReceivingBu`/`#receivingDestinationCapacities` and shown in `get_elevator_matrix`, and used by `schedule_delivery`'s booking gate (logistics line 678, 1348).
-- **Fix.** Single-source the capacity: have `#deliver_to_coop` call `receivingCapacityBu(context.catalog, canonicalDeliveryDest(COOP_DELIVERY_BUYER_ID))` instead of `channel?.daily_capacity_units ?? 4000`, and delete the `daily_capacity_units` row for `coop_contract` (or set both catalog rows to one published value with one source id).
-- **Positive regression.** `get_elevator_matrix` shows 6,000 bu remaining for `coop_contract`; booking 5,000 bu and delivering 5,000 bu succeeds.
-- **Negative regression.** A sixth 1,000 bu truck on the same day is refused with `SLOT_FULL` by both booking and delivery using the same published number; no second capacity is advertised.
-
-## COOP-M4 (Medium) — A missed co-op delivery is not a co-op default and does not touch the premium gate
-
-- **Evidence.** `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` settles a missed co-op delivery booking with a generic `DELIVERY_WINDOW_MISSED` notice, an 8c/bu `cash` posting and a `counterpartyStanding` hit only. `src/farmbench/engine/coop-system.ts#scheduleEngineCoopFailure` escalates only on `coop_call_default:` markers (capital-call defaults), never on delivery misses; `#applyCoopCallDefault` is the only default writer. The premium gate (see COOP-H1) is neighbour standing, which the miss never changes.
-- **Fix.** Add a delivery-default seam: in `#applyDeliveryWindowMisses`, when `counterpartyKind(buyer) === 'coop_buyer'`, write a bounded `coop_delivery_default:` marker and route through a new `applyCoopDeliveryDefault` in `src/farmbench/engine/coop-system.ts` that applies the published `COOP_CALL_DEFAULT_STANDING_PENALTY`-style delta to `adjustNeighbourStanding` and `adjustReputation(COUNTERPARTY.coopContract, …)`, and posts the penalty once. Publish the enabling tool `pay_coop_call`/`deliver_to_coop` in the notice.
-- **Positive regression.** Repeated missed co-op deliveries lower neighbour standing below `friendly`; the next `deliver_to_coop` shows `premiumEligible: false` and no premium is paid.
-- **Negative regression.** A single missed booking cannot mint cash or reset standing; replaying the missed Night cannot double-post the penalty (id-derived notice/once key).
-
-## COOP-M6 (Medium) — `deliver_to_coop` ignores the channel's crop list and delivery slot
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#deliver_to_coop` declares phase `M/A/E` and only checks `lot.unit === 'bu'`; it never reads `channel.crop_ids` (markets.json `coop_contract.crop_ids`) or `channel.delivery_slots` (`["morning"]`). `src/farmbench/tools/registry/logistics.ts#deliverySlotsForDest` does read the co-op channel slot for bookings, so booking and settlement can disagree.
-- **Fix.** In `#deliver_to_coop`, after resolving `channel`, reject with `CROP_NOT_CONTRACTED` when `lot.productId` (or `marketCrop(...)`) is not in `channel.crop_ids`, and with `DELIVERY_SLOT_CLOSED` (`enablingTool: 'end_phase'`/`advance_one_day`) when `state.clock.phase` is not in `channel.delivery_slots` mapped through the same phase↔slot helper used by `#deliverySlotsForDest`.
-- **Positive regression.** A contracted corn lot delivered in the morning slot settles with premium.
-- **Negative regression.** A bushel lot of a non-contracted crop, or an afternoon/evening delivery, is refused with a named code and no inventory/cash movement.
-
-## COOP-M7 (Medium) — Co-op delivery skips the lien-aware sale gate used by other outlets
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#deliver_to_coop` calls `neighbourSaleBlock` (hold/residue/traceability/grade) and `sellSpotLot`, but never calls `src/farmbench/engine/lender.ts#lienSaleGuard`/`#lienSaleStatusForLot`. Spot (`markets.ts` line 208), direct (`market-channels.ts`), processing/logistics and contract delivery (`marketing-contracts.ts` line 1187) all consult the lien gate first.
-- **Fix.** In `#deliver_to_coop`, before `sellSpotLot`, call `lienSaleStatusForLot(state, lot.id)` and refuse with its `code`/`enablingTool` (`pay_off_lien`/`release_lien`) when `saleBlocked`, mirroring `market-channels.ts#sell_direct` (lines 766, 818).
-- **Positive regression.** An unpledged conforming lot delivers and settles normally.
-- **Negative regression.** A lot with a recorded collateral pledge is refused at `deliver_to_coop` with `saleBlocked`/`pay_off_lien`; ledger and inventory are unchanged.
-
-## COOP-M2 (Low) — Co-op settlement receipt id is generated but never persisted
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#deliver_to_coop` line 727 builds `settlementTicketId = SETTLE-COOP-<year>-<day>-<lot>-<postings+1>` and only echoes it in `data` (line 856). No ledger once-key, fund marker or notice carries it (only other occurrence is a frontend alias in `src/_astro/src/game/entity-options.ts#...`). Double-spend is prevented incidentally by `sellSpotLot` consuming the lot, not by the advertised id.
-- **Fix.** Persist the id through `postOnceKeyedLedgerEntry` (as `src/farmbench/engine/transfers-night.ts#patronageNight` does) keyed on `settlementTicketId`, or drop the field from `data` and stop advertising it as a receipt.
-- **Positive regression.** First delivery posts and echoes the persisted ticket id; observation/status can read it back.
-- **Negative regression.** Replaying the same lot/id is refused by the once-key before any ledger write, with a specific `ALREADY_SETTLED` code.
-
-## COOP-L1 (Low) — Premium threshold constant is published but not the applied authority
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#COOP_PREMIUM_MIN_NEIGHBOUR_STANDING = 65` is only echoed in `deliver_to_coop` data (line 858). The gate at lines 682–684 compares band indices via `COMMUNITY_BAND_ORDER.indexOf(communityStandingBand(...)) >= indexOf(COOP_PREMIUM_NEIGHBOUR_BAND)`. The numeric constant is not consulted.
-- **Fix.** In `#deliver_to_coop`, compute `premiumEligible = coopNeighbourStanding >= COOP_PREMIUM_MIN_NEIGHBOUR_STANDING` and derive `COOP_PREMIUM_NEIGHBOUR_BAND` from `communityStandingBand(COOP_PREMIUM_MIN_NEIGHBOUR_STANDING)`, so one constant is authoritative.
-- **Positive regression.** Standing exactly 65 yields premium; 64 does not, matching the published number.
-- **Negative regression.** Editing only the band constant can no longer silently move the effective numeric threshold.
-
-## COOP-L2 (Low) — Reported premium and price are not the settled amounts
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#deliver_to_coop` returns `priceCentsPerBu: quotedPrice` and `premiumCents: round(quote.priceCentsPerUnit * premiumPct/100 * bushels)` (lines 848–853), but settlement uses `buildSettlementTicket` with scale shrink and drying fee and pays on `conformingBushels` (lines 699–747). The reported premium/price omit shrink, drying and rounding to the graded settled price.
-- **Fix.** Populate `data` from `ticket` and `sale` (`settlementTicket.netCents`, `sale.revenueCents`, `sale.paidQuantity`) and report premium as `round(quotedPrice - quote.priceCentsPerUnit) * bushels`, labelling the pre-shrink quote explicitly as `gradedQuoteCentsPerBu`.
-- **Positive regression.** Wet lot: reported premium, net and bushels equal the posted ledger lines exactly.
-- **Negative regression.** Dry conforming lot: reported and settled amounts agree within rounding and the additive ticket reconciles to `revenueCents`.
-
-## COOP-L3 (Low) — Cap-reached notice names `coop_capital_call` after the same Night's default
-
-- **Evidence.** `src/farmbench/engine/coop-system.ts#settleDueCoopCapitalCalls` emits `DEFERRAL_CAP_REACHED` with `enablingTool: 'coop_capital_call'` (line 536) when cash is short and the cap is reached. In the same Night pass, `#settleOverdueCoopCalls` (called immediately after in `src/farmbench/engine/finance/lending-night.ts#settlementSweepsNight`, lines 116–117) defaults the call and emits `COOP_CALL_DEFAULT` with `enablingTool: 'pay_coop_call'` (coop-system line 299). The first notice's enabling tool is stale.
-- **Fix.** In `#settleDueCoopCapitalCalls`, set the cap-reached notice `enablingTool: 'pay_coop_call'` (matching `#applyCoopCallDefault`) and include the default key, or have `#settleOverdueCoopCalls` supersede/clear the earlier notice id when it defaults the same item.
-- **Positive regression.** After a capped miss, the overdue notice and the default notice both point to `pay_coop_call`.
-- **Negative regression.** No notice advertises a tool that no longer applies to the item's state.
-
-## COOP-N1 (Low) — Year-end patronage settlement is unreachable in a normal co-op season
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts#deliver_to_coop` pays cash+equity patronage at every delivery and increments both `deliveredBushels` and `patronizedBushels` by `conformingBushels` (lines 748–823), so `src/farmbench/engine/finance/transfers-night.ts#patronageNight` sees `eligibleBushels = 0` on day 365 and takes the no-payment branch (lines 81–175). No other writer increments `deliveredBushels` without `patronizedBushels`. The documented "patronage settles before tax on the final night so co-op cash is included in measured income" is therefore never exercised for the reachable co-op path.
-- **Fix.** Either state-derived: stop paying patronage at delivery, accumulate `deliveredBushels` only, and let `#patronageNight` pay once per year; or correct `lat.md/finance.md`/`lat.md/community-welfare.md` to say patronage is paid per delivery and the day-365 pass only closes the year. Keep the once-per-year invariant and NAV parity intact.
-- **Positive regression.** Day-365 NAV and cash include exactly one patronage posting per delivered bushel, whichever path owns the payment.
-- **Negative regression.** Delivering on multiple days cannot double-pay the same bushel; the day-365 pass cannot add a second payment.
-
-## COOP-N2 (Low) — Co-op commitment tools do not apply the `ORG_OWNER_ID` authority gate
-
-- **Evidence.** `src/farmbench/tools/registry/community.ts` imports `canSupervise`/`ORG_OWNER_ID` (line 49) and applies them only in the `donate` handler (lines 307–319). `deliver_to_coop`, `join_coop`, `leave_coop` and the capital-call tools in `src/farmbench/tools/registry/finance.ts` have no `actingAs`/authority check. The benchmark has a single operator, so no exploit is reachable, but the prompt's "who may commit the farm" gate is not represented on the co-op path.
-- **Fix.** Add an optional `actingAs` argument to `deliver_to_coop`/`join_coop`/`leave_coop` and gate on `actingAs === ORG_OWNER_ID || canSupervise(state, actingAs)` with `NO_AUTHORITY`, mirroring `#donate`; or document that co-op commitment is owner-implicit in the single-operator dispatcher.
-- **Positive regression.** Owner-identified delivery/join/leave succeeds.
-- **Negative regression.** A non-owner `actingAs` is refused with `NO_AUTHORITY` and no state mutation.
-
-## COOP-N3 (Low) — Paying a defaulted call restores equity but not standing
-
-- **Evidence.** `src/farmbench/tools/registry/finance.ts#pay_coop_call` description explicitly says "The standing consequence of the default is not erased"; it posts `coop_equity`/`cash` and zeroes the debt, but calls neither `adjustNeighbourStanding` nor `adjustReputation`. `src/farmbench/engine/coop-system.ts#applyCoopCallDefault` had applied −10 to both. The only public standing-recovery path is the +2 on-time delta in `#deliver_to_coop`.
-- **Fix.** If the design intends recovery, have `#pay_coop_call` apply a bounded positive delta to `COOP_NEIGHBOUR_ID` and `COUNTERPARTY.coopContract` mirroring the default hit, behind a once-key so repeated payment cannot farm standing; otherwise document the standing scar as intentional and add it to `get_coop_equity`/observation data.
-- **Positive regression.** Paying a defaulted call restores equity and, if recoverable, moves standing back within the published band without exceeding the pre-default score.
-- **Negative regression.** A defaulted member cannot silently return to `friendly` without an on-time delivery or an explicit published remedy; repeated payment grants no extra standing.
+Ranking: **Critical / High / Medium / Low**. Each finding carries an exact file/symbol fix and one positive plus one negative regression scenario. Prior ids that were re-verified are noted.
 
 ---
 
-## Resolved since prior audit
+## COOP-C1 — Critical
 
-### COOP-M5 — Defaulted-call debt was reported unreachable across the year boundary (now resolved)
+**Title:** An unpaid co-op capital call never reaches `applyCoopCallDefault`; the published default is dead on the production Night chain.
 
-- **Prior claim** (`core_plans/_work/findings_index.jsonl` S6 / `core_plans/_work/digests/C15-workers.md`): "Defaulted-call debt is unreachable across the year boundary."
-- **Current source** (`source-verified`): `src/farmbench/engine/coop-system.ts#coopCallDebtKey` ignores its year argument and returns the constant `coop_call_default_cents`; `#consolidateLegacyCoopCallDebt` folds any legacy `coop_call_default_cents:<year>` balances into that key; `#outstandingCoopCallDebtCents` reads the constant plus legacy keys; `src/farmbench/tools/registry/finance.ts#pay_coop_call` reads `outstandingCoopCallDebtCents(state)` regardless of clock year and is phase `M/A/E` with no prerequisite; `#settleDefaultedCoopCallPayables` clears the payable leg once the restorable balance is zero. The invariant hub (`src/farmbench/engine/state/invariants.ts#assertCoopState`) validates both the constant debt key and default/payable markers. Debt and the recovery tool therefore persist and remain callable across a year boundary.
-- **Status:** closed as resolved in current source. Not re-probed at runtime; closure is source structural only.
+**Evidence (source-verified):**
+- `settleDueCoopCapitalCalls` (`src/farmbench/engine/coop-system.ts:557-613`) branches on `capReached = deferrals >= COOP_CALL_DEFERRAL_CAP` (`:561`) but in **both** branches writes the same 7-day shift (`dueDay`, `dueYearIndex`, `:588-597`) and increments the deferral counter; no branch calls the default.
+- `settleOverdueCoopCalls` (`coop-system.ts:423-448`) selects a call only when `coopCallDeferrals(...) > COOP_CALL_DEFERRAL_CAP` (`:436`, strict `>`) **and** `dueYearIndex*365 + dueDay <= today` (`:439-440`).
+- `settlementSweepsNight` runs `settleDueCoopCapitalCalls` **before** `settleOverdueCoopCalls` (`src/farmbench/engine/finance/lending-night.ts:163-164`), so the shift lands first and the overdue predicate is false on the same and every later Night.
+- `applyCoopCallDefault` has exactly two occurrences in `src/`: its declaration and the single call in `settleOverdueCoopCalls` (`coop-system.ts:445`).
+
+**Impact:** the advertised consequences of a missed call (`COOP_CALL_DEFAULT_EQUITY_PCT` 5% write-down, `COOP_CALL_DEFAULT_STANDING_PENALTY` 10 standing, recoverable debt key) are never realised. A cash-poor member keeps the call indefinitely while the observation reports `DEFERRAL_CAP_REACHED` and `enablingTool: coop_capital_call`.
+
+**Exact fix:**
+1. In `src/farmbench/engine/coop-system.ts` `settleDueCoopCapitalCalls`, inside `if (next.finance.cashCents < callCents)` (`:557`), default immediately when the cap is reached instead of shifting:
+   ```ts
+   if (deferrals >= COOP_CALL_DEFERRAL_CAP) {
+     next = applyCoopCallDefault(next, item, clock);
+     continue;
+   }
+   ```
+   Leave the shift/increment for `deferrals < cap`.
+2. In `settleOverdueCoopCalls` (`coop-system.ts:436`) change the comparison to `>=` and move `settleOverdueCoopCalls` before `settleDueCoopCapitalCalls` in `lending-night.ts:163-164` (or delete the overlap once step 1 handles the cap).
+
+**Positive regression scenario:** a member with cash `< amountCents` holds the day-30 call (`COOPCALL-ENGINE-0`). Advance Nights through the due day and the three follow-on due days. Expect exactly one `COOP_CALL_DEFAULT` notice, `extendedSystems.coop.equityCents === before − round(before × 0.05)`, `programsState.funds.coop_call_default_cents > 0`, `neighbour-coop` standing −10, and no remaining `coop_capital_call` scheduled item.
+
+**Negative regression scenario:** the same timeline with cash `>= amountCents` on the due day. Expect a `COOP_CAPITAL_CALL` notice, equity increased by the call, zero `COOP_CALL_DEFAULT` notices, standing unchanged, and re-running the same Night idempotent (no second posting).
+
+---
+
+## COOP-C2 — Critical
+
+**Title:** A departed or failed member can still deliver to the co-op and collect year-end patronage.
+
+**Evidence (source-verified):**
+- `deliver_to_coop` gates only on `const coop = state.extendedSystems?.coop; if (coop === undefined) return PRECONDITION_FAILED` (`src/farmbench/tools/registry/community.ts:561-569`). It never calls `coopMembershipActive`.
+- `coopMembershipActive` (`src/farmbench/engine/coop-system.ts:517-534`) explicitly documents that mutating co-op tools should gate on it, but it is called only at `coop-system.ts:551` and `src/farmbench/tools/registry/finance.ts:2303`.
+- `leave_coop` (`registry/finance.ts:2686-2755`) keeps the `extendedSystems.coop` record with `equityCents: 0` and `membershipShares: 0`; `writeDownCoopFailure` (`coop-system.ts`) likewise leaves the record present.
+- `patronageNight` (`src/farmbench/engine/finance/transfers-night.ts:88`) fires on `next.extendedSystems?.coop !== undefined` and pays 5 c/bu × `(deliveredBushels − patronizedBushels)` split 50/50 cash/equity.
+- `deliver_to_coop` records `deliveredBushels += conformingBushels` (`registry/community.ts:836-837`).
+
+**Impact:** a departed member (zero shares) or a failed member can call `deliver_to_coop`, accrue `deliveredBushels`, and receive co-op patronage cash and allocated equity at day 365 (plus the premium once neighbour standing is in band). This is money movement outside the membership and violates "a defaulted member does not silently recover".
+
+**Exact fix:**
+1. In `src/farmbench/tools/registry/community.ts` `deliver_to_coop`, replace the guard at `:561` with:
+   ```ts
+   if (coop === undefined || !coopMembershipActive(state)) {
+     return { state, code: 'PRECONDITION_FAILED', data: { enablingTool: 'join_coop' } };
+   }
+   ```
+2. In `src/farmbench/engine/finance/transfers-night.ts` `patronageNight`, also gate the cash/equity payout on `coopMembershipActive(state)` so patronage can never pay a non-member record.
+3. Import `coopMembershipActive` from `../../engine/coop-system.ts` in `registry/community.ts` (re-export from the existing barrel if one is preferred).
+
+**Positive regression scenario:** a member delivers 1,000 bu, then calls `leave_coop`. A subsequent `deliver_to_coop` returns `PRECONDITION_FAILED { enablingTool: 'join_coop' }` with no inventory/cash change, and the day-365 night pays patronage only on the pre-departure bushels already recorded.
+
+**Negative regression scenario:** after `join_coop`, a delivery succeeds and the year-end patronage pays once; a second `deliver_to_coop` after rejoin (cooldown elapsed) works. A never-member gets `PRECONDITION_FAILED`.
+
+---
+
+## COOP-H1 — High (re-verified prior caveat)
+
+**Title:** The co-op's "standing" is split across three stores; the premium reads the neighbour store while `get_reputation` reports the reputation store, and a missed delivery never moves the premium gate.
+
+**Evidence (source-verified):**
+- Premium eligibility reads `findNeighbour(state, COOP_NEIGHBOUR_ID)?.standing` (`registry/community.ts:712-719`).
+- `buildObservation` publishes `getBuyerStanding(state, COOP_DELIVERY_BUYER_ID).score` (`observe.ts:6317,6357`), which averages the `coop_contract` reputation store with `extendedSystems.marketSalePaths.counterpartyStanding['coop_contract']` (`buyer-standing.ts:144-190`).
+- `get_reputation('coop_contract')` returns `getCounterpartyReputation(state, 'coop_contract')` — the reputation store only (`registry/community.ts:329-345`), default 50. Deliveries never write that key; `mirrorNeighbourStanding` writes `neighbour:neighbour-coop` and the neighbour standing (`registry/community.ts:145-165`).
+- `applyDeliveryWindowMisses` (`src/farmbench/engine/market-system.ts:1049-1143`) docks only `marketSalePaths.counterpartyStanding[buyer]`; it never calls `adjustNeighbourStanding` for `neighbour-coop`.
+
+**Impact:** three different co-op numbers are reported for one relationship. After repeated deliveries, `get_reputation('coop_contract')` stays `neutral 50` while overdue deliveries still qualify for the premium (the neighbour store never drops). Agents must guess which number is real.
+
+**Exact fix:**
+1. Add one authority (e.g. `coopStanding(state)` in `src/farmbench/engine/coop-system.ts` or reuse `getBuyerStanding`) and use it in `deliver_to_coop`'s `premiumEligible`, in `buildObservation`, and in `get_reputation` for `coop_contract`.
+2. In `applyDeliveryWindowMisses`, when `buyer === COOP_DELIVERY_BUYER_ID`, mirror the same standing delta into `neighbour-coop` via `adjustNeighbourStanding` (or make the premium gate read the buyer-standing authority).
+
+**Positive regression scenario:** eight on-time co-op deliveries move the single authority to ≥65; `get_reputation('coop_contract')`, `buildObservation().coop.standing` and the premium gate all agree and `premiumEligible` is true.
+
+**Negative regression scenario:** a missed co-op booking (`applyDeliveryWindowMisses`) lowers the same single standing value and makes `premiumEligible` false once it leaves the `friendly` band; the 8 c/bu miss penalty still posts once.
+
+---
+
+## COOP-H2 — High
+
+**Title:** `leave_coop` leaves scheduled capital calls behind and the call tools do not gate on active membership.
+
+**Evidence (source-verified):**
+- `leave_coop` (`src/farmbench/tools/registry/finance.ts:2686-2755`) sets `membershipShares: 0` but does not filter `COOP_CAPITAL_CALL_KIND` from `state.scheduled`.
+- `coop_capital_call` (`finance.ts:2376`) and `schedule_coop_capital_call` (`finance.ts:2560`) check only `coop === undefined`.
+- `coop_capital_call` selects any call with `dueYearIndex <= yearIndex` and pays it into `coop.equityCents` (`finance.ts:2470-2490`), recreating equity on a zero-share record.
+- `settleDueCoopCapitalCalls` *does* gate on `coopMembershipActive` (`coop-system.ts:551`), so the tool path and the Night path disagree.
+
+**Exact fix:**
+1. In `leave_coop`, filter `item.kind !== COOP_CAPITAL_CALL_KIND` from `scheduled`.
+2. In `coop_capital_call`, `schedule_coop_capital_call` and `pay_coop_call`, gate on `coopMembershipActive(state)` and return `VALIDATION_ERROR` with `enablingTool: 'join_coop'`.
+
+**Positive / negative regression scenarios:** (pos) `leave_coop` with an open call leaves no `coop_capital_call` in `get_upcoming_obligations`; a later `coop_capital_call` returns a validation error and posts nothing. (neg) an active member's call still pays or defers with the same returned shape.
+
+---
+
+## COOP-H3 — High
+
+**Title:** Observation points an agent with a scheduled (non-defaulted) capital call at `pay_coop_call`, which cannot pay it.
+
+**Evidence (source-verified):**
+- `buildObservation` (`src/farmbench/engine/observe.ts:6325-6342`) sets `preferredTool = ... dueCall ? 'pay_coop_call' : 'deliver_to_coop'` and the prerequisite "fund and pay the scheduled co-op capital call with pay_coop_call".
+- `pay_coop_call` (`registry/finance.ts:2757-2790`) returns `NO_DEFAULT` unless the defaulted-debt marker exists; a scheduled call is settled or deferred with `coop_capital_call` (`finance.ts:2354`).
+
+**Exact fix:** in `observe.ts:6328-6332` replace the `dueCall` branch with `dueCall ? 'coop_capital_call' : 'deliver_to_coop'` and change the prerequisite text to name `coop_capital_call` (add `defer:true` as the alternative).
+
+**Positive / negative regression scenarios:** (pos) a state with one scheduled `coop_capital_call` and no default marker yields `coop.enablingTool === 'coop_capital_call'`. (neg) a state with `coop_call_default_cents > 0` still yields `pay_coop_call`; a member with no call yields `deliver_to_coop`.
+
+---
+
+## COOP-H4 — High
+
+**Title:** `get_elevator_matrix` / haul ranking advertise the co-op's 2% premium regardless of membership or the friendly-band standing gate.
+
+**Evidence (source-verified):**
+- `premiumChannelEligible` (`src/farmbench/tools/registry/logistics.ts:437-475`) returns `true` for every `channel_type !== 'direct'`, so `coop_contract` is always included.
+- `deriveBuyerTerms` (`logistics.ts:405-434`) and `rankHaulDestinations` (`logistics.ts:526-560`) price `premiumCentsPerBu` from the catalog `price_premium_pct` (2 in `catalog/data/markets/markets.json:43-57`) without a membership check or a standing-band check.
+- `deliver_to_coop` applies `premiumPct` only when the member exists **and** `neighbour-coop` standing is in the `friendly` band (`registry/community.ts:712-721`).
+
+**Impact:** the buyer-comparison readout overstates co-op net revenue for a non-member or low-standing farmer, and contradicts the actual delivery gate.
+
+**Exact fix:** in `logistics.ts`, make the co-op premium in `deriveBuyerTerms`/`rankHaulDestinations` resolve through the same membership + `communityStandingBand` predicate used by `deliver_to_coop` (return 0 when not eligible) and expose the gate reason in the buyer row.
+
+**Positive / negative regression scenarios:** (pos) a non-member sees `coop_contract` with `premiumCentsPerBu: 0`; a friendly-standing member sees the 2% premium. (neg) with no `coop_contract` turn in the matrix, the other buyers' numbers are unchanged.
+
+---
+
+## COOP-H5 — High
+
+**Title:** `deliver_to_coop` never validates the channel's `crop_ids`, so non-contract commodities earn the co-op premium and patronage.
+
+**Evidence (source-verified):**
+- The `coop_contract` channel lists `corn, soybean, winter_wheat, sugar_beet, sunflower, canola, dry_bean` (`src/farmbench/catalog/data/markets/markets.json:43-54`).
+- `deliver_to_coop` (`registry/community.ts:516-930`) has no `crop_ids` reference; `spotQuoteForLot` prices any lot whose crop has a market quote and the only crop gate is `bushelOnlyLotBlock`.
+- Bushel-unit crops such as barley and oats exist in `src/farmbench/catalog/data/crops/` and are not on the co-op list.
+
+**Exact fix:** in `deliver_to_coop`, after resolving `channel`, require `channel.crop_ids.includes('*') || channel.crop_ids.includes(lot.productId) || channel.crop_ids.includes(marketCrop(lot.productId))`; otherwise return `VALIDATION_ERROR` with `cropIds`.
+
+**Positive / negative regression scenarios:** (pos) a barley lot returns `VALIDATION_ERROR { channel: 'coop_contract', cropIds }` with no inventory or ledger change. (neg) a corn lot on the list still delivers.
+
+---
+
+## COOP-H6 — High
+
+**Title:** `schedule_coop_capital_call` never writes the year guard, so an early-paid call is reissued by the engine with the same id.
+
+**Evidence (source-verified):**
+- `schedule_coop_capital_call` (`src/farmbench/tools/registry/finance.ts:2518-2620`) appends a scheduled item and returns without adding `${COOP_CALL_SCHEDULED_PREFIX}${dueYearIndex}` to `programsState.applications`.
+- `scheduleEngineCoopCapitalCall` (`src/farmbench/engine/coop-system.ts:125-155`) skips only when the applications key exists or a scheduled item has the id `COOPCALL-ENGINE-<year>`. After an early tool call is paid and removed from `scheduled`, both checks are false, so the day-30 Night adds a second call with the same id.
+
+**Exact fix:** in `schedule_coop_capital_call`, also append `${COOP_CALL_SCHEDULED_PREFIX}${dueYearIndex}` to `programsState.applications` when returning the new scheduled call (importing the prefix from `coop-system.ts` or the coop barrel).
+
+**Positive / negative regression scenarios:** (pos) day-1 `schedule_coop_capital_call` → `OK`; day-2 `coop_capital_call` → `OK`; the day-30 Night adds zero new `COOPCALL-ENGINE-0` entries. (neg) with no prior tool call, the day-30 Night still issues exactly one engine call; a second same-year schedule still returns `CALL_ALREADY_SCHEDULED`.
+
+---
+
+## COOP-M1 — Medium (re-verified prior caveat)
+
+**Title:** A co-op delivery does not require a covering same-day booking, and its capacity gate ignores the competitor queue.
+
+**Evidence (source-verified):**
+- `deliver_to_coop` (`registry/community.ts:676-705`) treats `booking` as optional (`booking === undefined` → `consumedBookingBu = 0`) and only checks `bookedOtherBu + bushels > capacityBu`.
+- `schedule_delivery` (`registry/logistics.ts:1421-1452`) includes `competitorQueueBuForDay`; `deliver_to_coop` does not.
+
+**Exact fix:** require a same-day booking of at least `bushels` for `coop_contract` (or return `SLOT_FULL`/`BOOKING_REQUIRED` naming `schedule_delivery`), and include `competitorQueueBuForDay(state, state.clock.day, COOP_DELIVERY_BUYER_ID)` in the capacity sum.
+
+**Positive / negative regression scenarios:** (pos) a delivery with no booking returns an actionable refusal; after `schedule_delivery` for 5,000 bu, a 4,000 bu delivery succeeds and consumes the booking. (neg) an over-capacity delivery still returns `SLOT_FULL` with `capacityBu`.
+
+---
+
+## COOP-M2 — Medium (re-verified prior caveat)
+
+**Title:** The co-op settlement receipt id is generated but never persisted, so replay protection is absent.
+
+**Evidence (source-verified):** `settlementTicketId` is built at `registry/community.ts:761` and only returned in the response (`:884`); no state, ledger once-key or scheduled entry stores it. `sellSpotLot` will refuse a second call only because inventory was reduced, not because the ticket id was already used.
+
+**Exact fix:** persist the ticket id in a bounded seam (e.g. `extendedSystems.marketSalePaths.coopTickets` or a ledger `onceKey`) and return `DUPLICATE_TICKET` when re-submitted, or drop the id claim from the payload.
+
+**Positive / negative regression scenarios:** (pos) replaying the same returned `settlementTicketId` is refused before any posting. (neg) a distinct new delivery still settles once.
+
+---
+
+## COOP-M3 — Medium (re-verified prior caveat)
+
+**Title:** Two published daily capacities exist for `coop_contract`; the delivery gate uses one and readouts publish the other.
+
+**Evidence (source-verified):**
+- `catalog/data/markets/markets.json:57` → `daily_capacity_units: 4000`.
+- `catalog/data/grain-handling/receiving.json` → `capacity_bu_per_day: 6000`.
+- `deliver_to_coop` uses `receivingCapacityBu(...)` (6000) (`registry/community.ts:664-666`); channel readouts publish `daily_capacity_units` (4000) (e.g. `registry/quotes.ts:340`).
+
+**Exact fix:** pick one authority. Either set the receiving band to 4000, or gate `deliver_to_coop` on `min(channel.daily_capacity_units, receivingCapacityBu)` and report the same figure in `get_elevator_matrix` and the channel readout.
+
+**Positive / negative regression scenarios:** (pos) both readouts and the delivery gate report the same capacity for `coop_contract`. (neg) an over-capacity delivery still returns `SLOT_FULL` with that number.
+
+---
+
+## COOP-M4 — Medium
+
+**Title:** `get_coop_status` and the observation co-op block omit standing, the outstanding call (id, amount, due day) and the deferral count/cap.
+
+**Evidence (source-verified):** `get_coop_status` (`registry/observe.ts:1641-1675`) returns equity, shares, patronage and cumulative call only; the observation block (`observe.ts:6344-6372`) returns equity, shares, cumulative call, patronage, delivered/patronized bushels, standing (buyer-standing value) and enabling tool, but no scheduled-call details. `coopDefaultExposure` (`coop-system.ts:460-514`) is exposed only via `get_upcoming_obligations` when `unpaidCents > 0 || debtCents > 0` (`registry/finance.ts:1233-1249`).
+
+**Exact fix:** add a `coopOutstandingCallView(state)` helper that returns the scheduled call's `id`, `amountCents`, `dueYearIndex`, `dueDay`, `deferrals` and `deferralCap`, and include it in both `buildObservation().coop` and `get_coop_status`.
+
+**Positive / negative regression scenarios:** (pos) after `coop_capital_call { defer:true }` the observation and status report `deferrals: 1`, `deferralCap: 3`, and the shifted due day. (neg) a non-member / no-call state changes no existing hash (field omitted when empty).
+
+---
+
+## COOP-M5 — Medium
+
+**Title:** `deliver_to_coop` ignores the channel's declared delivery slot (`morning`).
+
+**Evidence (source-verified):** the `coop_contract` channel has `delivery_slots: ["morning"]` (`catalog/data/markets/markets.json:55`); `deliver_to_coop` declares phase `'M/A/E'` and does not check `deliveryWithinHours(state.clock.phase, channel.delivery_slots)` (`registry/community.ts:516-930`), whereas `schedule_delivery` does (`registry/logistics.ts:1386-1398`).
+
+**Exact fix:** gate `deliver_to_coop` on `deliveryWithinHours(state.clock.phase, channel.delivery_slots)` and return `OUT_OF_HOURS` with the slot.
+
+**Positive / negative regression scenarios:** (pos) an afternoon delivery returns `OUT_OF_HOURS { deliverySlots: ['morning'] }`; a morning delivery succeeds. (neg) a morning booking + morning delivery is unchanged.
+
+---
+
+## COOP-L1 — Low
+
+**Title:** Reported `premiumCents` and `premiumBand` use different bases from the applied settlement price.
+
+**Evidence (source-verified):** `quotedPrice = Math.max(1, Math.round(price * (1 + pct/100)))` (`registry/community.ts:722-724`) but `premiumCents` is `Math.round(price * (pct/100) * bushels)` (`:871-874`); `premiumBand` reports `reputationBand(coopStanding.score)` (`:887`) rather than the neighbour band that gated eligibility (`:716-718`).
+
+**Exact fix:** compute `premiumCents = (quotedPrice - quote.priceCentsPerUnit) * bushels` (or from the sale result) and publish `coopNeighbourBand` as the eligibility band alongside the reputation band.
+
+**Positive / negative regression scenarios:** (pos) the reported premium equals the difference between actual settlement and the base grade quote at 5,000 bu. (neg) at 0% premium the reported premium is 0.
+
+---
+
+## COOP-L2 — Low
+
+**Title:** `deliver_to_coop` has no acting-as authority check, unlike donation.
+
+**Evidence (source-verified):** `donationPreconditions` requires `actingAs` to equal `ORG_OWNER_ID` or pass `canSupervise` (`registry/community.ts:250-270`); `deliver_to_coop` reads no actingAs/manager argument.
+
+**Exact fix:** accept `actingAs`/`operator` and require `ORG_OWNER_ID` or `canSupervise`, returning `NO_AUTHORITY` with `enablingTool: 'delegate_work_order'`.
+
+**Positive / negative regression scenarios:** (pos) a call with a non-authorized actingAs returns `NO_AUTHORITY` and posts nothing. (neg) `ORG_OWNER_ID` still delivers.
+
+---
+
+## COOP-L3 — Low
+
+**Title:** `join_coop` posts a ledger entry before the `ALREADY_MEMBER` check (dead compute) and docs drift.
+
+**Evidence (source-verified):** `join_coop` calls `postLedgerEntry` (`registry/finance.ts:2283-2300`) before `if (coopMembershipActive(state)) return { state, code: 'ALREADY_MEMBER' }` (`:2303-2310`). The returned state is the original so no leak occurs, but the ordering is misleading. `lat.md/community-welfare.md#Cooperatives` also does not mention the per-year call id guard, the booking requirement or the standing-store split.
+
+**Exact fix:** move the `coopMembershipActive` check before the ledger posting, and add a short note to `lat.md/community-welfare.md#Cooperatives` describing the delivery booking requirement and the single standing authority once established.
+
+**Positive / negative regression scenarios:** (pos) an existing member calling `join_coop` gets `ALREADY_MEMBER` with no `postLedgerEntry` invocation. (neg) a new member still buys the share and posts once.
+
+---
+
+## Summary
+
+| Id | Severity | Stage | One-line |
+|---|---|---|---|
+| COOP-C1 | Critical | 4, 11 | Unpaid capital call never defaults; default is dead on the Night chain |
+| COOP-C2 | Critical | 6, 8, 11 | Departed/failed member can deliver and collect patronage |
+| COOP-H1 | High | 2, 3, 8 | Standing split across three stores; missed delivery misses the premium gate |
+| COOP-H2 | High | 4, 11 | `leave_coop` leaves calls; call tools do not gate on active membership |
+| COOP-H3 | High | 8 | Observation points at `pay_coop_call` for a non-defaulted call |
+| COOP-H4 | High | 10 | Elevator matrix advertises the co-op premium unconditionally |
+| COOP-H5 | High | 5, 9 | `deliver_to_coop` ignores `crop_ids` |
+| COOP-H6 | High | 4, 12 | Early-paid call is reissued with the same id |
+| COOP-M1 | Medium | 4 | No same-day booking required; capacity ignores NPC queue |
+| COOP-M2 | Medium | 10 | Settlement ticket id not persisted |
+| COOP-M3 | Medium | 4 | Two published daily capacities (4000 vs 6000) |
+| COOP-M4 | Medium | 8 | Observation/status omit outstanding call and deferral details |
+| COOP-M5 | Medium | 4 | Delivery ignores the channel's morning slot |
+| COOP-L1 | Low | 9 | Reported premium/label drift |
+| COOP-L2 | Low | 5 | No acting-as authority gate on co-op delivery |
+| COOP-L3 | Low | 6 | `join_coop` post-before-check ordering and doc drift |

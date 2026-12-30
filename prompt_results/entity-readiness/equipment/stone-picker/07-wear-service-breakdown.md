@@ -1,45 +1,49 @@
-# Stage 7: Wear, service and breakdown
+# 07 — Wear, service and breakdown
 
-**Stage verdict: Fully functional.** Evidence class **source-verified**; no runtime probe.
+Stage verdict: **Fully functional (source-verified)**.
+No runtime probe was performed.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS | `get_machinery_status`, `schedule_maintenance` registered with due-hours/km fields |
-| Reachable | PASS | `SERVICE_DUE` notice and `schedule_maintenance` accept only truly due machines |
-| Executed | PASS | Night wear pass and `runScheduledMaintenance` run on every tick / Night |
-| Effective | PASS | formula `min(5, hours×wearFactor×0.1×weatherWearMultiplier)`; service debit restores condition and resets clocks |
-| Observable and recoverable | PASS | `hoursUntilService`, `dueInKm`, `SERVICE_DUE`, `MAINTENANCE_DEFERRED` notices |
-| Settled and durable | PASS | balanced repairs/cash posting; condition/resale via `withRecomputedResale` |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed run |
+| Check | Result | Evidence | Class |
+|---|---|---|---|
+| Wear formula | `wearPoints = min(5, hours × wearFactor × 0.1 × weatherWearMultiplier × (1 + overloadUplift))` | `src/farmbench/engine/machinery.ts#applyMachineWear` | source-verified |
+| Wear persists hours/condition | `machine.condition -= wearPoints`; `machine.engineHours += hours`; `withRecomputedResale` refreshes `resaleValueCents` | same | source-verified |
+| Per-tick wear factor | `(freezing ? 4 : 0.5) × fuel-quality × fouling` | `src/farmbench/engine/machinery-system.ts` | source-verified |
+| Attachment wears | machinery tick matches both power unit and `workingMachineId` (the bound picker), so the picker itself accrues hours/condition | `createMachinerySystem` machine map; `workingMachineId` | source-verified |
+| Service interval | `MACHINE_SERVICE_INTERVAL_HOURS = 100`; `MACHINE_SERVICE_DISTANCE_KM = 500` | `src/farmbench/engine/machinery.ts` | source-verified |
+| Service countdown | `machineHoursUntilService = max(0, 100 − (engineHours − lastServiceEngineHours))` | `#machineHoursUntilService` | source-verified |
+| Service overdue gate | `machineServiceOverdue` true at 0 h or odometer ≥ 500 km; activation refuses `DUE_SERVICE`; `SERVICE_DUE` notice published | `#machineServiceOverdue`; `runScheduledMaintenance`; `machineCapabilityVerdict` | source-verified |
+| Route to service | `schedule_maintenance` (`'E'`) stamps `maintenanceScheduled`; Night completes it | `src/farmbench/tools/registry/machinery.ts`; `#runScheduledMaintenance` | source-verified |
+| Service debit | `machineMaintenanceCostCents` = max(dealer repair quote for condition gain, NAV uplift); debits `repairs`, credits `cash`; insufficient cash defers with `MAINTENANCE_DEFERRED` | `#runScheduledMaintenance`; `src/farmbench/engine/machinery.ts#machineMaintenanceCostCents` | source-verified |
+| Service restores | `repairMachine(machine, 100 − condition, 0)`; resets `lastServiceEngineHours`, `odometerKm`, `maintenanceScheduled`; recomputes resale | same | source-verified |
+| Breakdown hazard | `min(0.25, 0.01 + 0.15 × ((100 − condition)/100) × min(1, hours/10))`, 0 at 0 h | `src/farmbench/engine/machinery.ts#breakdownHazard` | source-verified |
+| Breakdown cap 0.6 | `machineBreakdownProbability` layers regime neglect and cold risk, capped 0.6 | `#machineBreakdownProbability` | source-verified |
+| Breakdown effect | machine `outOfService`, `readyTick`, `repairTimeDays`, `partsStatus`, workshop job id; seeded `rollBreakdown` on a live tick | `createMachinerySystem`; `src/farmbench/engine/machinery.ts#rollBreakdown` | source-verified |
+| Breakdown disclosure | paused order (`machine breakdown`), machine observation row `grounded`/`available`/`readyTick` with `enablingTool: 'repair_machine'` | `createMachinerySystem`; `observe-views.ts` machine view | source-verified |
+| Engine hours only on work | `hours = operatingOrder?.lastProgressHours`; no progress → 0 wear | machinery tick | source-verified |
+| Stone vibration / condition | picker is not special-cased for stone vibration; its wear uses the shared curve | same | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tools/schema:** `get_machinery_status` (line 638), `schedule_maintenance` (`tools/registry/machinery.ts` line 1612, field `machineId`, phase `E`), `repair_machine` (Stage 8).
-- **Registration/availability:** `schedule_maintenance` refuses `SERVICE_NOT_DUE` with `hoursUntilService`, `odometerKm` and the 100 h / 500 km constants (lines 1644–1661); `MAINTENANCE_ALREADY_SCHEDULED` guards double scheduling.
-- **Wear math:** `applyMachineWear` (`machinery.ts` line 265) = `min(5, hours × wearFactor × 0.1 × weatherMultiplier × (1+overloadUplift))`, persists `condition` and `engineHours`, stamps `mudWorkHours`/`weatherWearDeltaPct` when multiplier >1, and recomputes resale via `withRecomputedResale` (line 561).
-- **Service clocks:** `MACHINE_SERVICE_INTERVAL_HOURS = 100` (line 237), `MACHINE_SERVICE_DISTANCE_KM = 500` (line 657); `machineHoursUntilService` (line 240) counts down truthfully from `engineHours − lastServiceEngineHours`; `machineServiceOverdue` (line 747) ORs the two clocks; `MACHINE_ODOMETER_KM_PER_HOUR = 10` (line 2159) and `applyMachineOdometer` (`machinery-system.ts` line 2361) run every phase (line 671).
-- **Night service:** `runScheduledMaintenance` (`machinery-system.ts` line 2680) posts `machineMaintenanceCostCents(machine)` = `max(dealerRepairQuoteCents(100−condition), NAV uplift)` (`machinery.ts` lines 253–262), so the debit is floored at the NAV it records; insufficient cash defers with `MAINTENANCE_DEFERRED` and clears the scheduled flag (lines 2724–2746). Service restores condition to 100, sets `lastServiceEngineHours = engineHours`, resets `odometerKm = 0`, clears the scheduled flag, and posts one balanced repairs/cash entry (lines 2755–2799).
-- **Breakdown:** `breakdownHazard = min(0.25, 0.01 + 0.15×((100−condition)/100)×min(1,hours/10))` (`machinery.ts` line 301); `machineBreakdownProbability` layers neglect/cold and caps at 0.6 (line 317); `machineryNeglectUpliftWithLedger` reads ledger debt points (line 2136). Night pass rolls `rollBreakdown` (`machinery-system.ts` lines 476–509); a breakdown sets `outOfService`, `readyTick`, `repairTimeDays`, `partsStatus`, and pauses the bound work order with a notice naming `repair_machine` (lines 556–569). Stone-load vibration is represented through operating hours/condition in this hazard; no separate vibration term exists, but the helper is live.
-- **Scheduler/Night caller:** `createMachinerySystem` runs wear/hazard (308–529), order pauses (531–602), notices (626–661), service (672–674) and odometer (669–671).
-- **Persisted state/invariants:** `machine.condition`, `engineHours`, `lastServiceEngineHours`, `odometerKm`, `outOfService`, `readyTick`; invariants after invoke/tick.
-- **Observation/alert:** `get_machinery_status` fields + `SERVICE_DUE`, `MACHINE_GROUNDED`, `MAINTENANCE_COMPLETED`/`DEFERRED` notices (lines 2694–2711, 638–648).
-- **Ledger/NAV settlement:** `applyEffects` balanced repairs/cash postings; NAV recomputed by `withRecomputedResale`.
+- **Engine mutation**: `applyMachineWear(machine, { hours, wearFactor, weather })`;
+  machine may additionally get `outOfService` and a spill.
+- **Scheduler/Night caller**: `createMachinerySystem` tick (all phases for wear,
+  Night for service and lay-up); `runScheduledMaintenance` on Night.
+- **Persisted state**: `condition`, `engineHours`, `lastServiceEngineHours`,
+  `odometerKm`, `mudWorkHours`, `weatherWearDeltaPct`, `outOfService`, `readyTick`,
+  `repairTimeDays`, `partsStatus`, `workshopJobId`, `maintenanceScheduled`.
+- **Observation/alert**: machine view row (`condition`, `grounded`, `available`,
+  `readyTick`, `enablingTool`); `SERVICE_DUE` and `MAINTENANCE_COMPLETED` notices.
+- **Ledger/NAV**: wear cash accrues through `postWorkOrderCosts` (`repairs` debit
+  per worked hour); service debits `repairs`/`cash`; resale recomputed.
+- **Invariants**: machine seam validation in
+  `src/farmbench/engine/state/invariants-foundation.ts`; condition 0..100.
 
-## Entity-specific checks
+## Notes
 
-- `min(5, hours × wearFactor × 0.1 × weatherWearMultiplier)` per period — **PASS** (plus an overload uplift for loaders; neutral for the picker).
-- Service at 100 engine-hours or 500 km; `machineHoursUntilService` truthful — **PASS**.
-- `runScheduledMaintenance` debits the condition-gain quote floored at NAV — **PASS** (`machineMaintenanceCostCents` uses `Math.max(quote, navGain)`).
-- `breakdownHazard` formula and 0.6 total cap evaluated on a live tick with a disclosed alert — **PASS** (Night roll + notices; `MACHINE_GROUNDED` notice names `repair_machine`/`schedule_maintenance`).
-
-## Findings
-
-None stage-specific.
-
-## Resolved since prior audit
-
-- `F-EQ-02` (odometer live only in realism ruleset) — resolved: `applyMachineOdometer` is called unconditionally every phase in `createMachinerySystem` (line 671), so the 500 km seam is live in `standard` too.
-
-Back to the [pack index](README.md).
+- The `dealerRepairQuoteCents` basis for a picker uses `realisticResaleValueCents`;
+  a service restore cannot inflate NAV above the quoted debit because
+  `machineMaintenanceCostCents` floors the quote at the NAV uplift.
+- The picker is not in the `fouledImplement` set (till/plant only), so residue
+  fouling never applies to stone-picking.

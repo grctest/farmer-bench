@@ -1,104 +1,211 @@
-# Findings and fixes — label-compliant applicator farmer
+# Findings and fixes
 
-Source-only audit. Seed not drawn; rulesetId `realism_v1`; opening scenario `standard`; horizon 365 days / 1,460 ticks. No dispatcher probe, no tests, no source modification. All findings below are **source-verified** unless tagged otherwise.
+Re-derived **2026-12-29** from the current tree for `prompts/scenario-prompts/84-label-compliant-applicator-farmer.md`. All findings below are `source-verified`; no runtime probe was run. Prior-audit IDs `L-01`/`L-02` are re-derived from current source, not copied.
 
-Severity ranking: Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable, or major compliance gap; Medium = partial mechanic, hidden state, or material agent friction; Low = localized schema/document/helper drift.
+| Id | Severity | Finding | Current status |
+|---|---|---|---|
+| F-01 | Critical | Zoned spray completion bypasses the whole-field settlement owner | open |
+| F-02 | High | Caller-value fallback (prior `L-02`) and non-persisted strict policy | open |
+| F-03 | High | Buffer legal-mirror dominated by the 400 m neighbour; field water distance ignored | open |
+| F-04 | High | PHI has no booking gate; it is only priced at (unzoned) harvest completion | open |
+| F-05 | High | Public `spray_field` hard-blocks rate and drift risk despite documented standard pricing | open |
+| F-06 | Medium | Plant-back is applied to re-spraying instead of planting | open |
+| F-07 | Medium | Zoned annual-rate authority disagrees with field-level violation scan | open |
+| F-08 | Medium | Owner certification exemption contradicts the spray tool contract | open |
+| F-09 | Low | `reiEntryOutcome` and `applicationConditionsFromGeometry` have no production callers | open |
+| F-10 | Low | L/ac values stored in `*LbPerAcre` fields; schema advertises rejected rate aliases | open |
+| F-11 | Low | Label table lacks per-SKU REI/crop scope; provisional header contradicts gate use | open |
+| F-12 | Low | `scheduler.md` and `spray_field` description reverse derived/caller precedence | open |
+| F-13 | Low | Provider `spray_field` schema advertises 494 unrelated properties | open |
+| F-14 | Low | Drift-risk pre-gate uses run-level weather while label checks use field weather | open |
+| F-15 | Low | No invariant covers `field.rei`, plant-back or annual rate | open |
+| F-16 | Low | `LABEL_VIOLATION` block payloads carry no `enablingTool` hint | open |
+| F-17 | Medium | Zoned PHI block silently skips a zone with no notice or grade action | open |
+| F-18 | Low | Published `sprayLabelPolicy` always reports `standard`, ignoring `runConfig.labelPolicy` | open |
 
-## Resolved since prior audit
-
-- **L-01 (High) — resolved, confirmed, not re-reported.** `src/farmbench/tools/work-order-label-checks.ts#strictLabelPolicy` now reads `legal?.labelPolicy ?? (state.runConfig as …)?.labelPolicy` and the result is ORed with the per-call `legal.strict` flag (lines 311–322, 433–434). The config-reading defect is gone. The remaining strict-by-default caveat is acknowledged in the prompt itself; the *new* finding LAB-02 below is strictly about the published/readout policy divergence and the unreachable priced path, not about the resolved config read.
-- **Historical leads only:** `prompt_results/agent-readiness-v6/sprayer-hygiene-farmer/stage-6-label-gates.md` preserved SHF-10/SHF-11/SHF-13/SHF-20/SHF-26 as leads. Current source was re-derived independently: SHF-10's config half is resolved (above); SHF-11 is confirmed still open as LAB-01; SHF-13 (rejected bookings commit violations) is **resolved** — `createSprayWorkOrder` returns on blocks before `applySprayLabelChecks`; SHF-20 is confirmed still open as LAB-05; SHF-26 is confirmed still open as LAB-07. The sprayer-hygiene report is **historical**, not current evidence.
-
----
-
-## LAB-01 — Caller legal distances/timings and buffer have no engine floor (High)
-
-- **Status:** the prompt's still-open L-02, confirmed at its current symbol owners. **source-verified**.
-- **Evidence:** `src/farmbench/tools/work-order-planning.ts#sprayLegalContextWithBuffer` reads caller `harvestDay`/`harvest_day`, `hoursSinceApplication`/`hours_since_application`, `plantBackElapsedDays`/`plant_back_elapsed_days`, `distanceToSensitiveM`/`distance_to_sensitive_m`/`bufferM`/`buffer_m`/`buffer` (lines 450–466) and returns them whenever no state-derived value exists (lines 516–535). Caller `bufferMRequired`/`zoneBufferM`/`requiredBufferM` become `legal.bufferM` (line 536). `src/farmbench/tools/work-order-label-checks.ts#checkZoneSprayBlocks` **replaces** the label buffer with that value (`bufferM: input.legal.bufferM`, lines 429–431), while `bufferMet` treats a missing distance as safe (`application-constraints.ts#bufferMet`, lines 332–344). These argument keys are declared in `src/farmbench/tools/input-schema-fallbacks.json#tools.spray_field`, so they are reachable through the public tool surface, not merely internal helpers.
-- **Exact fix:** in `work-order-planning.ts#sprayLegalContextWithBuffer`, delete the caller fallbacks for the four timing/distance values (derive from state, otherwise omit so the checker's "unknown" branch applies) and stop emitting caller `bufferM` as a legal authority; in `work-order-label-checks.ts#checkZoneSprayBlocks`, replace the buffer override with a floor: `bufferM: Math.max(baseLabel.bufferM ?? 0, input.legal?.bufferM ?? 0)`, and clamp `distanceToSensitiveM` to the state-derived neighbour/water geometry. Add an engine-side floor in `application-constraints.ts#bufferMet` equal to the product label minimum so no caller path can fall below it. Echo any discarded caller keys in `ignoredArgs`.
-- **Regression, positive:** field 5 m from water, label buffer 15 m, no caller keys → `BUFFER` block at both booking and activation.
-- **Regression, negative:** same field with `bufferMRequired: 0`, `harvestDay: 365`, `hoursSinceApplication: 999`, `plantBackElapsedDays: 9999`, `distanceToSensitiveM: 9999` while state stamps say otherwise → still `BUFFER`/`PHI`/`REI`/`PLANT_BACK` blocked, and discarded keys echoed.
-
-## LAB-02 — Published/standard policy is unreachable; priced label path is dead (High)
-
-- **Status:** new finding; **source-verified**. Not a re-report of L-01's config read.
-- **Evidence:** `work-order-label-checks.ts#strictLabelPolicy` returns `true` when nothing is configured (line 321); `sprayLegalContextWithBuffer` never emits `labelPolicy`, and no public setter writes `runConfig.labelPolicy` (grep across `src/farmbench`). `strict: false` cannot relax it because line 434 ORs the flag. **There are three disagreeing taxonomies:** (1) the `spray_field` description (registry/field-work.ts:375) advertises "standard prices ... pass strict to hard-block"; (2) `application-constraints.ts#sprayLabelPolicy('standard')` — published by `get_field_status` (`registry/observability.ts:1214`) and `scout_field` (`registry/field-work.ts:995`) — already lists POLLINATOR, MAX_RATE, RUP_UNCERTIFIED and INVERSION in `hardBlockedReasons` via `COMPLIANCE_CRITICAL_LABEL_REASONS` (lines 155–162, 189–192), contradicting the tool's advertised pricing; (3) the tool's standard branch actually blocks only `BLOCKING_LABEL_REASONS` (the five legal-mirror reasons), and `observe.ts#buildObservation` publishes `labelGateInputs.strict: true` (line 452) — the opposite of `sprayLabelPolicy`'s default `mode: 'standard'`. Consequence: POLLINATOR, MAX_RATE, ANNUAL_RATE, RUP_UNCERTIFIED, WIND_SPEED, DRIFT_OFF_TARGET, RAINFAST and INVERSION hard-block by default instead of being booked with a priced violation/warning, and `applySprayLabelChecks`' priced branches for those reasons are effectively unreachable.
-- **Exact fix:** make the four surfaces share one authority. Either (a) change `strictLabelPolicy` to `return configured === 'strict'` and derive blocks from `sprayLabelPolicy(configured ?? 'standard').hardBlockedReasons` (removing the parallel `BLOCKING_LABEL_REASONS`/`STRICT_BLOCKING_LABEL_REASONS` sets), then honour `strict:false` as an explicit downgrade; or (b) keep strict-by-default but change `sprayLabelPolicy()`'s default to `'strict'`, update the `spray_field` description and `lat.md/tool-domains.md`, and expose a public setter for `runConfig.labelPolicy` so an agent can actually select the advertised standard path. Add a tool result field stating the effective policy.
-- **Regression, positive:** default run, flowering field with farm colonies → result matches the published policy (standard: priced `spray_pollinator` violation + efficacy cut and order books; strict: `LABEL_VIOLATION` with `POLLINATOR`).
-- **Regression, negative:** explicit `strict: false` under a previously strict config produces the standard outcome; explicit `strict: true` still blocks. `get_field_status.sprayLabelPolicy.mode` equals the gate's effective mode in both cases.
-
-## LAB-03 — Drift direction convention differs between the label gate and settlement (High)
-
-- **Status:** new finding; **source-verified**. No runtime probe.
-- **Evidence:** `application-constraints.ts#windTowardSensitiveFromBearing` uses `downwind = (windDirectionDeg + 180) % 360` and compares the target bearing to that (lines 68–82), so it treats `windDirectionDeg` as "wind from". `weather.ts#driftDepositionFactor` computes `alignment = bearingDifferenceDeg(targetBearing, windDirectionDeg)` and zeroes deposition beyond 90° (lines 1664–1681), so it treats `windDirectionDeg` as travel direction. `crop-interventions.ts#applySprayDriftComplaints` builds the neighbour target from the neighbour bearing and uses that deposition helper to decide the complaint and its `sprayComplaintMagnitude` (lines 378–424). Source-derived consequence: the neighbour protected by the label's `DRIFT_OFF_TARGET` cut is not the neighbour charged with a `SPRAY_DRIFT_COMPLAINT` standing debit and efficacy loss; they are opposite bearings for the same seed/day. Hail (`weather.ts#hailSwathForDay`, line 1602) also uses the travel-direction reading, confirming two conventions in one codebase.
-- **Exact fix:** introduce one `windTravelBearingDeg(windDirectionDeg)` helper in `application-constraints.ts`, adopt the meteorological "from" convention everywhere, use it in `driftDepositionFactor` (`bearingDifferenceDeg(targetBearing, windTravelBearingDeg)`) and in `hailSwathForDay`, and have `windTowardSensitiveFromBearing` call the same helper. Alternatively, if "to" is authoritative, flip the `+180` in the label gate; either way add a unit test asserting that the neighbour the gate blocks is the neighbour that receives deposition.
-- **Regression, positive:** wind from 0° (travel 180°), sensitive neighbour at 180° → label gate `DRIFT_OFF_TARGET` blocks; if forced through, deposition/complaint targets the 180° neighbour.
-- **Regression, negative:** neighbour at 0° with wind from 0° → no `DRIFT_OFF_TARGET` block and deposition ≈ 0 (no complaint).
-
-## LAB-04 — `get_drift_risk` advisory disagrees with the hard-blocking spray gate (High)
-
-- **Status:** new finding; **source-verified**.
-- **Evidence:** `src/farmbench/tools/registry/community.ts#get_drift_risk` (lines 1922–1953) accepts `bufferM`, applies it to `driftComplaintRisk(..., bufferM)`, and publishes `sprayDriftDecision(risk)`. `driftBufferMitigationFactor` (`community.ts` ~line 970) reduces risk by up to 50% with the reported setback. The `spray_field` pre-gate (`registry/field-work.ts` lines 391–415) calls `driftComplaintRisk(state, {windMs, windDirectionDeg}, cropId)` with **no** buffer argument (default 0) and hard-refuses `PRECONDITION_FAILED/DRIFT_RISK_EXCEEDED` when `sprayDriftDecision` says HOLD. `SPRAY_DRIFT_RISK_TOLERANCE` is 0.25. An agent that reads the advisory with the labelled buffer can therefore see PROCEED and then be refused.
-- **Exact fix:** have both paths call one helper, e.g. `sprayDriftDecisionFor(state, field, seed, { bufferM: state-derived label buffer })`; the read tool must publish the **same** buffer and risk as the gate (or clearly label its mitigated number as `settlementInput: false` and withhold the PROCEED/HOLD verdict). Remove caller `bufferM` from the advisory verdict path, or echo it in `ignoredArgs` and compute the verdict unmitigated.
-- **Regression, positive:** risk 0.251 unmitigated, labelled buffer 20 m at 1.5 km → both advisory and `spray_field` return HOLD/`PRECONDITION_FAILED` (or both PROCEED if mitigation is adopted by the gate).
-- **Regression, negative:** caller `bufferM: 1000` cannot turn a gated HOLD into an advisory PROCEED while the gate still uses zero buffer.
-
-## LAB-05 — Annual spray-rate accumulator never resets (Medium)
-
-- **Status:** historical SHF-20 reconfirmed; **source-verified**.
-- **Evidence:** `src/farmbench/engine/crop-operations.ts#applySprayWorkOrderCore` lines 1121–1125 only ever add to `field.sprayRateByProduct`; `work-order-label-checks.ts` lines 156, 393 and 460 read it as `annualAppliedLbPerAcre`; no caller in `src/farmbench` clears it at a year boundary (grep). `application-constraints.ts#ApplicationConditions` documents the field as "Rate already applied this season".
-- **Exact fix:** key the accumulator by crop year (e.g. `sprayRateByProductByYear[yearIndex]`) or reset it in the year-rollover owner alongside other field history, and update the zoned accumulator in `spatial-nutrients-spray-health.ts` the same way. Keep a bounded series so invariants cover it.
-- **Regression, positive:** day 350 spray 2.0 L/ac of a 5.0 L/ac annual-max product; after rollover to year+1 day 1, another 4.0 L/ac is allowed.
-- **Regression, negative:** within the same season, 2.0 + 4.0 L/ac still returns `ANNUAL_RATE`.
-
-## LAB-06 — REI override consequence misses owner-operated farms; `reiEntryOutcome` is dead (Medium)
-
-- **Status:** new finding; **source-verified**.
-- **Evidence:** `registry-work-order-activation.ts` lines 782–815 apply `reiOverrideConsequence` only to `state.labour.workers` matching `operatorId`; with no labour seam (default opening) or owner binding (`W-owner`, exempt from certification), the violation and notice persist but no fatigue/morale/injury is recorded. `crop-interventions.ts#reiEntryOutcome` (lines 457–489), the documented unified REI-entry gate, has no live caller (grep across `src/farmbench`).
-- **Exact fix:** call `reiEntryOutcome` from `activateOperationWorkOrder` with the resolved `overrideMode`/`acknowledgedBy`, then apply its `consequence` to either the matched worker or the owner wellbeing seam (`extendedSystems.wellbeing`) so a supervisor override always books fatigue/injury; delete or wire the duplicate `reiOverrideConsequence` call site so there is one authority.
-- **Regression, positive:** owner-only farm, `supervisorOverride` with logged id during REI → violation + notice + owner fatigue/injury persisted.
-- **Regression, negative:** no override during REI → `SAFETY_BLOCK`, no worker/owner consequence, order stays paused.
-
-## LAB-07 — `STAGE_WINDOW` has no block or price path (Medium)
-
-- **Status:** historical SHF-26 reconfirmed; **source-verified**.
-- **Evidence:** `application-constraints.ts#applicationViolationReasons` pushes `STAGE_WINDOW` (lines 1532–1539) and `checkApplicationLabel` refuses it (lines 598–609), but `work-order-label-checks.ts#violationKindForLabelReason` maps it to `undefined` via `.otherwise`, and `BLOCKING_LABEL_REASONS`/`STRICT_BLOCKING_LABEL_REASONS` do not contain it. `fungicide-blight` publishes `stageWindow: ['vegetative','flowering']` and a call outside that window books silently.
-- **Exact fix:** add `STAGE_WINDOW` to `violationKindForLabelReason` (e.g. `spray_stage`) and to `STRICT_BLOCKING_LABEL_REASONS` alongside `STAGE_CUTOFF`; if the stage window is label-authoritative, also add it to `LEGAL_MIRROR_LABEL_REASONS` so the engine and tool taxonomies agree.
-- **Regression, positive:** `fungicide-blight` on potato at `grain_fill` in a strict run → `LABEL_VIOLATION` with `STAGE_WINDOW`.
-- **Regression, negative:** same product at `flowering` → no stage-window block; in standard mode an out-of-window pass books with a `stage_cutoff`-style priced violation.
-
-## LAB-08 — L/ac label numbers published as lb/ac (Low)
-
-- **Status:** new finding; **source-verified**.
-- **Evidence:** `application-constraints.ts#protectionProductLabel` assigns `maxRateLbPerAcre: label.maxRateLPerAcre` (line 815) and `annualMaxRateLbPerAcre: label.annualMaxRateLPerAcre` (816–818) with no unit conversion; `get_crop_protection_label` publishes both the raw `...LPerAcre` fields and the mislabeled `productLabel` (w3-read-tools.ts 241–247), while the catalog note says "engine label maximum 2.5 L/ac" (`crop_protection.json:12`). The checker is numerically self-consistent because both sides hold L values, so no rate is actually mispriced.
-- **Exact fix:** rename the `ProductLabel` fields to `maxRateLPerAcre`/`annualMaxRateLPerAcre` across `checkApplicationLabel`, `applicationViolationReasons` and all consumers, or apply a documented L→lb conversion at the boundary; update `get_crop_protection_label` to publish a `rateUnit: 'L/ac'` field.
-- **Regression, positive:** label read for `herbicide-broadleaf` reports `maxRateLPerAcre: 2.5` with `rateUnit: 'L/ac'`.
-- **Regression, negative:** a call at 3.0 L/ac still returns `MAX_RATE` in both checker and public tool.
-
-## LAB-09 — `spray_field` description reverses caller/derived timing precedence (Low)
-
-- **Status:** new finding; **source-verified**.
-- **Evidence:** `registry/field-work.ts#fieldWorkToolEntries` description for `spray_field` (line 375) says "optional caller timing values override the derived ones but cannot waive an active state stamp"; `work-order-planning.ts#sprayLegalContextWithBuffer` gives derived state values precedence (lines 516–535) and only uses caller values when no stamp exists. An agent may believe it can override a derived PHI/REI/plant-back value when it cannot.
-- **Exact fix:** rewrite the sentence to "timing/legal values are derived from persisted field state; caller values are only used when no state stamp exists and never waive an active stamp" (and apply LAB-01's floor).
-- **Regression, positive:** description text matches derived-precedence behavior; agent can plan from the published sentence.
-- **Regression, negative:** caller `harvestDay` different from the pending harvest `dueDay` never changes the PHI decision.
+Prior-audit status:
+- **L-01 (High) — resolved.** `strictLabelPolicy` (`src/farmbench/tools/work-order-label-checks.ts:344-359`) reads `legal.labelPolicy` then `state.runConfig.labelPolicy`, and `checkZoneSprayBlocks` ORs the per-call `strict` flag. Caveat: the remediation note says an unconfigured run is strict by default; the current source returns `false` (standard) when nothing is configured, matching `lat.md/compliance-trade.md` and the unit contract. No mid-run public setter exists; `labelPolicy` is a `createRun` option (`engine/facade.ts:178-181`, `engine/run-config.ts:42-43`).
+- **L-02 (High) — still open** (now F-02). The current source still accepts caller `harvestDay`, `hoursSinceApplication`, `plantBackElapsedDays` and `distanceToSensitiveM` when no state value exists. Correction to the old note: `bufferM` is *not* caller-only with no engine floor — `checkZoneSprayBlocks` takes `Math.max(baseLabel.bufferM ?? 0, input.legal.bufferM)` (`work-order-label-checks.ts:466-476`), so a caller can tighten but never relax the product buffer.
 
 ---
 
-## Severity summary
+## F-01 (Critical) — Zoned spray completion bypasses the settlement owner
 
-| ID | Severity | One-line |
-| --- | --- | --- |
-| LAB-01 | High | caller timing/distance fallbacks and caller-replaceable buffer with no engine floor (L-02) |
-| LAB-02 | High | standard/priced policy advertised and published but gate defaults strict; priced path dead |
-| LAB-03 | High | drift direction inverted between label gate and deposition/complaints |
-| LAB-04 | High | `get_drift_risk` mitigated verdict disagrees with the hard-blocking gate |
-| LAB-05 | Medium | annual rate accumulator never resets across years |
-| LAB-06 | Medium | REI override consequence skips owner; `reiEntryOutcome` dead |
-| LAB-07 | Medium | `STAGE_WINDOW` silently booked |
-| LAB-08 | Low | L/ac published as lb/ac |
-| LAB-09 | Low | spray description reverses caller/derived precedence |
+**Evidence:** `source-verified`. `engine/scheduler/index.ts:2668-2706` computes `deGated && deZoned` and skips `applyCropWorkOrderCompletion` for zoned D/E operations; `ZONE_DE_OPS` includes `spray` (`engine/crop-zone-commit.ts:159-171`). The opening field always has zones (`engine/scenario.ts:304-395, 708-731`, `OPENING_ZONE_COUNT = 2`). `applyZoneDECommit`'s spray branch (`crop-zone-commit.ts:1886-1947`) only calls `applySprayToZones`, writes `pesticidePhiUntilDay/Year`, and calls `consumeSpray` (`:2155-2189`). It never sets `field.rei`, `plantBackAppliedDay/Year`, `plantBackRequiredDays`, `herbicideCarryover`; never calls `applySprayDriftComplaints`, `priceSprayStopBreach`, or `pricedSprayStandingMultiplier`; and `consumeSpray` never posts a ledger entry.
 
-Critical: 0. High: 4. Medium: 3. Low: 2.
+**Fix:** factor the non-plot settlement from `applySprayWorkOrderCore` (`engine/crop-operations.ts:866-1380`) into one shared `settleSprayConsequences(state, order, effectData, clock, seed)` and call it from both `applySprayWorkOrder` and the zone completion path (once per order after the final zone, or with a once-keyed per-order guard). It must at least: stamp `field.rei` and plant-back/carryover, run drift complaints and stop-breach pricing, apply the standing multiplier, and post the `crop_protection`/`inventory` ledger entry. Add an `order.spraySettled` marker so replay is idempotent.
 
-No source, test, catalog, configuration or `lat.md/` file was modified during this audit.
+**Regression scenarios:**
+- *Positive:* fix a zoned spray on `F-001`; after completion `field.rei.untilTick` is > clock tick, `sprayRateByProduct`/plant-back stamps exist, a drift complaint can be recorded for a downwind neighbour, and the ledger has a balanced `crop_protection`/`inventory` entry.
+- *Negative:* run the same spray on an unzoned field and verify no double ledger entry, no double complaint and no RESI/plant-back double-stamp when both paths could fire; replay the completion tick and assert state hash is unchanged.
+
+## F-02 (High) — Caller fallback (prior L-02) and non-persisted strict policy
+
+**Evidence:** `source-verified`. `sprayLegalContextWithBuffer` (`tools/work-order-planning.ts:451-552`) prefers derived values but falls back to caller `harvestDay` (when no pending harvest order), `hoursSinceApplication` (when no `field.rei`), `plantBackElapsedDays` (when no stamp) and `distanceToSensitiveM` (when no neighbour and no `field.distanceToWaterM`). `strict`/`labelPolicy` are read from call args but not written to `effectData`, so activation (`registry-work-order-activation.ts:775-801`) recomputes under the default policy unless the caller repeats the flag; and no public mid-run setter changes `runConfig.labelPolicy`.
+
+**Fix:** in `sprayLegalContextWithBuffer` drop the caller branches for measures that have a state authority; where no authority exists, ignore the caller value (return `undefined`) instead of trusting it. Persist `strict`/`labelPolicy` on the spray `effectData` at booking and have `activateOperationWorkOrder` read it back (falling back to run config). Keep the label-owned `bufferM` floor; reject a caller `distanceToSensitiveM` smaller than the state distance.
+
+**Regression scenarios:**
+- *Positive:* a booking made with `strict:true` and no flag at activation still blocks a stage/pollinator cut at activation; a caller-supplied `harvestDay: 999` cannot make a pending harvest's PHI disappear.
+- *Negative:* a default `spray_field` call with no timing args on a field with no prior spray still books (plant-back unknown is not a block), and a caller-supplied larger buffer cannot relax the product buffer.
+
+## F-03 (High) — Buffer legal-mirror is inert in the default scenario
+
+**Evidence:** `source-verified`. `sprayLegalContextWithBuffer` (`work-order-planning.ts:520-527`) sets `distanceToSensitiveM` to `nearestSensitiveNeighbour(state).distanceKm * 1000` (else `field.distanceToWaterM`). The opening catalog's nearest sensitive neighbour is Cedar Creek (0.4 km = 400 m; `catalog/data/community/neighbours.json`; `community.ts:1151-1169`). All label buffers are 10–20 m, so the `BUFFER` block can only fire from a caller-supplied smaller distance. `field.distanceToWaterM` (8 m when flood_risk, else 60 m; `scenario.ts:431-436`) is never consulted while any neighbour exists. Per-zone geometry is provisional (one field distance for all zones).
+
+**Fix:** make the buffer authority the *minimum* of all applicable state distances (nearest neighbour in the relevant bearing, `field.distanceToWaterM`, and per-zone water distance because zone geometry is vector), and never let a caller override a known state distance. Add per-zone buffer geometry to `checkZoneSprayBlocks`.
+
+**Regression scenarios:**
+- *Positive:* on a `flood_risk` field (8 m from water), `herbicide-broadleaf` (15 m buffer) is refused `LABEL_VIOLATION` with `BUFFER` even though Cedar Creek is 400 m away.
+- *Negative:* a field 60 m from water with a 15 m buffer still books; a caller passing `distanceToSensitiveM: 500` cannot override the 8 m state distance.
+
+## F-04 (High) — PHI is not enforced at harvest booking
+
+**Evidence:** `source-verified`. `createHarvestWorkOrder` has no PHI read (no `phi` reference in `tools/registry-work-order-harvest.ts`). PHI blocks only a spray booking when a pending harvest order supplies `dueDay` (`work-order-planning.ts:479-485`). Harvest completion then computes PHI from completed sprays and downgrades the lot to `sample` plus `recordViolation` (`crop-completion-harvest.ts:939-968, 1531`). On zoned fields the harvest commit checks `isZonePhiBlocked` and silently returns state (`crop-zone-commit.ts:1364-1374`, F-17).
+
+**Fix:** add a PHI pre-check in `createHarvestWorkOrder` using `fieldPhiClock` / the latest completed spray label and return `LABEL_VIOLATION` with `{reason:'PHI'}` (strict) or book-and-price according to the chosen policy; make the zoned harvest branch surface a `ZONE_PHI_BLOCKED` result/notification instead of a silent skip.
+
+**Regression scenarios:**
+- *Positive:* booking a harvest 5 days after a 30-day-PHI herbicide is refused (or explicitly priced) with `PHI` and the enabling tool; the pending-harvest-derived spray block still fires.
+- *Negative:* booking a harvest after the PHI has elapsed (ordinal crossing year 365) succeeds; a field with no sprays has no PHI block.
+
+## F-05 (High) — Public `spray_field` contradicts documented standard pricing
+
+**Evidence:** `source-verified`. The `spray_field` handler blocks `rate > label.maxRateLPerAcre` with `LABEL_RATE_EXCEEDED` (`registry/field-work.ts:404-421`) and blocks drift risk > 0.25 with `PRECONDITION_FAILED` (`:371-391`), before `createSprayWorkOrder` applies the standard policy that is documented as pricing rate/wind/drift cuts. The unit test `tests/unit/tools/work-order-label-zones.test.ts` calls `createSprayWorkOrder` directly, so the public handler is not exercised.
+
+**Fix:** either (a) route the rate and drift-risk decisions through `sprayLabelPolicy`/`isBlockingLabelReason` so standard prices and strict blocks, or (b) document the public handler's extra hard blocks and add a dispatcher-level test. Also reconcile `DRIFT_RISK_TOLERANCE = 0.35` (`application-constraints.ts:29`) with `SPRAY_DRIFT_RISK_TOLERANCE = 0.25` (`community.ts:1044`).
+
+**Regression scenarios:**
+- *Positive:* through the dispatcher, standard-mode over-rate books and records `MAX_RATE`; strict-mode returns `LABEL_VIOLATION` with a `MAX_RATE` block.
+- *Negative:* a below-max rate at legal wind books in both modes; a drift risk above tolerance returns the documented code and does not consume inventory.
+
+## F-06 (Medium) — Plant-back semantics inverted
+
+**Evidence:** `source-verified`. `plantBackDays` means "days the treated ground must wait before a follow-on crop" (`application-constraints.ts:216`) and `plantBackMet` is used in `createPlantingWorkOrder` only to *record* a `spray_plant_back` violation while allowing the planting (`registry-work-order-planting.ts:946-964`). Meanwhile `checkZoneSprayBlocks` uses the same requirement to refuse a **further spray** (`work-order-label-checks.ts:447-479`), and because it takes `max(baseLabel.plantBackDays, field.plantBackRequiredDays)`, one 14-day-PHI herbicide pass locks out *all* sprays for 14 days.
+
+**Fix:** decide one meaning. If the label means planting restriction, enforce it at planting (as a hard block under strict or legal-mirror) and remove the next-spray block; keep the separate `herbicideCarryover` wait for planting. If a repeat-spray restriction is intended, introduce a distinct label field and document it.
+
+**Regression scenarios:**
+- *Positive:* planting a new crop 3 days after a 14-day plant-back spray is refused with a `PLANT_BACK` block (or recorded policy cut), and a different product spray on day 4 is allowed.
+- *Negative:* spraying a different-mode product 4 days later succeeds; planting after 14 days succeeds with no violation.
+
+## F-07 (Medium) — Zoned annual-rate authority disagrees
+
+**Evidence:** `source-verified`. `checkZoneSprayBlocks` reads `plot.sprayRateByProduct` when the zone plot's year matches, else `field.sprayRateByProduct` (`work-order-label-checks.ts:493-506`). `applySprayLabelChecks` only reads `annualAppliedForField` (field-wide, `:27-35`). Zoned commits write only `plot.sprayRateByProduct` (`spatial-nutrients-spray-health.ts:860-895`), never the field-level counter. So violation records can be wrong and the field counter never advances on the default zoned path.
+
+**Fix:** have `applySprayLabelChecks` accept per-zone applied-rate readings (or run once per target zone), and make a single counter authority. Either update field `sprayRateByProduct` as a sum of zone usage or drop the field-level reader for zoned orders.
+
+**Regression scenarios:**
+- *Positive:* a second full-rate pass on zone `Z-01` in the same crop year records `ANNUAL_RATE`/blocks under strict with the zone's own cumulative total; a pass on `Z-02` is unaffected.
+- *Negative:* crossing to the next crop year resets both zone and field counters to zero.
+
+## F-08 (Medium) — Owner certification exemption contradicts the contract
+
+**Evidence:** `source-verified`. `spray_field`'s description requires `sprayer_applicator` + `wps_handler` + `spray_hand` (`registry/field-work.ts:353`), but `activateOperationWorkOrder` exempts `W-owner` from certifications (`registry-work-order-activation.ts:345-347, 391`) and `operatorQualifiedForOperation` returns true for the owner except fatigue/CDL (`scheduler/index.ts:282`). `applicatorCertifiedFor` has no owner record, so RUP is still flagged for the owner (`work-order-label-checks.ts:86-95`), producing an asymmetric gate.
+
+**Fix:** choose one rule. If the owner must be certified for spray, enforce it at activation and provide the `train_worker` path; if the owner is genuinely exempt, document that on the tool description and make `applicatorCertifiedFor` consistent for RUP.
+
+**Regression scenarios:**
+- *Positive:* an uncertified owner using `insecticide-generic` (RUP) is refused (or priced consistently) and `train_worker` / `manage_workforce` is named.
+- *Negative:* a certified owner/+ hired hand with both certs books and activates; owner fatigue ≥ 90 is still refused.
+
+## F-09 (Low) — Dead helpers
+
+**Evidence:** `source-verified`. `reiEntryOutcome` (`engine/crop-interventions.ts:457-500`) appears only in tests; `applicationConditionsFromGeometry` (`engine/application-constraints.ts:84-98`) has no callers in `src/` or `tests/`.
+
+**Fix:** wire `reiEntryOutcome` into the activation REI branch (replacing the duplicated inline logic) or delete it; call `applicationConditionsFromGeometry` from `checkZoneSprayBlocks`/`checkApplicationLabel` setup or delete it.
+
+**Regression scenarios:**
+- *Positive:* a test calls the live activation path with an active REI and confirms one consequence path only.
+- *Negative:* no double-logged `REI_OVERRIDE_ILLNESS` notice when both the activation logic and helper are invoked.
+
+## F-10 (Low) — L/acre vs lb/acre naming drift
+
+**Evidence:** `source-verified`. `ProtectionLabel.maxRateLPerAcre` (L/ac) is copied into `ProductLabel.maxRateLbPerAcre` and checked against `ApplicationConditions.rateLbPerAcre` which receives `rateLPerAcre` from `spray_field` (`application-constraints.ts:823-850`; `work-order-label-checks.ts:188-193`). The public schema advertises `rateLbPerAcre` but the required clause rejects it (`registry.ts:503-524`). No numeric corruption today because all callers use L/ac.
+
+**Fix:** rename the `ProductLabel`/`ApplicationConditions` rate fields to L/ac (or convert at one boundary) and remove the generic `rateLbPerAcre`/`rate_lb_ac` fallbacks from the `spray_field` surface.
+
+**Regression scenarios:**
+- *Positive:* a 2.5 L/ac pass on `herbicide-broadleaf` is accepted at the max and a 2.6 is rejected; the readout labels the unit L/ac.
+- *Negative:* a caller passing `rateLbPerAcre` receives a clear unsupported-argument rejection rather than a validation error inside the handler.
+
+## F-11 (Low) — Label table incompleteness and stale comment
+
+**Evidence:** `source-verified`. `reiHours` is not per-SKU; `protectionProductLabel` hardcodes 12 (`application-constraints.ts:823-850`). Four of five SKUs have no `crops` and no `stageWindow`, so they are legal on every crop/stage. The `ProtectionLabel` comment claims the provisional values "never a block" (`:684-686`) while the gates block/price on them.
+
+**Fix:** add explicit `reiHours`, `crops`, and `stageWindow` per SKU (or single global defaults documented as such), and update the provisional comment.
+
+**Regression scenarios:**
+- *Positive:* `fungicide-blight` on corn is `CROP_UNLABELED`; an SKU with a declared REI of 24 h sets a 24 h field REI.
+- *Negative:* every catalog SKU has coherent fields and `get_crop_protection_label` publishes them.
+
+## F-12 (Low) — Documentation drift on caller precedence
+
+**Evidence:** `source-verified`. `lat.md/scheduler.md:132` says numeric caller values take precedence over derived values and then says caller numbers are "overrides, never the authority". The `spray_field` description also says optional timing values "override the derived ones" (`registry/field-work.ts:353`). Source prefers derived (`derivedX !== undefined ? derived : caller`, `work-order-planning.ts:530-552`).
+
+**Fix:** update both texts to say derived state values take precedence and caller values are only fallbacks.
+
+**Regression scenarios:**
+- *Positive:* docs match tests in `workers-spray-hand.test.ts` (plant-back elapsed 0 overrides caller 365).
+- *Negative:* grep finds no conflicting "take precedence" phrasing.
+
+## F-13 (Low) — Provider schema bloat
+
+**Evidence:** `source-verified` (pure `exportToolSchemas` read, not a dispatcher probe). `spray_field` advertises 494 properties (e.g., `airflowHours`, `creep_zone_warmed`, `cullRate`, …) because `schemaWithExtraArgs` uses the global fallback vocabulary.
+
+**Fix:** replace the generated schema with a hand-written `spray_field` input schema listing only the documented arguments and their aliases.
+
+**Regression scenarios:**
+- *Positive:* the exported `spray_field` schema contains the documented keys (`field_id`, `product_id`, `rate_l_ac`, zone args, setup args, ticket args, `strict`) and no unrelated animal/harvest keys.
+- *Negative:* `validateToolArgs` still accepts snake/camel aliases and required alternatives.
+
+## F-14 (Low) — Drift pre-gate weather source mismatch
+
+**Evidence:** `source-verified`. `spray_field` calls `driftComplaintRisk` with `dailyWeather(seed, state.clock.day)` (`registry/field-work.ts:369-380`) while label checks use `sprayDecisionWeather(field, seed, day)` (field microclimate; `work-order-label-checks.ts:124-127`).
+
+**Fix:** use `sprayDecisionWeather` in the handler's drift gate.
+
+**Regression scenarios:**
+- *Positive:* a field microclimate with lower wind can book while the run-level wind would block; the two reads agree.
+- *Negative:* a field microclimate storm still blocks.
+
+## F-15 (Low) — Missing invariants
+
+**Evidence:** `source-verified`. `assertStateInvariants` has no REI/plant-back/annual-rate check (`engine/state/invariants.ts`).
+
+**Fix:** add invariants for `field.rei.untilTick` finite and non-negative, `plantBackRequiredDays` bounded, and `sprayRateByProduct` finite/non-negative.
+
+**Regression scenarios:**
+- *Positive:* corrupting `field.rei.untilTick` to NaN fails the invariant hub.
+- *Negative:* a legal spray state passes.
+
+## F-16 (Low) — Rejection payload lacks enabling-tool hints
+
+**Evidence:** `source-verified`. `LABEL_VIOLATION` payloads from `createSprayWorkOrder` contain `{ productId, fieldId, blocks[] }` only (`registry-work-orders.ts:2300-2345`); the reason-specific enabling tool (`get_crop_protection_label` or `get_field_status`) is absent, unlike other domain refusals.
+
+**Fix:** add `enablingTool` (and `enablingTools`) to the `LABEL_VIOLATION` data, e.g. `get_crop_protection_label` for rate/window reasons and `get_field_status` for PHI/REI/plant-back/buffer.
+
+**Regression scenarios:**
+- *Positive:* every `LABEL_VIOLATION` response names an enabling tool that exists in `providerVisibleTools`.
+- *Negative:* a `get_observation` blocking reason keeps the same tool name.
+
+## F-17 (Medium) — Zoned PHI silently skips a zone
+
+**Evidence:** `source-verified`. `applyZoneDECommit` harvest branch returns the input state when `isZonePhiBlocked(zone)` (`crop-zone-commit.ts:1364-1374`), with no notice, result code, or grade downgrade; the order can still complete.
+
+**Fix:** return a `ZONE_PHI_BLOCKED` result/notice and keep the order non-complete (or apply the same sample-grade violation as the unzoned path) and surface the remaining days.
+
+**Regression scenarios:**
+- *Positive:* harvesting a zone inside PHI leaves it unharvested with a `ZONE_PHI_BLOCKED` notice and an enabling hint.
+- *Negative:* harvesting after the PHI day succeeds; another zone that is clear harvests independently (neighbour-zone independence).
+
+## F-18 (Low) — Published label policy ignores the run configuration
+
+**Evidence:** `source-verified`. `sprayLabelPolicy(mode = 'standard')` (`application-constraints.ts:186-202`) is called with no argument from `get_fields` (`registry/observability.ts:1258`) and `scout_field` (`registry/field-work.ts:1034`), so both publish `mode: 'standard'` even when `runConfig.labelPolicy === 'strict'`. The booking gate itself does read `runConfig.labelPolicy` (`strictLabelPolicy`), so the readout and the gate can disagree.
+
+**Fix:** pass `state.runConfig?.labelPolicy ?? 'standard'` at both call sites (and thread `state` into the helper’s caller).
+
+**Regression scenarios:**
+- *Positive:* a run created with `labelPolicy:'strict'` publishes `sprayLabelPolicy.mode === 'strict'` and lists the strict hard-blocked reasons.
+- *Negative:* a default run still publishes `standard`; the booking gate’s classification matches the readout in both modes.
+

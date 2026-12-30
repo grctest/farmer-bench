@@ -1,47 +1,93 @@
-# Stage 4 — Tool payloads
+# 04 — Tool payloads
 
-Question: do tool results and payloads carry the same values at every fidelity level? **Lens verdict: NO.**
+## Scope
 
-## Live caller chain (source-verified)
+Do tool results and payloads carry the same values at every fidelity level?
 
-```
-src/farmbench/runner/dispatcher.ts#invokeTool (lines ~1040-1070)
-  -> invokeToolCore(session, name, args, ...)        // line 1047: handler runs, state commits
-  -> observationWithSessionContext(session, name, result.data, mode)  // line 1048
-       -> findTool(name); if read-only:
-            name === 'get_observation'
-              -> applyObservability(withTranscript, {level: session.observability, seed})  // dispatcher-transcript.ts:91
-            else
-              -> applyAgentObservability(data, {level: session.observability, seed, currentDay, currentYearIndex, protectedKeys?})  // dispatcher-transcript.ts:72
-  -> boundToolResultData(projected)                  // dispatcher.ts:1054
-  -> { ...result, data } returned to the agent
-```
+## Runtime evidence (seed 1)
 
-`session.observability` is resolved from `options.observability ?? session.run.state.runConfig?.observability ?? 'full'` (`dispatcher.ts` lines 502–505).
+`probes/probe-02-tool-payloads.seed1.ts`
+(`probe-02-tool-payloads.seed1.out`) called nine representative read tools
+through the public dispatcher at all four levels, then compared payload
+hashes, soil-water/health values and post-read state hashes. It also recorded
+whether the payload contains an `observability` metadata block.
+
+| Tool | `full` vs non-full | `observability` block | Noisy value note |
+|---|---|---|---|
+| `get_observation` | differs at every non-full level | yes (`level`, 64-char `reportKey`, notes) | soil water 134.44 vs canonical 140; herd health 97.9 vs 100 |
+| `get_field_status` | differs at every non-full level | yes | soil water **147.75** (different from `get_observation`'s 134.44) |
+| `get_herd_status` | differs at every non-full level | yes | health **98.82** (different from `get_observation`'s 97.9) |
+| `get_fields` | differs (metadata block; values unchanged on seed 1) | yes | — |
+| `get_finance` | differs (metadata block only) | yes | — |
+| `get_inventory` | differs (metadata block only) | yes | — |
+| `get_market_prices` | differs (metadata block only) | yes | — |
+| `get_work_orders` | differs (metadata block only) | yes | — |
+| `get_nav_breakdown` | differs (metadata block only) | yes | — |
+
+The canonical state hash after every read was identical at all four levels
+(`05f4e207…`), so read projection does not mutate state.
+
+Write-tool payloads are not projected: `probes/probe-03-round-trip.seed1.out`
+shows identical data hashes for `order_input`, `end_phase` and `end_day` at
+all four levels with no `observability` block.
+
+## Live caller chain
+
+- `src/farmbench/runner/dispatcher.ts#invokeTool` calls
+  `runner/dispatcher-transcript.ts#observationWithSessionContext` after the
+  handler returns.
+- For `get_observation`, it calls `applyObservability` (line 364).
+- For every other read-only tool, it calls `applyAgentObservability` (line
+  345). `isReadOnlyTool` treats `get_*` names as read-only unless explicitly
+  `readOnly: false`.
+- `boundToolResultData` then truncates the projected payload.
+- `lat.md/providers.md#Fidelity and perturbation` documents this as
+  "`applyAgentObservability` projects arbitrary read-tool data through the same
+  policy, applied only to reads by the dispatcher".
 
 ## What works
 
-- **Mutation payloads are never projected.** `observationWithSessionContext` returns `data` unchanged for any tool where `isReadOnlyTool(tool)` is false (`dispatcher-transcript.ts` lines 69–70). So `plant_field`, `sell_spot`, `borrow_operating_line`, etc. return identical data at every level.
-- **Projection is post-commit and non-mutating.** `invokeToolCore` returns a handler envelope at line 1047; projection at 1048 operates on `result.data` only. `applyAgentObservability` builds fresh objects/arrays (`projectValue` lines 397–477); `applyObservability` returns copies (lines 185–275). Neither writes to `session.run.state`.
-- **Projection is deterministic per level/seed.** `unitDraw` and `scaled` are pure hash functions (`observability.ts` lines 72–84); the same `session.observability`, seed and day produce the same projected payload.
+- Read-tool projection never mutates canonical state; `stateHash` is identical
+  after reads across all levels.
+- Write-tool payloads are identical across levels.
+- The eight `stateHash`/`navBasis` values on `get_observation` remain
+  canonical and comparable.
 
 ## What is broken or missing
 
-- **F1 (central seam): read-tool payloads are fidelity-dependent.** `get_observation` returns noisy/delayed/missing views via `applyObservability` (noisy: scaled `soilWaterMm`/`gddAccrued`/herd health at lines 96–149; delayed: filtered notices/events at 213–240; missing: dropped records at 242–275). All other read tools are projected by `applyAgentObservability` (lines 351–375, 397–477). The audit lens says fidelity must never touch tool payloads; it does, on a live dispatcher path. The project's docs (`tools.md#Observations` line 7: "read-only results are projected through the session observability level") describe this as intended — the lens and the documented contract conflict.
-- **F1 detail: the fidelity level is literally disclosed in the payload.** `applyObservability` attaches `observability: { level, reportKey, notes }` (lines 202–209, 231–238, 266–274); `applyAgentObservability` attaches `observability: { level, notes }` at the root (lines 462–475). `Observation` itself declares `observability?: { level, notes }` (`engine/observe.ts` lines 3441–3445). A text-only agent can read `observability.level === 'noisy'` straight from a tool result.
-- **F2: `missing` can silently drop critical records in generic reads.** `projectValue`'s missing branch drops ~20% of any array whose last key is in `MISSING_RECORD_KEYS`, which includes `alerts`, `deadlines`, `notices`, `events` (`observability.ts` lines 300–324, 397–418). Unlike the prompt path, this path has no `unobservableCriticalAlerts` disclosure (`prompt.ts` lines 544–561, 937–939). A critical alert can vanish from a read-tool payload without an id, enabling tool or deadline marker.
-- **F3: the `noisyScalars` option is a dead knob.** `applyAgentObservability` accepts `noisyScalars` (lines 353–359) and gates the primitive-leaf noise path on it (lines 421–433), but **no live caller ever sets it** — the only caller (`dispatcher-transcript.ts` lines 72–80) omits it, so it defaults to `false`. The object-branch noise at lines 444–455 ignores the flag entirely. `keyMode` (lines 371–372, 391–395, 458) is likewise never set by a caller; only `protectedKeys` is supplied (memory domain, line 78).
-
-## Evidence
-
-- `src/farmbench/runner/dispatcher.ts#invokeTool` lines 1047–1054; `#invokeToolCore` line 1084; observability resolution lines 502–505.
-- `src/farmbench/runner/dispatcher-transcript.ts#observationWithSessionContext` lines 63–98.
-- `src/farmbench/runner/observability.ts#applyObservability` 185–275; `#applyAgentObservability` 351–375; `#projectValue` 397–477; `MISSING_RECORD_KEYS` 300–324.
-- `src/farmbench/engine/observe.ts#Observation.observability` 3441–3445.
-- `lat.md/tools.md#Observations` line 7; `lat.md/providers.md#Fidelity and perturbation` lines 59–64.
+1. **Every read payload changes with fidelity and carries fidelity metadata**
+   (`level`, `reportKey`). If the contract is "fidelity edits only the prompt
+   view and never tool payloads" (the prompt's stated lens), this is a direct
+   violation (H3).
+2. **Cross-tool value disagreement at noisy** (H1): the same canonical field
+   water (140) becomes 134.44 via `get_observation` and 147.75 via
+   `get_field_status`; the same herd health (100) becomes 97.9 and 98.82.
+3. **Noisy magnitude units are wrong for absolute metrics** (H1): the read
+   projection applies `× (1 + noise)` to `healthPct` and `soilTemperatureC`,
+   producing invalid values (−199.74…399.74 and 0.02…39.98 °C in
+   `probe-06-noise-magnitudes.seed1.out`).
+4. **The metadata leak is not necessary for the agent to work**: the same
+   level is already available as provenance in the run record; the agent
+   cannot act on `reportKey` (M3).
+5. **`missing` doesn't fully hide records**: dependent slices and alerts still
+   reference omitted fields/herds (H2, see 05).
 
 ## Fix
 
-1. **Decide the contract explicitly.** Either (a) keep projection on read payloads and restate the lens as "fidelity edits the agent's view (prompt + reads), never canonical state" — then F1/F2 remain correctness issues but not a broken promise; or (b) make tool payloads fidelity-free by removing the `observationWithSessionContext` projection (dispatcher-transcript.ts lines 70–97) and relying solely on `prompt.ts#applyObservability`, accepting that a model could then read full state through tools.
-2. Protect `alerts`/`deadlines` (or at least critical ones) in `applyAgentObservability` via `protectedKeys`, or emit a `droppedCritical...` disclosure analogous to `prompt.ts#unobservableCriticalAlerts` (F2).
-3. Wire `noisyScalars`/`keyMode` from `dispatcher-transcript.ts` or delete them (F3).
+- Decide the contract: either return canonical read payloads and apply
+  fidelity only in `buildDayPrompt` (prompt view), or document read-tool
+  projection as the supported behavior and fix the consistency issues.
+- If keeping projection: unify the noisy transform with `applyObservability`,
+  use additive bands for absolute metrics, clamp `healthPct`, and use one
+  draw key per entity so all tools agree.
+- Remove the `observability` metadata block from tool payloads (or make it
+  opt-in) and rely on run provenance for grouping.
+- Add a dispatcher test that asserts identical read values across all four
+  levels if the prompt-view-only contract is chosen.
+
+## Evidence / status
+
+- Probes: `probes/probe-02-tool-payloads.seed1.out`,
+  `probes/probe-06-noise-magnitudes.seed1.out`,
+  `probes/probe-03-round-trip.seed1.out`.
+- **Status: FAIL (H1, H3).**

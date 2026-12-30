@@ -1,41 +1,70 @@
 # The noncrop-insurance-claim farmer
 
-Lens: **policy encode/decode, the 80% coinsurance requirement and the 30-day claim-notice rule turn a damaged bin or structure into a real, bounded indemnity.** Persona: an AI agent running one fixed-seed (`--seed 1`) 365-day season through the public tool surface, with no live model provider. Structures, crop insurance, labour and home life are read only where they move this edge.
+Audit of FarmBench for agentic readiness under one narrow lens: non-crop
+(structure / equipment / other asset) insurance — policy encode/decode, the 80%
+coinsurance requirement, the 30-day claim-notice rule, and a bounded indemnity.
 
-**Verdict: NOT READY.** The arithmetic core is honest: a policy round-trips through `encodeNonCropPolicy`/`decodeNonCropPolicy`, the 80% coinsurance haircut is applied proportionally at payout, the 30-day notice window is measured from the *recorded* loss day and a caller-supplied date cannot waive it, a caller loss hint can only lower the engine's documented loss, and a policy/reference/year settlement key stops an exact replay. What is not ready is the indemnity itself: it is neither attributable nor bounded.
+Audited against `prompts/sales-prompts/68-noncrop-insurance-claim-farmer.md` on
+2026-12-30, re-derived from the current `src/` and `lat.md/` tree.
 
-- A costless public `open_incident` call unrelated to the insured asset is sufficient evidence for a cash indemnity. Probed at seed 1: a `barn_fire` incident on a utility tractor paid **45,000c** on day 1.
-- One incident pays **once per policy**, not once per loss. Probed: the same incident paid 45,000c on each of two tractor policies (90,000c total).
-- The policy **survives the insured asset's sale** and still pays on the ghost asset. Probed: `sell_machine` then claim paid 45,000c.
-- There is **no annual aggregate**. `sumInsuredCents` is a per-claim cap and the settled key is per reference, so up to 12 retained incidents can each pay the cap on every policy.
-- There is **no premium-paid or coverage-start gate**: the first probe claimed on the opening day before any premium existed.
-- A same-day repeat of `renew_non_crop_policy` appends a duplicate application string; the next invariant check throws `TypeError: program application noncrop_reenroll:utility_tractor_75:0:1 is invalid`. Probed.
+## Verdict
 
-## Stage documents
+**Partially enforceable — gates are live, observability is incomplete, and the
+named coinsurance helper is not on the live payout path.**
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Policy integrity | [stage-1-policy-integrity.md](stage-1-policy-integrity.md) | Encode/decode round-trips, but status exposes no notice day, no real coinsurance and no replacement value. |
-| 2 | Coinsurance | [stage-2-coinsurance.md](stage-2-coinsurance.md) | The haircut is live and proportional; the named `coinsurancePenaltyFactor` authority is dead and the persisted requirement is self-referential. |
-| 3 | Notice window | [stage-3-notice-window.md](stage-3-notice-window.md) | 30 days from recorded evidence, unwaivable - but no deadline is ever shown to the agent. |
-| 4 | Bounded recovery | [stage-4-bounded-recovery.md](stage-4-bounded-recovery.md) | Caller figures cannot raise the loss, but incident evidence bypasses the priced event magnitude and is not tied to the asset. |
-| 5 | Outcome | [stage-5-outcome.md](stage-5-outcome.md) | One balanced posting and replay-safe dedupe per reference, but no aggregate, no settlement audit, and a state-corrupting renew. |
+The core mechanics are real: encode/decode round-trips, `claimNoticeMet` enforces
+the 30-day window from persisted evidence, coinsurance maths is applied in
+`coinsurancePayoutCents` inside `claimPayoutCents`, event-backed losses flow
+through `eventLossCents` / `eventMagnitude`, and a claim posts one balanced
+`cash`/`other_income` ledger entry with a settled-key replay guard.
 
-See [findings-and-fixes.md](findings-and-fixes.md) for the severity-ranked findings and exact fixes.
+What an AI agent cannot yet rely on:
 
-## Method and evidence labels
+- `get_insurance_status` does not expose the 30-day notice window, the
+  claim-time deadline, or a computed coverage share / penalty factor.
+- `coinsurancePenaltyFactor` and `nonCropPolicyStatus` are dead from the tool
+  layer; the live path recomputes the ratio inside `coinsurancePayoutCents`.
+- Structure (`barn_fire`) cover has no event path — only `breakdown` and `fire`
+  events carry a `targetMachineId`, and always to a machine.
+- The non-crop renewal deadline alert names `enroll_non_crop_policy` (which
+  refuses an existing policy with `ALREADY_FILED`) instead of
+  `renew_non_crop_policy`.
+- Incident-backed non-crop cover is agent-asserted: `open_incident` has no asset
+  binding and no cost, and an incident still pays the full documented loss while
+  the Night ledger loss is reduced by containment.
 
-- **source-verified** - read in this checkout: the `lat.md` docs named by the prompt (all non-test pages plus `README.md`) and the cited source symbols with their callers.
-- **doc-intent** - a claim made by `lat.md` or `README.md` that the code confirms or contradicts.
-- **runtime-probed** - executed here at **seed `1`** on the opening state with no ticks and no model: the registered `insurance` and `operations` tool handlers were invoked directly (the same handlers the dispatcher calls; the calls are phase-legal on day 1 morning and use valid arguments). No files were written. These probes are quoted where they apply.
-- **fixed-input helper probe** - executed here against pure helpers (`coinsurancePenaltyFactor`, `coinsurancePayoutCents`, `policyActive`, `claimNoticeMet`, `encodeNonCropPolicy`, `decodeNonCropPolicy`, `nonCropPolicyStatus`) with literal inputs.
-- **not run** - the test suite and any full 365-day dispatcher/season probe were deliberately not run, per the operator's compute constraint. No finding rests on a full-year probe.
+## Evidence classes used
 
-## Reading order for an agent operator
+- `source-verified` — read from the current tree, line-anchored.
+- `runtime-probed` — exercised against a fixed seed with a bounded (few-tick)
+  probe, not a full 365-day Season.
 
-1. `stage-1-policy-integrity.md` - what the agent can see about a policy.
-2. `stage-2-coinsurance.md` - the 80% haircut and where it is actually applied.
-3. `stage-3-notice-window.md` - the 30-day clock and its observability.
-4. `stage-4-bounded-recovery.md` - what caps the indemnity.
-5. `stage-5-outcome.md` - what posts, what repeats, what breaks.
-6. `findings-and-fixes.md` - severity-ranked, with file/symbol fixes.
+## Stage reports
+
+| Stage | Document | Result |
+|---|---|---|
+| 1. Policy integrity | [stage-1-policy-integrity.md](stage-1-policy-integrity.md) | Partial — round-trip OK, status gaps |
+| 2. Coinsurance | [stage-2-coinsurance.md](stage-2-coinsurance.md) | Math live; helper not on payout path |
+| 3. Notice window | [stage-3-notice-window.md](stage-3-notice-window.md) | Enforced from persisted loss day |
+| 4. Bounded recovery | [stage-4-bounded-recovery.md](stage-4-bounded-recovery.md) | Event path bounded; incident path is playbook-bound |
+| 5. Outcome | [stage-5-outcome.md](stage-5-outcome.md) | One cash posting, no duplicate claim |
+
+## Findings
+
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings with
+  exact file/symbol fixes.
+- [verification.md](verification.md) — anchor resolution and probe record.
+
+## Source of truth
+
+- `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`
+- `lat.md/information-programs.md#Insurance`
+- `lat.md/finance-night.md#Insurance and payroll`
+- `lat.md/events-markets.md#Event magnitude and breadth`
+- `lat.md/finance.md#Ledger`
+- `lat.md/tool-catalog.md#Money and risk`
+- `src/farmbench/engine/non-crop-insurance.ts`
+- `src/farmbench/engine/events-breadth.ts`
+- `src/farmbench/tools/registry/insurance.ts`
+- `src/farmbench/tools/registry/observe.ts`
+

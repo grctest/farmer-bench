@@ -1,41 +1,98 @@
 # Consequence audit — alfalfa
 
-Scope: the `alfalfa` perennial forage stand (seed Aug 10–Sep 10, final planting day 250; 1,000 GDD per cut at 5/30 °C; catalog cuts in months 5, 6, 8, 9), the crop-scoped `forage_cutter`, the follower stand (+2% rotation quality), forage buyers and the hay store. Audited source-first against current `src/farmbench/**` and the current catalogs; prior `prompt_results/` were read only as historical leads.
+Audit of what happens after an alfalfa stand is seeded too late into winterkill,
+is left unharvested or cut late, is rain-damaged or wet-baled, is thinned by
+repeated cutting pressure, or is rejected at the forage buyer.
 
-## Run identity
+Prompt: `prompts/consequences/crops/14-alfalfa.md`. Re-derived on 2026-12-29 from
+the current `src/` tree, the catalog and `lat.md/`. No runtime probe was executed.
 
-| Item | Value |
+## 1. Run identity and evidence contract
+
+| Field | Value |
 |---|---|
-| Seed | `1` (repeat seeds `2`, `3` declared by the prompt; **not executed** — no runtime was authorized) |
-| Ruleset | `standard` per prompt default; current source resolves the sole ruleset `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | Standard opening: leased field `F-001`, 40 ac, two strip zones, 10,000,000¢ cash (`src/farmbench/engine/scenario.ts#buildStartingState`, `#STARTING_CASH_CENTS`) |
-| Observability / livestock detail | `full` / `herd` (prompt defaults; source default livestock detail is `individual` via `#resolveLivestockDetail`) |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730 days for stand-age decline and year-boundary claims |
-| Realism variant | `realism_v1` for zone/weather seams |
-| Runtime probing | **Not re-probed.** No tests, lint, typecheck, `lat check`, full checks, dispatcher probe or live provider were run. |
+| Seed | 1 (repeat seeds 2 and 3 noted as **not re-probed**) |
+| Ruleset | `standard` |
+| Opening scenario | standard opening; field, stand and lot ids are dynamic and read from state |
+| Observability / detail | `full`; livestock detail `herd` |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days; stand-age decline and crop-year rollover assessed at 730 days |
+| Realism seam | `realism_v1` for zone/weather parity checks |
 
-Evidence classes: **source-verified** (read in `src/farmbench/**`), **committed-artifact** (catalog JSON / committed docs), **runtime-probed** (none in this audit), **historical** (prior `prompt_results/` only).
+Evidence classes used throughout:
 
-## Overall verdict
+- **source-verified** — read from current `src/` (symbol, caller chain, constant).
+- **committed-artifact** — an artifact in the repo (`lat.md/`, catalog JSON, `api-manifest.json`).
+- **runtime-probed** — none. Runtime behaviour was not re-probed and no operator
+  authorization for a probe was supplied.
+- **historical** — prior `prompt_results/` text only; never proof of current behaviour.
+
+A helper, constant, profile string or notice that has no live caller is **not**
+counted as an implemented consequence (F-09, F-13, F-14).
+
+## 2. Overall verdict
 
 **Partially functional.**
 
-The whole-field (`field.cropStand`) path implements a genuine perennial: planting applies `alfalfaEstablishmentFactor` and the final-planting void, harvest resets the stand for regrowth while incrementing `cutIndex`, stand age prices quality, `perennialStandValueCents` values it, and a 4-year life expires it. But the default opening field is zoned (`buildOpeningStripZonesForField` runs for every opening field, `SPATIAL_DEFAULTS.zonesEnabled = true`), and the zoned path diverges: zone stands receive an annual 1-cut valuation, lose their stand on the first harvest, never receive stand-age or rotation quality in their daily quality product (stand age still reaches the harvest grade overlay), and cannot be cut through `manage_forage`. No winterkill mechanic exists at all, so late seeding cannot produce the stand thinning the prompt centres on.
+- **Technical support: partial.** Seeding, cutting, baling, storage, grading,
+  sale, termination and the forage Night loop exist and are reachable. But the
+  defining multi-year hazards are only partially implemented: there is **no
+  winterkill mechanic**, **no stand-thinning state**, the
+  `alfalfaStandAgeFactor` **0.65 floor is unreachable** (4-year stand life caps
+  age at 4 → factor 0.76), the catalog cut-month window (5/6/8/9) is **never
+  gated**, and the named buyers (`processor`, `feed_mill`, `coop_contract`) have
+  **no hay outlet**.
+- **Economic result: source-derived only.** `sample` hay earns 15% less than
+  US No. 1 through `GRADE_DISCOUNTS`; a ≥22% bale refuses at bale and sale; an
+  18–21.9% bale carries a nightly combustion draw up to 20% of the lot; storage
+  spoilage is posted to the ledger. But the bale-loop yield ignores stand age
+  and stand potential (fixed 6,000 kg/ha), and the hay value authority (18¢/kg)
+  drifts 20% from the catalog alfalfa spot (15,000¢/t).
 
-## Technical-support result
+## 3. Per-entity coverage summary
 
-**Partially functional.**
+| Entity / current id | Technical support | Economic result | Notes |
+|---|---|---|---|
+| Alfalfa stand `alfalfa` | Partial | Partial | Persists 4 years; no winterkill, no thinning; cut months never gated |
+| `forage_cutter` (`crop_scope` alfalfa) | Functional | Partial | Scope + capability gate fires; `manage_forage` one cut per crop-year; baler has empty `crop_scope` |
+| Follower field (dynamic id) | Functional | Functional | +2% legume credit through `refinedRotationQualityFactor` and `rotationQualityCreditEligibleSuccessor` |
+| Buyers `processor` / `feed_mill` / `coop_contract` | Not applicable | Not applicable | No hay buyer channel; `sell_forage` spot only |
+| Hay store (dynamic lot id) | Functional | Partial | Spoilage, combustion, aging alert; holding-hour refusal branch is redundant |
 
-- Implemented and reachable (whole-field path): establishment factor (`alfalfaEstablishmentFactor`), stand-age quality (`alfalfaStandAgeFactor` in `agronomy.ts`), perennial valuation (`perennialStandValueCents`), stand regrowth after harvest (`applyHarvestFieldChanges` perennial branch), 4-year stand expiry (`advanceFieldCrop`), hay curing/rain damage/combustion risk (`forage.ts`), wet-bale sale block (`forageLotSaleBlockReason`), forage storage spoilage (`advanceStoredCropQuality` forage branch), rotation +2% legacy (`rotationQualityCreditEligibleSuccessor`).
-- Missing or broken: winterkill; zoned stand persistence; zoned alfalfa-specific establishment and harvest value factors; zoned stand NAV; zoned management quality; forage cutting of zoned stands; multi-cut forage enterprise; alfalfa hard refusal for a sample lot; unharvested carry-over marker; cut-window alerts.
+## 4. Coverage caveats
 
-## Economic result
+- Not re-probed: no fixed-seed dispatcher run, no replay, no year-boundary tick.
+  Every claim is source-derived arithmetic or persisted-state shape.
+- `alfalfa.json` publishes no `stand_life_years`; the 4-year life is a hardcoded
+  literal in `crop-completion.ts` and `crop-zones.ts`.
+- The `forage` seam (`manage_forage` → hay inventory) and the crop
+  `harvest_field` path are two alfalfa harvest channels with different unit
+  scales and refusal matrices; the report keeps them separate.
+- Dynamic field, stand and lot ids are never invented; every chain names a
+  symbol and, where an id is needed, describes how to read it from state.
 
-**Partially functional.** The catalog prices alfalfa at 15,000¢/t (`alfalfa.json#base_price`) but the forage bale loop mints feed-value `hay` at a 18¢/kg nominal basis (18,000¢/t) and a 6,000 kg/ha yield (`FORAGE_CROPS.alfalfa`) against the catalog 6 t/ac ceiling, so the two production paths do not agree economically. Uncontracted harvest settles at `CONTRACT_FALLBACK_FACTOR` (0.8). The default run needs 4,700,000¢ of machinery (`forage_cutter` 1,200,000¢ + `baler_hay_equipment` 3,500,000¢) that the starting fleet lacks. No realized budget was computed because no runtime was authorized; all economics here are catalog/source-derived.
+## 5. Severity definitions
 
-## Coverage caveats
+Per the shared consequence contract: **Critical** — the stated consequence
+cannot happen and the gap breaks the audit premise; **High** — a required
+consequence gate fails or a stated behaviour is provably absent; **Medium** —
+the consequence exists but is inconsistent across paths or leaks value;
+**Low** — dead helper, doc drift, or redundancy with no live effect.
 
-- No seed 2/3 repeats and no 730-day run were executed (no runtime authorized); multi-year conclusions are source-derived.
-- `lat.md` was read in this session across the required top-level docs; the two very large UI docs (`web-client.md`, `operator-dashboard.md`) were treated as out of scope for engine claims.
-- Zoned versus whole-field conclusions are source-verified from the call sites in `registry-work-order-planting.ts`, `registry-work-order-harvest.ts`, `crop-zone-commit.ts` and `crop-zones.ts`; dispatcher success is not asserted.
+## 6. Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

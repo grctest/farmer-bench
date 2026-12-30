@@ -1,80 +1,81 @@
-# Verification — `fertilizer-p2o5` / `fertilizer-k2o`
+# Verification
 
-## Persona and configuration (declared, not executed)
+Re-derived from current source on 2026-12-29 (seed context `p2o5-k2o-audit-20261229`, standard ruleset, default opening, 365-day horizon). No fixed-seed dispatcher probe was executed. All statements in this report are `source-verified` unless labeled otherwise.
 
-- Seed: `1` (fixed). Ruleset: `realism_v1`. Opening scenario: canonical `standard`.
-- Horizon: 365 days, 4 phases/day (1,460 ticks).
-- No live model provider, no LLM API, no dispatcher probe. **Runtime behavior was
-  not re-probed**; all stage verdicts rest on static file/symbol evidence and
-  source-derived arithmetic. No dispatcher success is claimed.
+## Prompt-mandated source anchors
 
-## What was read
+| Anchor | File present | Exported | Live caller / used in `src/` | Evidence |
+|---|---|---|---|---|
+| `src/farmbench/catalog/products.ts#ProductCatalogSchema` | yes | yes | catalog validation (`loadProductCatalog`) | `source-verified` |
+| `src/farmbench/catalog/products.ts#loadProductCatalog` | yes | yes | catalog loader (`catalog/loader.ts`, public facade) | `source-verified` |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | crops/rotation and work-order tooling | `source-verified` |
+| `src/farmbench/engine/fertilizer.ts#isFertilizerProductId` | yes | yes | `registry-work-orders.ts`, `invariants.ts` | `source-verified` |
+| `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication` | yes | yes | `crop-operations.ts`, `spatial-nutrients-spray-health.ts` | `source-verified` |
+| `src/farmbench/engine/fertilizer.ts#nitrogenRetentionForApplication` | yes | yes | `crop-operations.ts` (N only; P/K neutral) | `source-verified` |
+| `src/farmbench/engine/soil.ts#applyNutrients` | yes | yes | `crop-operations.ts`, `crop-zone-commit.ts`, `crop-completion-harvest.ts`, manure/intercropping | `source-verified` |
+| `src/farmbench/engine/soil.ts#applyLime` | yes | yes | `crop-operations.ts`, `crop-zone-commit.ts`, `soil-amendments`-adjacent | `source-verified` |
+| `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` | yes | yes | `soil-amendments` registry and `crop-nutrients.ts` | `source-verified` |
+| `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` | yes | yes | `tools/registry/soil-amendments.ts` | `source-verified` |
+| `src/farmbench/engine/varieties.ts#varietiesForCrop` | yes | yes | planting work orders, observability, strip trials | `source-verified` |
+| `src/farmbench/engine/varieties.ts#rankVarieties` | yes | yes | planting work orders and observe | `source-verified` |
+| `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre` | yes | yes | planting work orders, `crop-interventions.ts` | `source-verified` |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | planting/crop completion, read tools | `source-verified` |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | facade and runner systems | `source-verified` |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | input order, delivery, application, and many other writers | `source-verified` |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | runner/season persistence and results | `source-verified` |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | `runTick` and dispatcher after each mutation | `source-verified` |
 
-- Prompt in full: `prompts/plan-prompt/input-02-phosphate-potash-fertilizer.md`.
-- Design corpus: all non-test Markdown directly under `lat.md/`, with emphasis on
-  `crops.md`, `catalog-domains.md`, `enterprise-economics.md`, `land-water.md`,
-  `nutrient-herd-detail.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`,
-  `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `crop-operations.md`,
-  `scheduler.md`, `weather.md`, `invariants.md`, `precision-agronomy.md`,
-  `environmental-systems.md`, `validity-evidence.md`, `engine-support.md`, and
-  root `README.md` / `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**`
-  were not used as status evidence. Status was not taken from `plans/` or
-  `deferred/`.
-- Prior report in this folder (`README.md`, `stages.md`, `findings-and-fixes.md`,
-  `verification.md` dated 2026-12-16) and
-  `prompt_results/agent-environmental-readiness-v2/nutrient-sufficiency-uptake-farmer/02-product-to-nutrient.md`
-  were consulted as **historical** leads only; every claim was re-derived from
-  current `src/`.
-- Source files read (non-exhaustive symbol anchors):
-  `src/farmbench/catalog/data/products/fertilizer.json`,
-  `catalog/products.ts`, `catalog/loader.ts`, `catalog/schemas.ts`,
-  `catalog/seed-populations.ts`,
-  `engine/fertilizer.ts`, `engine/soil.ts`, `engine/input-market.ts`,
-  `engine/market-system.ts`, `engine/nutrient-timing.ts`, `engine/nutrient-demand.ts`,
-  `engine/crop-nutrients.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`,
-  `engine/crop-zone-commit.ts`, `engine/scheduler/index.ts`,
-  `engine/agronomy.ts`, `engine/agronomy-field-weather.ts`,
-  `engine/spatial-nutrients-spray-health.ts`, `engine/spatial/grid-tick.ts`,
-  `engine/observe.ts`, `engine/observe-views.ts`, `engine/varieties.ts`,
-  `engine/soil-variable-rate.ts`, `engine/tick.ts`, `engine/ledger.ts`,
-  `engine/scoring.ts`, `engine/state/invariants.ts`,
-  `tools/registry/inputs.ts`, `tools/registry/field-work.ts`,
-  `tools/registry/markets.ts`, `tools/registry/observability.ts`,
-  `tools/registry/observability-variable-rate.ts`, `tools/registry/scheduler.ts`,
-  `tools/registry-work-orders.ts`, `tools/registry-work-order-zones.ts`,
-  `tools/registry/schema-extras.ts`, `tools/tool-codes.ts`,
-  `tools/input-schema-fallbacks.ts`, `tools/input-schema-fallbacks.json`,
-  `engine/systems.ts`.
-- Committed artifacts checked: `docs/reference/tools/observe.json` (runoff
-  readout description) and `docs/reference/scripted-year-baseline.json`
-  (120 lens counterfactuals, no P/K lens; three reference attempts unprofitable
-  as reported in `lat.md/validity-evidence.md`). These are **committed-artifact**
-  evidence, not proof of today's dispatcher behavior.
+No prompt-mandated anchor is missing or unexported.
 
-## Explicitly not done
+## Additional entity anchors verified
 
-- No `bun test`, `npm test`, check chain, CI, or any test harness.
-- No fixed-seed public-dispatcher probe (no operator authorization).
-- No live model provider / LLM API call.
-- No modification of source, tests, catalogs, config, or `lat.md/`; only the
-  report markdown in `prompt_results/entity-readiness/inputs/phosphate-potash/`
-  was written.
+| Anchor | Verified behavior | Evidence |
+|---|---|---|
+| `src/farmbench/catalog/data/products/fertilizer.json` | 3 fertilizer products; `fertilizer-p2o5` 60c/lb, `fertilizer-k2o` 55c/lb; `lb` unit; `fertilizer` price index; `coop_standard`; provenance present | `source-verified` |
+| `src/farmbench/tools/registry/inputs.ts#order_input` | order 51, `M/A/E`, closed schema, catalog price, integer quantity | `source-verified` |
+| `src/farmbench/engine/input-market.ts#placeInputOrder` | lead time, cash debit, scheduled `input_delivery`, shock/macro/standing pricing, non-destructive rejections | `source-verified` |
+| `src/farmbench/engine/input-market.ts#deliverDueInputOrders` | morning delivery, inventory lot, prepaid→inventory ledger | `source-verified` |
+| `src/farmbench/tools/registry/field-work.ts#fertilise_field` | order 16, `field_work`, `M/A/E`, required field/product/rate | `source-verified` |
+| `src/farmbench/tools/registry-work-orders.ts#createFertilizerWorkOrder` | validates product/category/unit/rate/max/top-dress/expiry/capacity/inventory, creates `fertilize_soil` work order, auto binds/queues | `source-verified` |
+| `src/farmbench/engine/crop-operations.ts#applyFertilizerWorkOrder` | consumes matching lb lots, converts nutrient rate, applies soil P/K, posts fertilizer/inventory ledger | `source-verified` |
+| `src/farmbench/engine/soil.ts#PHOSPHORUS_RUNOFF_THRESHOLD_KGHA` / `#POTASSIUM_RUNOFF_THRESHOLD_KGHA` | 12 kg/ha and 90 kg/ha, compare elemental soil pools | `source-verified` |
+| `src/farmbench/engine/soil.ts#runoffForField` | applied only on managed fields; uses quarter-day/engine runoff depth | `source-verified` |
+| `src/farmbench/engine/agronomy-field-weather.ts` | calls `runoffForField`, applies losses with `applyNutrientFlux`, persists `soilAfterRunoff` | `source-verified` |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | beta demand, Liebig sufficiency, P/K burn factors, nutrientQuality | `source-verified` |
+| `src/farmbench/engine/nutrient-demand.ts#cropNutrientRemovalKgHa` | corn 0.40 lb P₂O₅ and 0.30 lb K₂O per bushel | `source-verified` |
+| `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` | soil N/P/K NAV quality bucket | `source-verified` |
+| `src/farmbench/engine/observe-alerts.ts` | nutrient alert (thresholds 12/90) with `get_nutrient_status` enabling tool | `source-verified` |
+| `src/farmbench/tools/registry/observability.ts#get_nutrient_status` | soil P/K, sufficiency, enabling tool; schema over-advertises cropId; always `fertilise_field` | `source-verified` |
+| `src/farmbench/tools/registry/observe.ts#get_fertilizer_applications` | completed applications by year | `source-verified` |
+| `src/farmbench/tools/tool-codes.ts` | `RATE_ABOVE_MAX` registered (prior PK-10 resolved) | `source-verified` |
 
-## Evidence classes used
+## `lat.md` documents read (non-test, excluding tests and cache)
 
-- **source-verified**: every stage finding, the P 12 / K 90 kg/ha thresholds,
-  P₂O₅→P 0.4364 and K₂O→K 0.8302 conversions, 300 lb/ac cap, ledger posting
-  chain, invariant and NAV coverage.
-- **committed-artifact**: reference-year unprofitability and the absence of a
-  P/K response lens in `docs/reference/scripted-year-baseline.json`.
-- **runtime-probed**: none.
-- **historical**: prior folder report and the nutrient-sufficiency environmental
-  audit leads; cross-checked, not relied upon.
+`crops.md`, `catalog-domains.md`, `enterprise-economics.md`, `land-water.md`, `nutrient-herd-detail.md`, `finance-night.md`, `scoring.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`, `README.md`, `CHANGELOG.md`, and the remaining non-test `lat.md/*.md` files in the audit scope.
 
-## Result
+Relevant design statements confirmed:
 
-Overall **Partially functional**; technical support **partially functional**;
-economic viability **not verifiable**. Seven open findings: 1 High (PK-11),
-3 Medium (PK-12, PK-13, PK-1), 3 Low (PK-8, PK-9, PK-7). One prior Medium
-finding (PK-10) is resolved in current source; see the "Resolved since prior
-audit" subsection of `findings-and-fixes.md`.
+- `lat.md/crops.md#Nutrients and fertilizer`: `fertilizerNutrientApplication` converts product rates to N/P/K; `applyNutrients` mutates soil; P/K sufficiency is Liebig min; harvest export draws pools down.
+- `lat.md/nutrient-herd-detail.md#Recommendations`: `FERTILIZER_MAX_RATE_LB_PER_ACRE` / `fertilizerMaxRateLbPerAcre`; P/K/lime get `deferredNutrientGuidance` instead of invented rates; lot expiry read from persisted state.
+- `lat.md/land-water.md#Drainage` and `lat.md/crops.md#Soil`: `phosphorusPotassiumRunoffKgHa` prices losses and is called through `runoffForField`.
+- `lat.md/tool-catalog.md#Markets and logistics`: `inputsToolEntries` prices from catalog and reports `dueDay`/`etaTick`.
+- `lat.md/finance-night.md` and `lat.md/scoring.md`: ledger posting, NAV buckets, and dual-basis scoring.
+
+## Prior caveats re-check
+
+| Prior item | Current status | Evidence |
+|---|---|---|
+| PK-1 runoff only on managed fields | Engine behavior is intentional via `runoffForField` managed gate; `get_field_status` does not match it → open as PK-03 | `source-verified` |
+| PK-7 economics not evidenced | Open as PK-14: no calibrated P/K rate response and no fixed-seed run | `source-verified` |
+| PK-8 max rate enforced but not published | Open as PK-06 | `source-verified` |
+| PK-9 schema over-advertisement | Open as PK-11 (`get_nutrient_status` description vs closed schema) | `source-verified` |
+| PK-10 unregistered `RATE_ABOVE_MAX` | **Resolved** (PK-13): code registered in `tool-codes.ts`; dispatcher handles it as a domain rejection | `source-verified` |
+
+## Commands used for verification
+
+- `rg` sweeps over `src/farmbench` for tool registrations, handlers, engine mutations, callers and result codes.
+- `sed`/`cat` reads of the named source files and `lat.md` design docs.
+- Catalog manifest/product JSON parsing with Python's stdlib to verify supplier categories, price indices, bulk tiers and supply-shock entries.
+
+No test suite, full check chain, or live model provider was run, per the audit instructions. No source, tests, catalogs, config, or `lat.md/` files were modified.
+

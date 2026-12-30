@@ -1,0 +1,10 @@
+tools registered: manage_livestock=true cull_livestock=true get_cull_quote=true get_observation=true
+obs code: OK
+obs sales keys: saleableLots,gradeDiscountLadder,assetSales,elevator
+obs sales.culls: undefined
+get_cull_quote: OK {"speciesId":"dairy_cow","herdId":"H-D1","priceCentsPerKg":233,"cullClass":"prime","multiplier":1,"priceCentsPerHead":111840,"note":"prime cull: full schedule price","enablingTool":"cull_livestock"}
+manage_livestock sell code: OK
+manage_livestock sell data: {"herdId":"H-D1","head":5,"priceCentsPerHead":74368,"priceSource":"cull-value-default","ignoredArgs":["priceCentsPerHead","priceCentsPerKg","commissionBps"],"commissionBps":200,"rejectedCullArgs":["cullClass"],"revenueCents":371840,"shrinkCents":0,"commissionCents":7437,"netRevenueCents":262735,"herdValueRemovedCents":350000,"cullClass":"dairy_cow","cullClassSource":"state","cullMultiplier":0.6,"cullNote":"dairy_cow cull at 0.6x prime: timing is the margin","transportCondition":"poor","transportHours":12,"transportScore":20,"transportShrinkPct":11,"transportMortalityHead":0,"netHeadRemoved":5,"welfareScore":75,"welfareMultiplier":1.023,"welfareDelta":-55,"welfareViolation":true}
+cash delta: 262735
+herd head after: 0 valueCents: 0
+last movement: [{"id":"MV-H-D1-1","kind":"sale","head":5,"yearIndex":0,"day":1,"premisesId":"PREM-H-D1","note":"live-animal sale"}]

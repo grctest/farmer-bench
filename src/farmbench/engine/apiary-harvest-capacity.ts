@@ -4,9 +4,11 @@
 import {
   DEFAULT_EXTRACTION_CAPACITY_KG,
   DEFAULT_STORAGE_CAPACITY_KG,
+  HONEY_EXTRACTION_KG_PER_WORKER_DAY,
   harvestCapacity,
 } from './apiary-quality.ts';
 import { activePollinationContractColonyIds } from './bees.ts';
+import { availableApiaryCrew } from './labor-system.ts';
 import type { FarmState } from './state/types.ts';
 
 /** One capacity read: the colonies harvest may touch and the gates they face. */
@@ -20,10 +22,13 @@ export interface HarvestCapacityPreview {
 /**
  * Single source for harvest capacity. Purpose: the pre-harvest extraction
  * quote and the one-per-day harvest ticket must publish the same numbers, so
- * both call this instead of re-deriving booked/default capacity.
+ * both call this instead of re-deriving booked/default capacity. Available
+ * apiary labour caps extraction throughput (a crew of N clears N worker-days
+ * of honey per harvest), so an unavailable crew cannot harvest at all.
  */
 export function harvestCapacityPreview(
   state: FarmState,
+  options?: { readonly excludeColonyIds?: ReadonlySet<string> },
 ): HarvestCapacityPreview {
   const rentedColonyIds = activePollinationContractColonyIds(
     state.apiaryContracts,
@@ -31,7 +36,9 @@ export function harvestCapacityPreview(
     state.clock.day,
   );
   const harvestableApiary = state.apiary.filter(
-    (entry) => !rentedColonyIds.has(entry.colony.id),
+    (entry) =>
+      !rentedColonyIds.has(entry.colony.id) &&
+      !(options?.excludeColonyIds?.has(entry.colony.id) ?? false),
   );
   const totalHoneyKg = harvestableApiary.reduce(
     (total, apiary) =>
@@ -66,13 +73,26 @@ export function harvestCapacityPreview(
         : 0),
     0,
   );
+  const availableCrew = availableApiaryCrew(state, 'harvest');
+  const lineExtractionKg =
+    bookedExtractionKg +
+    (unbookedCount > 0 ? DEFAULT_EXTRACTION_CAPACITY_KG : 0);
+  // Available hands gate the line: no crew means no extraction, and a large
+  // crew can work more than the default single-worker line.
+  const labourCapacityKg =
+    availableCrew === 0
+      ? 0
+      : Math.max(
+          lineExtractionKg,
+          availableCrew * HONEY_EXTRACTION_KG_PER_WORKER_DAY,
+        );
   const gates = harvestCapacity({
     honeyKg: totalHoneyKg,
-    bookedExtractionKg:
-      bookedExtractionKg +
-      (unbookedCount > 0 ? DEFAULT_EXTRACTION_CAPACITY_KG : 0),
+    bookedExtractionKg: lineExtractionKg,
     bookedStorageKg:
       bookedStorageKg + (unbookedCount > 0 ? DEFAULT_STORAGE_CAPACITY_KG : 0),
+    labourCapacityKg,
+    availableCrew,
   });
   return { rentedColonyIds, harvestableApiary, totalHoneyKg, gates };
 }

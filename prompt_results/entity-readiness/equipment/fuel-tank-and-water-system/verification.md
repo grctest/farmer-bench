@@ -1,48 +1,107 @@
-# Verification — `fuel_tank` / `water_system`
+# Verification
 
-## What was verified
+Static and in-process re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No dispatcher probe, `bun test` or live model provider was run.
 
-Every material claim in this pack carries one evidence class: **source-verified** (read from current `src/`), **committed-artifact** (a checked-in catalog or tool-manifest row), **runtime-probed** (an executed dispatcher run), or **historical** (an earlier audit or changelog statement).
+## Source symbol anchors
 
-This pack is a **source-only audit**. No `bun test`, no full check chain, no live model provider and no fixed-seed 365-day dispatcher probe were run. The operator explicitly skipped the optional fixed-seed probe, so **runtime behaviour was not re-probed** and no dynamic path is described as succeeding.
+| Anchor | File present | Symbol present | Exported | Occurrences in `src/` | Live caller |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | yes | 9 | `refuel`, `inputs`, `observe`, `scheduler/index`, `machinery-system` |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | 6 | `machinery-system` fuel draw |
+| `src/farmbench/engine/water-operations.ts#waterSystemStatus` | yes | yes | yes | 9 | `livestock-tick`, `registry-livestock`, `animal-care`, `foundation` |
+| `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` | yes | yes | yes | 4 | `events.ts` |
+| `src/farmbench/engine/infrastructure-assets.ts#protectAssetsFromFlood` | yes | yes | yes | 3 | `protect_flood_assets` |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` | yes | yes | yes | 1 | declaration-only slice; the live entry comes from `repairToolEntries` |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | 9 | `sell_structure` via `structureResaleValueAtCondition` |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | 4 | machine auction path; structures use `auctionSettlement` |
+| `src/farmbench/engine/scenario.ts#STRUCTURES` | yes | yes | no (module const) | 3 | `buildStartingState` |
+| `src/farmbench/engine/state/storage-state.ts#StructureState` | yes | yes | yes | 45 | state model |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 17 | dispatcher/runner observation |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | 9 | runner/dispatcher |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 517 | all money paths |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 27 | scoring/snapshots |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 29 | `runTick` and dispatcher post-invoke |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | yes | 3 | cold-start risk |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | yes | 7 | cold wear |
+| `src/farmbench/tools/registry/machinery-logistics.ts#scheduleFuelDelivery` | yes | yes | no (module fn) | 3 | `orderYardFuel` and `refuel` |
+| `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` | yes | yes (tool name string; entry is `layUpToolEntry`) | n/a | 9 | `machineryToolEntries` |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes | no (module fn) | 2 | `createMachinerySystem` |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 7 | generated schema builder |
 
-## Source and corpus inspected
+## Tool/schema registration
 
-Design corpus (non-test Markdown directly under `lat.md/`, plus root docs), read before any finding was formed:
+| Tool | Entry | Domain | Phase | Availability | Handler action / schema |
+|---|---|---|---|---|---|
+| `refuel` | `refuelToolEntry` (`machinery-logistics.ts:771`, order 73) | machinery | M/A/E | always (no state predicate) | `refuel`, no hand-written schema; fallback keys include `machineId`, `litres`, `source`, `grade` |
+| `repair_structure` | `repairToolEntries` (`machinery-repair.ts:502`, order 46.5) | machinery | M/A/E | always; handler gates on `constructReady` + completed construct order | `repair_structure`, generated schema; handler reads `structureId`/`structure_id`, `conditionGain` |
+| `sell_structure` | `structuresToolEntries` (`structures.ts:174`, order 46.6) | machinery | M/A/E | always | `sell_structure`, generated schema; refuses in-use/liened structures and ignores caller price args |
+| `protect_flood_assets` | `infrastructureToolEntries` (`infrastructure.ts:920`, order 60) | operations | M/A/E | always; handler returns `NO_FLOOD` without an active flood or `payForSandbags` | closed hand-written schema `assetId`, `payForSandbags` |
+| `manage_water_ops` | `waterOpsToolEntries` (`water-operations.ts:85`, order 105.1) | water | M/A/E | always | `manage_water` switch over `frost/trough/heater/pivot/outlet/block/unblock/status/winterise`; schema extends fallback with `action`/`verb` |
+| `manage_livestock` (`action=water`) | `livestockToolEntries` | livestock | M/A/E | livestock domain gate | `waterAction` (`fill/test/treat/thaw/repair`) handled in `waterLivestock`; `quantityL` is a caller input bounded to one day's need |
 
-- `lat.md/finance.md`, `lat.md/events-markets.md`, `lat.md/machinery-labor.md`, `lat.md/land-water.md`, `lat.md/weather.md`, `lat.md/livestock.md`, `lat.md/scheduler.md`, `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tool-domains.md` (implementation map context), `lat.md/tools.md` (implementation map context), `lat.md/marketing-channels.md`, plus root `README.md` and `CHANGELOG.md`.
-- Excluded per prompt: `lat.md/tests/**`, `lat.md/.cache/**`, `plans/`, `deferred/`.
+Notes:
+- `repair_structure`, `sell_structure` and `refuel` rely on the generated schema path (`toolArgSchema` + `fallbackArgKeysFor`). The handler-read keys (`structureId`, `structure_id`, `conditionGain`, `machineId`, `litres`, `source`, `grade`) are all present in `TOOL_ARG_KEYS_BY_NAME`/`ALL_TOOL_ARG_KEYS`.
+- `repairStructureToolEntries` is exported but referenced nowhere else; the live registry uses `repairToolEntries`. This is documentation/export drift (FTW-12/13 class), not a missing handler.
 
-Pack-specific source inspected (symbols, not whole-file dumps):
+## Source files cited
 
-- `src/farmbench/engine/machinery.ts` — `YARD_TANK_CAPACITY_L`, `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L`, `FUEL_TANK_RESERVE_L`, `FUEL_RESERVE_LOW_ALERT_CODE`, `dieselQuoteCentsPerL`, `deliveredFuelPriceCentsPerL`, `lowFuelReserveObservation`, `fuelBurnAgainstReserve`, `machineFuelBurnL`, `refuelTank`, `GROUNDED_CONDITION`, `resaleValueAtCondition`, `structureResaleValueAtCondition`, `applyStructureConditionWrite`, `assetFullConditionValueCents`, `auctionRealisedGrossCents`, `auctionSettlement`, `COLD_START_UPSET_PCT`, `COLD_WEAR_MULTIPLIER`.
-- `src/farmbench/engine/fuel-pricing.ts` — `DIESEL_PRICE_CENTS_PER_L`, `FUEL_DELIVERY_FEE_CENTS_PER_L`, `FUEL_BULK_DISCOUNT_TIERS`, `fuelBulkDiscountRate`, `fuelDeliveryCostCents`, `fuelLotExitGate`, `postFuelTankLeakCostOnce`.
-- `src/farmbench/tools/registry/machinery-logistics.ts` — `refuel`, `scheduleFuelDelivery`, `orderYardFuel`, `nextMorning`, `deliveryOutsideHorizon`, `yardDieselLitres`, `pendingFuelLitres`, `lay_up_machine`, `implementFoulingPct`.
-- `src/farmbench/engine/water-operations.ts` — `waterSystemStatus`, `checkStockWater`, `installTroughHeater`, `advanceWaterOpsNight`; `src/farmbench/engine/livestock-reserves.ts#waterFreezeFraction`; `src/farmbench/engine/livestock-tick.ts#herdHasTickReserves` and water-availability path.
-- `src/farmbench/engine/infrastructure-assets.ts` — `applyStructureWeatherDamage`, `protectAssetsFromFlood`, `applyFloodAssetExposure`, `applyStructureConstruction`, `structureProvidesService`, `advanceInfrastructureNight`; `src/farmbench/engine/infrastructure-service.ts#STRUCTURE_FAILED_CONDITION_PCT`.
-- `src/farmbench/engine/finance/structure-wear-night.ts#structuresWearNight`; `src/farmbench/engine/events.ts` storm/flood damage callers.
-- `src/farmbench/tools/registry/machinery-repair.ts#repairStructureToolEntries` / `repair_structure`; `src/farmbench/tools/registry/structures.ts#structuresToolEntries`, `structureInUse`, `structureSaleGrossCents`.
-- `src/farmbench/engine/scenario.ts#STRUCTURES`; `src/farmbench/engine/state/storage-state.ts#StructureState`; `src/farmbench/catalog/data/equipment.json#starting_fleet`.
-- `src/farmbench/tools/registry.ts` — `TOOL_REGISTRY`, `TOOL_BY_NAME`, `isAgentAdmitted`, `providerVisibleTools`, `availableToolsForState`, `exportToolSchemas`, `withDryRunEntries`; `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` and committed `src/farmbench/tools/input-schema-fallbacks.json`.
-- `src/farmbench/engine/observe.ts#buildObservation` (fuel block); `src/farmbench/engine/tick.ts#runTick`; `src/farmbench/engine/ledger.ts#postLedgerEntry` / `#hasLedgerOnceKey`; `src/farmbench/engine/scoring.ts#structureNavBasisCents` / `#structureWriteDownCents` / `#scoreFarmRun`; `src/farmbench/engine/state/invariants.ts#assertStateInvariants`; `src/farmbench/runner/dispatcher.ts` post-invoke invariant call.
-- `src/farmbench/engine/machinery-system.ts` — `fuelBurnAgainstReserve` work-order caller, `deliverDueFuel`, `applyMachineOdometer`, low-reserve notices.
-- `src/farmbench/engine/scheduler/capacity.ts#capabilityConstraint` (`FUEL_EMPTY` → `fuel-buffer`); `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`.
+- `src/farmbench/engine/infrastructure-assets.ts` — present
+- `src/farmbench/engine/infrastructure-service.ts` — present (`STRUCTURE_FAILED_CONDITION_PCT = 20`)
+- `src/farmbench/engine/fuel-pricing.ts` — present (`FUEL_BULK_DISCOUNT_TIERS`, `FUEL_DELIVERY_FEE_CENTS_PER_L`, `fuelDeliveryCostCents`)
+- `src/farmbench/engine/ledger.ts` — present
+- `src/farmbench/engine/machinery-system.ts` — present (`deliverDueFuel`, `applyYardTankLeak`)
+- `src/farmbench/engine/machinery.ts` — present
+- `src/farmbench/engine/observe.ts`, `observe-alerts.ts`, `observe-views.ts` — present
+- `src/farmbench/engine/scenario.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/state/invariants.ts` — present
+- `src/farmbench/engine/state/storage-state.ts` — present
+- `src/farmbench/engine/tick.ts` — present
+- `src/farmbench/engine/water-operations.ts` — present
+- `src/farmbench/engine/livestock-tick.ts`, `livestock-tick-helpers.ts`, `livestock-husbandry.ts`, `livestock-reserves.ts` — present
+- `src/farmbench/runner/dispatcher.ts` — present
+- `src/farmbench/tools/input-schema-fallbacks.ts` — present
+- `src/farmbench/tools/registry/machinery-logistics.ts` — present
+- `src/farmbench/tools/registry/machinery-repair.ts` — present
+- `src/farmbench/tools/registry/structures.ts` — present
+- `src/farmbench/tools/registry/infrastructure.ts` — present
+- `src/farmbench/tools/registry/water-operations.ts` — present
+- `src/farmbench/tools/livestock/registry-livestock.ts` — present
 
-## Probes
+## lat.md references
 
-**None.** No dispatcher probe was authorized, so all dynamic paths are marked not re-probed. The only forward projection is a source-derived arithmetic fact: a day-365 fuel order resolves to year 2 via `#nextMorning` and is refused by `#deliveryOutsideHorizon` with `LIMIT_REACHED`. No claim of runtime success is made.
-
-## Evidence classes used
-
-| Class | Used for |
+| Reference | Resolved |
 |---|---|
-| source-verified | registry entries and uniqueness, phase/domain availability, handlers, engine mutations, constants, quote arithmetic, gates, once-keys, ledger/NAV/scoring and invariant boundaries |
-| committed-artifact | `equipment.json#starting_fleet`, `input-schema-fallbacks.json` provider keys, catalog diesel product row where cited |
-| runtime-probed | nothing in this pack |
-| historical | prior pack finding IDs and the prompt's post-remediation "Resolved" list, re-checked against current source |
+| `lat.md/finance.md` | yes |
+| `lat.md/events-markets.md` | yes |
+| `lat.md/machinery-labor.md` | yes |
+| `lat.md/land-water.md` (+ `#Farm utilities`) | yes |
+| `lat.md/livestock.md` | yes |
+| `lat.md/weather.md` | yes |
+| `lat.md/scheduler.md` | yes |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-domains.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/marketing-channels.md` | yes |
+| root `README.md`, `CHANGELOG.md` | yes |
 
-## Limits
+## In-process source evaluation (not a dispatcher probe)
 
-Source inspection proves registration, wiring, schema admission and arithmetic; it cannot prove that a seeded dispatcher path succeeds, that a bulk tier is actually reached by an agent, or that a season is profitable. Economic conclusions are arithmetic on published engine constants (commission, transport, tier rates) and are explicitly separated from technical support. Prior committed artifacts are dated evidence, not proof that today's source behaves identically; each was re-derived from current symbols.
+Executed `bun` against `/tmp` (no repo files touched) importing the current engine:
 
-Back to the [pack index](README.md).
+| Evaluation | Result |
+|---|---|
+| Opening `fuel_tank` | `{capacity:2000, capacityUnit:'L', condition:80, resaleValueCents:300000, fullResaleValueCents:375000}` |
+| Opening `water_system` | `{capacity:1, capacityUnit:'farmstead', condition:70, resaleValueCents:500000, fullResaleValueCents:714286}` |
+| `dieselQuoteCentsPerL` at day 1 | `120` |
+| `structureResaleValueAtCondition(fuel_tank)` / `structureSaleBasisCents` | `300000` / `375000` |
+| `structureResaleValueAtCondition(water_system)` / `structureSaleBasisCents` | `500000` / `714286` |
+| `waterSystemStatus(state, H-001, seed, day 1)` | `supplyL: 0, condition: 70, freezeFraction: 0.28, failed: false` |
+
+## Summary
+
+- Anchors checked: 22; missing: 0.
+- Module-private anchors: `scheduleFuelDelivery`, `STRUCTURES`, `applyMachineOdometer`.
+- Declaration-only slice: `repairStructureToolEntries` (1 occurrence).
+- `lat.md` references unresolved: 0.
+- Runtime probe: not performed.

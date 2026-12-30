@@ -1,0 +1,114 @@
+{
+  "seed": "1",
+  "day1": {
+    "observation": {
+      "day": 1,
+      "deadlineCount": 7,
+      "shortIds": [
+        "lease_rent:lease-rent-home_place_40-0-1@0"
+      ],
+      "longIds": [
+        "filing:insurance_sales_closing@14",
+        "insurance:rma:sales_closing@14",
+        "lender:review:0@29",
+        "filing:property_tax_installment_1@30",
+        "labour_filing:minimum_wage_report:0@59",
+        "insurance:rma:dec10_cutoff@284"
+      ],
+      "maxDaysUntil": 284,
+      "cashFlowHorizon": 14,
+      "cashFlowPayableCents": 54000
+    },
+    "upcoming": {
+      "h3": {
+        "horizonDays": 3,
+        "itemCount": 1,
+        "kinds": [
+          "lease_rent"
+        ]
+      },
+      "h30": {
+        "horizonDays": 30,
+        "itemCount": 1,
+        "kinds": [
+          "lease_rent"
+        ]
+      },
+      "h60": {
+        "horizonDays": 60,
+        "itemCount": 1,
+        "kinds": [
+          "lease_rent"
+        ],
+        "deadlines": [
+          {
+            "id": "fsa_election",
+            "dueDay": 30,
+            "enablingTool": "apply_grant"
+          }
+        ]
+      }
+    }
+  },
+  "day130": {
+    "observation": {
+      "day": 130,
+      "deadlineCount": 18,
+      "shortIds": [
+        "filing:insurance_sales_closing@-7",
+        "filing:property_tax_installment_1@-7",
+        "insurance:rma:sales_closing@-7",
+        "labour_filing:guest_worker_plan:0@-7",
+        "labour_filing:minimum_wage_report:0@-7",
+        "labour_filing:pesticide_applicator_filing:0@-7",
+        "lease_rent:lease-rent-home_place_40-0-1@-7",
+        "lender:review:0@-7",
+        "safety:inspection:0@-7",
+        "tax:estimated:0:90@-7"
+      ],
+      "longIds": [
+        "filing:acreage_report@7",
+        "insurance:rma:acreage_report@7",
+        "insurance:rma:premium_due@38",
+        "tax:estimated:0:180@50",
+        "filing:lease_notice@55",
+        "lease:home_place_40:notice@55",
+        "lease:home_place_40:renewal@55",
+        "insurance:rma:dec10_cutoff@155"
+      ],
+      "maxDaysUntil": 155,
+      "cashFlowHorizon": 14,
+      "cashFlowPayableCents": 54000
+    },
+    "upcoming": {
+      "h3": {
+        "horizonDays": 3,
+        "itemCount": 1,
+        "kinds": [
+          "lease_rent"
+        ]
+      },
+      "h30": {
+        "horizonDays": 30,
+        "itemCount": 1,
+        "kinds": [
+          "lease_rent"
+        ]
+      },
+      "h60": {
+        "horizonDays": 60,
+        "itemCount": 1,
+        "kinds": [
+          "lease_rent"
+        ],
+        "deadlines": [
+          {
+            "id": "fsa_acreage_report",
+            "dueDay": 137,
+            "enablingTool": "file_acreage_report"
+          }
+        ]
+      }
+    }
+  }
+}

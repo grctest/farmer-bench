@@ -1,0 +1,4 @@
+10-day walk: night mutation attempts=10 blocked=10 stateLeaks=0
+after 10 days: {"yearIndex":0,"day":11,"phase":"morning","ticks":40}
+day-365 night mutation: PHASE_NOT_ALLOWED stateChanged= false
+day-365 night end_phase: OK clockAfter= {"yearIndex":1,"day":1,"phase":"morning","ticks":1460} tick= 1460

@@ -1,77 +1,51 @@
-# Stage 4 - Independent recompute
+# 04 — Independent recompute: derived from seed, and does it match?
 
-Question: are the numbers derived from the seed and artifact, not copied from an assertion - and is
-`computeReferenceAttempts` the single source of recomputed reference numbers?
+## Source trace (`source-verified`)
 
-## What the code does
+- `scripts/reference-year-common.ts#computeReferenceAttempts` (`:33`) takes the horizon from `referenceYears()` (`:28`, returns `1`) and iterates `REFERENCE_SEEDS = ['1','2','3']` (`:11`).
+- For each seed it calls `runScriptedFarmYears(seed, years, 'dispatcher', undefined, { allFields: true })`, then maps the returned `score` and state into `outcome`, `openingNavCents`, `terminalNavCents`, `profitCents`, `profitable`, `harvestedCropLots` and `finalHash`.
+- Nothing is copied from the artifact or from an assertion: the numbers come from executing the public dispatcher (`src/farmbench/runner/scripted.ts:478` → `invokeTool`) and scoring the resulting state (`src/farmbench/engine/scoring.ts`).
+- Live callers: `scripts/reference-year.ts:28` (generator) and `scripts/check-reference-year.ts:119` (full drift check). The partial path uses `boundedReferenceAttempts` (`scripts/check-reference-year.ts:54`), which duplicates the same loop (finding F5).
+- `readReferenceArtifact` is used by the check to obtain the committed comparison side; the recomputed side never reads the artifact.
 
-`scripts/reference-year-common.ts#computeReferenceAttempts` (lines 22-59):
+## Runtime probe (`probes/probe-recompute.seed1.ts`)
 
-- `years = await referenceYears()` -> `1` (lines 17-19);
-- for each `seed` of `REFERENCE_SEEDS` (line 7) it calls
-  `src/farmbench/runner/scripted.ts#runScriptedFarmYears(seed, years, 'dispatcher', undefined,
-  { allFields: true })`;
-- it copies `score.outcome`, `score.opening.total`, `score.terminal.total`, `score.profitCents`,
-  `score.profitable`, `result.harvestedCropLots` and `result.finalHash` from the live result.
+The probe independently re-ran `runScriptedFarmYears('1', 1, 'dispatcher', undefined, { allFields: true })` (1,460 ticks) and diffed the committed seed-1 attempt. Observed in `probes/probe-recompute.seed1.out`:
 
-Live caller chain: `scripts/reference-year.ts` line 24 (generator) and
-`scripts/check-reference-year.ts` line 118 (full check) -> `computeReferenceAttempts` ->
-`runScriptedFarmYears` -> `src/farmbench/runner/scripted.ts#createScriptedFarmSession` ->
-`src/farmbench/runner/dispatcher.ts#createSession` / `#invokeTool`.
+| Field (seed 1) | committed | recomputed | match |
+|---|---|---|---|
+| `outcome` | `completed` | `completed` | yes |
+| `openingNavCents` | 35110638 | **22178500** | **no** |
+| `terminalNavCents` | 12064668 | **9068938** | **no** |
+| `profitCents` | -23045970 | **-13109562** | **no** |
+| `profitable` | false | false | yes |
+| `harvestedCropLots` | 0 | 0 | yes |
+| `finalHash` | `362bcd64…` | `2ec0a165…` | **no** |
 
-## What works
+A bare `createRun({seed:'1'})` + `scoreFarmRun` also reports an opening NAV of `22,178,500`, confirming the recomputed figure rather than the committed one.
 
-- The recomputation is genuinely derived from the seed and the shipped driver. It never reads the
-  committed artifact (the artifact does not influence the numbers; only `years` is read in partial
-  mode - see below).
-- The same dispatcher/tool path a model session uses is exercised (`runScriptedFarmYears` defaults
-  to `'dispatcher'`; the reference passes it explicitly).
-- `computeReferenceAttempts` is the single source for full-mode attempt comparison: both the
-  generator and the full checker call it.
+## Drift-check consequence (`probes/probe-drift-check.seed1.ts`)
 
-## What is broken or missing
+Feeding the freshly recomputed seed-1 attempt into the verbatim attempt-comparison block of `scripts/check-reference-year.ts` yields:
 
-### It is not the single source - there are four recomputation loops
+```
+exitCode: 1
+Reference year drift detected:
+  - finalHash drift for seed 1
+  - openingNavCents drift for seed 1: 35110638 != 22178500
+  - terminalNavCents drift for seed 1: 12064668 != 9068938
+  - profitCents drift for seed 1: -23045970 != -13109562
+```
 
-1. `scripts/reference-year-common.ts#computeReferenceAttempts` (full check + generator).
-2. `scripts/check-reference-year.ts#boundedReferenceAttempts` (lines 52-77) - a private copy of the
-   same loop for `--seeds N`, building the same eight fields. A new field added to one and not the
-   other would be compared in one mode and silently skipped in the other.
-3. `src/farmbench/validity/reference-sample.ts#collectPartialReferenceEvidence` (lines 200-217) -
-   a third loop with its own field mapping, hardcoded to `1` year (lines 201-207) regardless of the
-   artifact's `years`.
-4. `src/farmbench/runner/scenario-library.ts#lensSeedProfitable` (lines 856-864) replays the same
-   scripted year just to decide the lens seed.
+The committed `docs/reference/scripted-year-baseline.json` is **stale relative to the current driver** (last committed 2026-11-30; engine/catalog changes continue through 2026-12-28). The recompute path itself is real and deterministic — it is the shipped artifact that fails it.
 
-The source comment on `ScriptedRunResult` claims one shape, but four call sites decide independently
-which fields matter.
+## Verdict
 
-### Partial mode compares the artifact's horizon with itself
+- **Recompute is genuine and independent**: yes (`source-verified`, `runtime-probed`).
+- **Committed artifact matches a fresh seed-1 recompute**: **no** — NAV, profit and `finalHash` drift. `bun run reference:year` must be re-run and reviewed (`F0`).
 
-`check-reference-year.ts` line 119 calls `boundedReferenceAttempts(seedLimit,
-Number(artifact['years']))`, and line 145 then compares `artifact['years']` to `expected.years` -
-which is that same value. In `--seeds` mode the years check is tautological, so an artifact claiming
-`years: 5` would recompute five years and only fail later if the attempt hashes/lots differed. The
-docs say partial flags change "only which results are compared" and that artifact contents and years
-"stay untouched" (`scripts-and-tooling.md#Reference-year partial checks`); the code lets the
-artifact choose the horizon it is verified at.
+## Findings
 
-### The recompute is operator-only
+- **F0 (high):** the committed reference-year artifact fails its own drift check; `reference:check` is presumably red on this tree (seed 1 diverges on opening/terminal NAV, profit, and finalHash). Fix: regenerate with `bun run reference:year` after the reviewed physics/catalog changes and commit the new baseline, then rerun `bun run reference:check`.
+- **F5 (low):** `boundedReferenceAttempts` duplicates the recompute loop instead of reusing `computeReferenceAttempts`.
 
-`computeReferenceAttempts` lives in `scripts/`, not the tool registry. No agent tool exposes it or
-the artifact; a model in a session cannot ask for a reference-year recompute. That is consistent
-with release tooling, but it means "live caller" here is a CLI caller, not an agent tool.
-
-## Findings opened in this stage
-
-- `RYH-10` - four independent recomputation loops; partial `--seeds` mode's years check is
-  self-referential (Low).
-- `RYH-08` - the in-src partial attestation has no production caller (Medium; detailed in
-  `08-evidence-and-settlement.md`).
-
-## Fix sketch
-
-Parameterise `computeReferenceAttempts({ seeds?, years?, lenses? })` and delete
-`boundedReferenceAttempts`; have partial mode pass `referenceYears()` (never the artifact value)
-and compare the artifact's declared years against it. Make `reference-sample.ts` take `years` from
-the same function.

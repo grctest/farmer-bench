@@ -1,0 +1,40 @@
+buy_automation {"assetKind":"auto_feeder","linkedId":"H-001"} -> OK cost=2500000
+buy_automation {"assetKind":"ventilation_controller","linkedId":"H-001"} -> OK cost=1800000
+buy_automation {"assetKind":"security_camera"} -> OK cost=400000
+buy_automation {"assetKind":"robotic_milker"} -> SCALE_NOT_MET {"kind":"robotic_milker","reason":"SCALE_NOT_MET","capitalCents":18000000,"annualMaintenanceCents":900000,"powerKw":6,"minScale":40,"scaleBasis":"head","currentScale":0,"enablingTool":"get_automation_status"}
+installed assets: AUTO-ASSET-1:auto_feeder:H-001:100%, AUTO-ASSET-2:ventilation_controller:H-001:100%, AUTO-ASSET-3:security_camera:-:100%
+set_automation R-feed -> OK
+set_automation R-frost -> OK
+set_automation R-security -> OK
+evening end_phase -> OK {"yearIndex":0,"day":2,"phase":"morning","ticks":4}
+stateHash changed: true
+ration kg 2000 -> 1880
+herd feedReserveKg 0 -> 118.35
+herd healthPct 80 -> 62.5
+cash 5300000 -> 4827997 new postings: 21
+  posting: 1 morning Coop bedding bedding:debit:96,inventory:credit:96
+  posting: 1 afternoon Coop bedding bedding:debit:96,inventory:credit:96
+  posting: 1 evening Coop bedding bedding:debit:96,inventory:credit:96
+  posting: 1 night Automation annual maintenance utilities:debit:330000,cash:credit:330000
+  posting: 1 night Automation labour upkeep labor:debit:1350,cash:credit:1350
+  posting: 1 night Coop bedding bedding:debit:96,inventory:credit:96
+  posting: 1 night Livestock feed: H-001 feed:debit:63,inventory:credit:63
+  posting: 1 night Manure handling: H-001 (layer) labor:debit:60,cash:credit:60
+  posting: 1 night Livestock mortality book-value write-down losses:debit:1600,livestock:credit:1600
+  posting: 2 morning Winter lay-up utility_tractor_75 repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up row_crop_tractor_150 repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up planter_8row repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up combine_class7 repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up grain_header_20ft repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up corn_header_8row repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up grain_truck_25t repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up sprayer_pull_60ft repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up chisel_plow_12ft repairs:debit:8500,cash:credit:8500
+  posting: 2 morning Winter lay-up field_cultivator_15ft repairs:debit:8500,cash:credit:8500
+  posting: 1 night Lease rent home_place_40 rent:debit:54000,cash:credit:54000
+  posting: 1 night Upkeep reserve repairs:debit:1593,cash:credit:1593
+executions:
+  0: ruleId=R-feed kind=auto_feeder applied=true reason=asset_executed:auto_feeder:0.5h_hands_required
+  1: ruleId=R-frost kind=frost_heater applied=true reason=asset_executed:ventilation_controller:0.25h_hands_required
+  2: ruleId=R-security kind=security applied=true reason=asset_executed:security_camera:0h_hands_required
+asset conditions after: AUTO-ASSET-1:99%, AUTO-ASSET-2:99%, AUTO-ASSET-3:99%

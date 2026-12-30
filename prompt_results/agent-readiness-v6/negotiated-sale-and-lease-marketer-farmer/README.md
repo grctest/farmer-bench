@@ -1,104 +1,91 @@
-# Negotiated-sale-and-lease marketer farmer — agent-readiness audit (v6)
+# The negotiated-sale-and-lease marketer farmer
 
-Persona: an AI agent playing one full 365-day season through the public tool surface, running one
-narrow strategy — **multi-round negotiation sets both the crop-sale price and the lease rent**,
-instead of accepting posted bids. No existing persona exercises the reservation-price, relationship
-and session-expiry rules across both domains.
+Static, source-first audit for `prompts/scenario-prompts/108-negotiated-sale-and-lease-marketer-farmer.md`.
+Re-derived on 2026-12-28 from the current `src/farmbench/` implementation and the
+non-test `lat.md/` design surface (59 root files), plus root `README.md` and
+`CHANGELOG.md`.
 
-**Overall verdict: Partially functional.**
+## Overall verdict
 
-- **Technical support: Partially functional.** Session opening, hidden reservation, seeded
-  counterquotes, persisted relationship capital, sale settlement and the Night expiry sweep are
-  real, registered, dispatched and state-mutating. Two material breaks remain: (1) the negotiated
-  lease rent does not reach the binding lease (unit mismatch — a total annual price is clamped as a
-  per-acre rate), so the agreed rent never binds; (2) the negotiated-sale outlet skips the lien,
-  lot-hold/quarantine, byproduct and bushel-only gates every other grain outlet enforces.
-- **Economic result: Not verifiable (source-only).** No 365-day run, dispatcher probe or live model
-  provider was authorized or executed. Source arithmetic proves the lease-rent impossibility, but
-  cannot prove persona profitability. The committed reference-year baseline is a different persona
-  and its `44-negotiated-sale-farmer` lens is a `marketLens` price proxy, not a real-tool lane.
+**Blocked — not production-ready for this narrow strategy.**
 
-## Evidence basis (recorded on every artifact)
+The public session surface, redaction, counterquote engine, relationship memory,
+one-time crop-sale settlement, and Night expiry sweep are present in source.
+However, the negotiated-lease path is economically broken by a total-vs-per-acre
+unit mismatch, can settle an accepted session after expiry, and the negotiated
+sale outlet bypasses the shared lot settlement guard. Those are not catalogue or
+prompt-discovery issues; they change the strategy's money and eligibility.
 
-| Field | Value |
-| --- | --- |
-| seed | none executed (source-only; no seed consumed). Nominal framing only: seed `3`, the committed reference-lens seed. |
-| rulesetId | `realism_v1` (`src/farmbench/engine/state/advanced-systems-state.ts#RulesetId`, `src/farmbench/engine/run-config.ts:233`) |
-| opening scenario | `standard` (`CANONICAL_OPENING_ID` in `src/farmbench/engine/state/opening-scenarios.ts:23`) |
-| horizon | 365 days / 1,460 ticks (`DAYS_PER_CROP_YEAR`, `PHASES_PER_DAY` in `src/farmbench/core/calendar.ts`) |
-| probe | none. No `bun test`, no check chain, no live provider, no fixed-seed dispatcher probe (operator forbids tests and did not authorize a probe). Runtime behavior was **not re-probed**. |
+- **Technical support:** Exposed, reachable, and mostly executed; the binding
+  path is defective in the lease and sale settlement edges.
+- **Economic viability:** Not established by this static audit. The lease unit
+  mismatch alone can turn a negotiated rent into the published band maximum and
+  multiply it by acreage a second time. A fixed-seed 365-day dispatcher run was
+  not authorized or executed, so terminal profitability is not claimed.
 
-Evidence classes used on every claim:
+## Fixed evaluation frame
 
-- **source-verified** — read from current `src/farmbench` in this checkout.
-- **committed-artifact** — a dated committed doc/manifest (`lat.md/`, `docs/reference/**`), not executed here.
-- **runtime-probed** — none in this audit.
-- **historical** — prior-audit leads named in the task prompt only; they establish no current status.
+| Item | Recorded value |
+|---|---|
+| Seed | `"3"` (fixed analysis seed; no dispatcher run performed) |
+| Ruleset | `realism_v1` |
+| Opening scenario | `standard` |
+| Difficulty | `standard`, full observability |
+| Horizon | 365 days, 1,460 quarter-day ticks |
+| Phase clock | morning / afternoon / evening / night; 10 interactive rounds each in M/A/E |
+| Runtime probe | **not performed** (no operator authorization; no `bun test`, no live provider) |
 
-## Stage documents
+This frame is recorded so the arithmetic references are reproducible. Source
+facts do not depend on seed profitability; market-cycle examples are marked
+where a seed would change the exact quote.
 
-| Stage | Document | Verdict | Headline findings |
-| --- | --- | --- | --- |
-| 1 — Session opening | [stage-1-session-opening.md](stage-1-session-opening.md) | Partially functional | NSL-08 |
-| 2 — Counterquotes | [stage-2-counterquotes.md](stage-2-counterquotes.md) | Partially functional | NSL-04, NSL-07, NSL-11 |
-| 3 — Relationship | [stage-3-relationship.md](stage-3-relationship.md) | Fully functional | none open |
-| 4 — Acceptance | [stage-4-acceptance.md](stage-4-acceptance.md) | Not functional | NSL-01, NSL-02, NSL-03, NSL-09 |
-| 5 — Expiry | [stage-5-expiry.md](stage-5-expiry.md) | Partially functional | NSL-05 |
+## Stage verdicts
 
-Cross-cutting deliverables: [findings-and-fixes.md](findings-and-fixes.md) (all 11 findings with an
-exact file/symbol fix and a positive and negative regression scenario each) and
-[verification.md](verification.md) (what was checked, how, and what remains unproven).
+| Stage | Verdict | Principal evidence |
+|---|---|---|
+| 1. Session opening | **Source-supported, not runtime-verified** | `open_negotiation` reaches `createNegotiationSession`; `publicNegotiationSessions` omits reservation fields; lease mark branch is now present (prior NEG-01 resolved) |
+| 2. Counterquotes | **Source-supported with relationship-boundary defect** | `submitNegotiationOffer` and `counterQuoteForRound` are state-driven; reservation spread responds to standing in the wrong direction (NEG-05) |
+| 3. Relationship | **Partially functional** | persisted standing is read at open and `relationshipScore` increments +2 after each countered round; reservation threshold moves inversely to standing and new-parcel leases use generic landlord standing (NEG-05, NEG-07) |
+| 4. Acceptance | **Blocked** | crop sale is once-only under the session note, but bypasses the shared lot guard (NEG-04); negotiated lease uses an annual total as a per-acre rent (NEG-03) and loses skipped installments (NEG-06) |
+| 5. Expiry | **Partially functional** | Night sweep and sale settlement enforce expiry; `settle_negotiated_lease` does not (NEG-02), and accepted-session deadlines are omitted from the deadline wall (NEG-08) |
 
-## Finding summary
+## Finding register
 
-| ID | Severity | One-line |
-| --- | --- | --- |
-| NSL-01 | High | Lease mark is an annual total but `settle_negotiated_lease` clamps it as a per-acre rate, so the agreed rent never binds (re-confirms NEG-01 at its current owner). |
-| NSL-02 | High | `settle_negotiated_sale` skips the lien guard, lot hold/quarantine, byproduct and bushel-only gates that every other grain outlet enforces. |
-| NSL-03 | Medium | Sale band and authoritative price use the raw market mark, bypassing grade-adjusted settlement; a `sample` lot settles at the raw mark while the response reports the agreed price. |
-| NSL-04 | Medium | `make_negotiation_offer` provider schema omits `quantity`/`unit` and marks `priceCents` `readOnly`; offer-time quantity/unit validation is unreachable. |
-| NSL-05 | Medium | Lease settlement has no live expiry re-check and accepted sessions carry no expiry deadline; residual of NEG-02. |
-| NSL-06 | Medium | `get_negotiation_status` publishes an `acceptedBand` from the open-time mark while settlement uses the live mark. |
-| NSL-07 | Medium | A below-threshold offer is `ACCEPTED` and only rejected at settlement, after the agent has committed the deal. |
-| NSL-08 | Low | Duplicate `sessionId` and unknown subjects are rejected only by the invariant hub as an opaque `INVARIANT_VIOLATION`. |
-| NSL-09 | Low | Public session projection omits `note`/settled state; a settled session still reads `accepted`. |
-| NSL-10 | Low | No negotiation slice in observation; expiry deadline only for open sessions; the `negotiation` profit lever is gated on any field; committed lens is a price proxy. |
-| NSL-11 | Low | `negotiation` is absent from both dry-run domain sets; `withdraw_negotiation` phase gating is inconsistent with the other negotiation tools. |
+| Id | Severity | Status |
+|---|---|---|
+| NEG-01 | — | **Resolved in current source** (lease negotiation opening is reachable) |
+| NEG-02 | High | Open — accepted lease session can bind after expiry |
+| NEG-03 | Critical | Open — negotiated lease rent unit mismatch and double scaling |
+| NEG-04 | High | Open — negotiated sale bypasses shared lot settlement guard and grade settlement |
+| NEG-05 | High | Open — relationship factor moves the hard reservation threshold in the wrong direction |
+| NEG-06 | Medium | Open — negotiated lease bound after an installment day never collects it, while NAV treats it as paid |
+| NEG-07 | Medium | Open — new-parcel lease negotiation resolves generic landlord standing instead of the named landlord |
+| NEG-08 | Low | Open — accepted sessions have no named-deadline alert |
+| NEG-09 | Low | Open — caller-supplied duplicate session id is accepted and can trip the invariant sweep |
 
-## Resolved since prior audit (do not re-report as open)
+## Evidence classes
 
-All items below were re-derived from current source; the dated audit's line numbers were leads only.
+- **source-verified:** every claim about current files, symbols, registrations,
+  schemas, handlers, mutations, Night callers, scoring, and arithmetic below.
+- **committed-artifact:** not used; no previous report or reference baseline was
+  treated as current-state proof.
+- **runtime-probed:** none.
+- **historical:** prior finding ids (NEG-01/NEG-02) are retained only as labels;
+  their current status was re-derived from source.
 
-- **Reservation redaction centralized.** `src/farmbench/tools/registry/advanced-systems-negotiation.ts#publicNegotiationSessions`
-  projects a fixed public shape and never returns `reservationPriceCents` or `runSeed`. Confirmed **source-verified**.
-- **Night expiry sweep wired.** `advanceFinancialLifecycles` calls `expireNegotiationSessions`
-  (`src/farmbench/engine/financial-lifecycle.ts:215`), reached from `finance-system.ts:160` via
-  `finance/lifecycle-night.ts#financialLifecyclesNight`. Confirmed **source-verified**.
-- **Caller-forged values ignored.** `fairPriceCents`, `relationshipScore`, `bidSpreadFraction`,
-  `reserve` echoed in `ignoredArgs` (`advanced-systems.ts:470-477`, `:548-554`, `:590-592`, `:766`,
-  `:824-826`); `submitNegotiationOffer` reads the session's persisted fair price
-  (`negotiation.ts:496`). Confirmed **source-verified**.
-- **F108-01 — conceded rounds update relationship.** `submitNegotiationOffer` raises
-  `relationshipScore` by 2 and recomputes `relationshipFactor` on a `COUNTERED` round
-  (`negotiation.ts:567-581`); later rounds read the updated score. Confirmed **source-verified**.
-- **NEG-01 as originally described — no `lease` branch.** Now present at
-  `advanced-systems.ts#catalogSubjectMarkCents:154-164`; `open_negotiation` admits `subjectKind: 'lease'`
-  (`:403`) and a `neg-landlord-standard` profile exists. The missing-branch form is **resolved**;
-  the still-open economic defect at the current owner is NSL-01 above.
-- **NEG-02 as originally described — accepted sessions never go stale.** `expireNegotiationSession`
-  expires `accepted` as well as `open` sessions (`negotiation.ts:693-697`), and
-  `settle_negotiated_sale` re-checks expiry at settlement (`advanced-systems.ts:626-650`). The
-  described form is **resolved**; the lease-path/observability residual is NSL-05 above.
+## Deliverables
 
-## Scope and method notes
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+- [stage-1-session-opening.md](stage-1-session-opening.md)
+- [stage-2-counterquotes.md](stage-2-counterquotes.md)
+- [stage-3-relationship.md](stage-3-relationship.md)
+- [stage-4-acceptance.md](stage-4-acceptance.md)
+- [stage-5-expiry.md](stage-5-expiry.md)
 
-- Scope was kept to the two-domain negotiation loop (crop sale + lease rent), the four-phase clock,
-  work-order/Night wiring where it touches negotiation, and the public tool surface. Home life,
-  succession, unrelated tech trees and hired-labour management were out of scope.
-- Only the design docs named in the prompt were read (`lat.md/*.md` excluding `tests/` and
-  `.cache/`, root `README.md`, `CHANGELOG.md`); `plans/` and `deferred/` were not read.
-- Work was source-first: current source findings were derived before consulting the prior
-  `agent-sales-readiness-v2/44-negotiated-sale-farmer` audit, which was used only to preserve
-  finding-ID lineage and suggest probes.
-- No source, test, catalog, configuration or `lat.md/` file was modified. No test command, check
-  chain or live model provider was invoked. Runtime behavior was not re-probed.
+## Audit guardrails
+
+No files under `src/`, `tests/`, `catalogs`, configuration, or `lat.md/` were
+modified. `prior/` and `probes/` were left untouched. No test suite, full check
+chain, or live model provider was run.
+

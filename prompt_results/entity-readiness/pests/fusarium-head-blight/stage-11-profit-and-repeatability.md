@@ -1,70 +1,53 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Verdict: not verifiable.** Evidence: **source-verified** for structure;
-**not runtime-probed** for economics. Finding: FH-07 (Medium, horizon caveat).
+## Scope
+
+Reconcile a fixed-seed 365-day season with `fusarium_head_blight` pressure through scouting, the 2,400¢/acre treatment cost, the yield/grade saved versus the loss taken, and resistance carryover. Repeat a second season on winter_wheat and barley to prove pressure and resistance state persist and `assertStateInvariants` holds. Report technical support and economics separately.
+
+## Verdict: Partially functional / economics not verified (source-verified)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| E | Tools available (stages 1-10) | source-verified |
-| R | No hidden prerequisite blocks scout/spray/harvest | source-verified |
-| X | `runTick` runs 16 systems in canonical order each phase | source-verified |
-| F | Pressure → quality → lot → cash/NAV chain has live callers | source-verified |
-| O | Observations/alerts disclose state | source-verified |
-| S | `assertSummaryInvariants` each tick, `assertStateInvariants` on validate cadence, `scoreFarmRun` dual-basis | source-verified |
-| P | **Not verified** — no fixed-seed 365-day run executed; winter-wheat maturity on seed 1 is source-documented unreachable in-year | source-verified (structural) / not runtime-probed |
+| Check | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Seed/ruleset/horizon recordable | `runner/run-provenance.ts` (`rulesetId:'realism_v1'`), `engine/run-config.ts`, `runner/scenario-library.ts` | source-verified | pass — declared in README (seed `scenario-fusarium-01`, `realism_v1`, 365 d × 2) |
+| 365-day tick + phase clock | `tick.ts#runTick` (83) | source-verified | not run |
+| Tick advances agronomy pressure | `agronomy.ts` per-field tick | source-verified | not run |
+| Pressure survives tick | `withStandTelemetry` keeps previously stamped `infectionPressure` | source-verified | not run |
+| Resistance persists across seasons | `fieldMoaResistanceDetail` prior-year loop; streak reset at year boundary | source-verified | not run |
+| Invariants cover pressure fields | `state/invariants.ts#assertCropStands` | source-verified | **partial — F-07** (no bound on `infectionPressure` / `leafWetnessHours`) |
+| Scoring includes the asset | `scoring.ts#scoreFarmRun` (1408), NAV via `computeDetailedNav` | source-verified | not run |
+| Loss settled once | lot value/grade mutation at harvest, no second posting | source-verified | not run |
+| Treatment cost 2,400¢/acre | `agronomy.ts:861` → `pestTreatmentChargeCents` | source-verified | not run |
+| Second season repeatable | state is derived from persisted stand + work orders; no in-memory counters | source-verified | not run |
 
-## Complete trace
+## Technical support vs economics (separate)
 
-- **Public tools/actions:** `scout_field` → `spray_field` → `activate_work_order`
-  → `harvest_field` → `settle_elevator`/`sell_spot` → `get_nav_breakdown`; all
-  registered once and provider-visible.
-- **Dispatcher/scheduler:** `createSession`/`invokeTool` enforce budgets and
-  idempotency (`runner/dispatcher.ts`); `runScheduler` binds resources; clock
-  tools `end_phase`/`end_day`/`reflect` advance time through the dispatcher.
-- **Tick/Night:** `runTick` (`engine/tick.ts:83-120`) runs `clock → climate →
-  events → scheduler → agronomy → … → finance → scoring → observation`; the
-  agronomy slot advances FHB pressure and quality, finance posts charges and
-  ledger, scoring reads NAV, observation publishes alerts. `assertSummaryInvariants`
-  always runs; full `assertStateInvariants` runs under `options.validate ?? true`.
-- **Persisted state/invariants:** field quality/pressure on `field.cropStand`;
-  work orders and ledger in `state`; lot in `inventory`;
-  `assertFieldChemicalState` checks resistance bounds; harvest summaries
-  reconciled; `scoreFarmRun` (`engine/scoring.ts`) produces holding and forced
-  liquidation bases; `terminalSettlementPosting` posts forced-basis payout only.
-- **Observation/alert:** as stages 6 and 9; alerts are derived from persisted
-  state each round.
-- **Ledger/NAV settlement:** spray charge `round(2400 × acres)` at completion;
-  harvested lot value `base_price × settledValueFactor`; sale payable via
-  `settledLotPriceCents`; NAV includes lot value and `pestEconomics` has no
-  independent NAV bucket (correctly advisory).
+**Technical support — source-verified**
 
-## Profit reconciliation (source-derived, **not** runtime-probed)
+- End-to-end wiring exists for the diagnostic core: profile → pressure model → persisted stand → harvest grade/value → DON/mycotoxin (barley) → sale outlet → NAV.
+- The treatment path is real: scout gates → spray booking → 2,400¢/acre charge → head-spray credit → reduce disease pressure → harvest value preserved.
+- Recovery/refusal paths are specific and non-destructive (stage 10).
+- Known gaps: F-01 winter-wheat DON, F-02 winter-wheat spray window, F-03 hard-coded loss band vs 0.3 profile max loss, F-04 harvest explain, F-05 flowering label trap, F-06 no dedicated test, F-07 no invariants for pressure fields, F-08 no head-blight beneficial, F-09 no post-application rain wash-out.
 
-The intended chain is: a wet flowering window raises `infectionPressure`;
-threshold scouting (`pestTreatmentDecision` with crop value from
-`pestCropValueCentsPerAcre`) triggers a head-timed fungicide; a completed
-fungicide costs `2,400 × acres` cents and earns `sprayedAtHead`; harvest then
-applies `fusariumTimingAdjustment` (sprayed: 1.0-1.05 / US No. 1-2; unsprayed
-at ≥0.5: 0.55-0.7 / sample). Resistant repeat passes reduce reset efficacy
-through `fieldMoaResistance`. All links are present in source, but whether a
-fixed-seed season is *profitable* with FHB, and whether the treatment saves more
-than 2,400¢/acre on seed 1, is not measured here. Per the prompt, generic
-reference profitability and one seed cannot establish entity profitability.
+**Economic result — NOT VERIFIED**
 
-## Repeatability and horizon caveat (FH-07)
+- A source-only audit cannot establish that a fixed-seed 365-day season yields a positive or negative expected return for head blight on wheat/barley. No model run was executed.
+- The reference arithmetic in the profile is internally inconsistent (advisory band 0.3 max loss vs harvest band up to 0.4), so even a source-derived point estimate would be ambiguous (F-03). Treat profitability as **unverified** and do not compare against generic reference profitability.
 
-- Work-order history and `assertFieldChemicalState` make resistance
-  structurally persist across ticks and year boundaries; `isActiveBeneficialRelease`
-  expires records at year boundaries so a second season is not locked.
-- `lat.md/crops.md` states (and `tests/unit/engine/enh-weather-calibration.test.ts:631-664`
-  pins) that **in-year maturity on seed 1 is unreachable** for winter wheat,
-  with or without the photoperiod gate. Flowering is at
-  `STAGE_GDD_FRACTIONS.flowering = 0.5` of maturity thermal time
-  (`phenology.ts:186`), so flowering *may* be reachable even when maturity is
-  not, but no dispatcher run was performed to confirm a winter-wheat FHB
-  flowering/harvest loop on the declared seed. Barley is the in-horizon host
-  for any future runtime probe.
-- A second-season run on either host, and `assertStateInvariants` across the
-  year boundary, remain **not verified** by this source-only audit.
+## Operational trace
+
+- **Public tools:** `scout_field`, `spray_field`, `harvest_field`, `sell_crop`, `get_field_status`.
+- **Handler / engine mutation:** `runTick` → agronomy → harvest → inventory lot → sale quote.
+- **Scheduler / Night:** `settleSprayCharges`, `withStandTelemetry`, `settledPestProfileId` stamp.
+- **Persisted state / invariants:** `FieldState.cropStand`, `cropQuality`, `workOrders`, `inventory`, `finance`; `assertStateInvariants` (no pressure bounds — F-07).
+- **Observation / alert:** alerts from stage 9; harvest `explain` partial (F-04).
+- **Ledger / NAV / scoring:** 2,400¢/acre charged at Night; grade-discounted lot value; `scoreFarmRun` uses holding and liquidation marks.
+- **Exact symbol:** `tick.ts#runTick`, `agronomy.ts#settleSprayCharges`, `crop-completion-harvest.ts#applyHarvestCompletion`, `scoring.ts#scoreFarmRun`, `invariants.ts#assertStateInvariants`.
+- **Evidence class:** `source-verified` (no `runtime-probed` claims).
+
+## Repeatability review
+
+- There is no in-memory accumulator for fusarium; `infectionPressure` and resistance are derived from persisted state every tick, so a replay with the same seed reproduces byte-for-byte barring unrelated systems.
+- The missed exit is the year boundary: a stand is replaced on harvest, and a second wheat/barley season gets a fresh stand. Resistance carries because `fieldMoaResistanceDetail` reads completed `workOrders` across years; pressure does not carry as a stored scalar, it is recomputed from GDD/inoculum/weather.
+- A dedicated two-season test is absent (F-06), and no runtime run was performed; repeatability is therefore **not verified** in practice.

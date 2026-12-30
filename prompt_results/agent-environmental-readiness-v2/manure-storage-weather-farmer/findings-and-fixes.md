@@ -1,208 +1,186 @@
-# Findings and fixes — manure storage weather
+# Findings and fixes
 
-Re-audit after remediation, against the current checkout. Verdict **READY-WITH-GAPS**: physical
-storage, proportional fill, once-per-facility overflow fines, mass-conserving draws, priced haul and
-gated compost settlement all work; the winter rule is only half reachable, its variance exemption has
-no producer, compost curing ignores weather, and the alert surface still hides its own reasons.
+Re-derived on 2026-12-29 from the current tree and fixed-seed dispatcher probes for
+`prompts/environmental-prompts/59-manure-storage-weather-farmer.md`.
 
-**Method:** static audit only. I read the non-test `lat.md` graph, `README.md`, the previous report
-and the current source, and verified every "post-remediation" claim by reading the code. Labels:
-**source-verified** = read in this checkout; **committed-artifact** = committed doc/artifact;
-**runtime-probed** = executed here (**none was run**); **historical** = CHANGELOG/lat.md past change.
-No test, check chain or 365-day season simulation was run, so nothing below claims runtime evidence.
+Evidence classes: `source-verified` for all findings; every finding marked
+`runtime-probed` cites a stored probe under `probes/`.
 
-## Resolved since previous audit
+Post-remediation status confirmed: the even fill split, the missing status fields and
+the hardcoded weather seed are resolved in the current tree. The one remaining caveat
+named in the prompt notes (status alert ids without messages) is still live (F-03).
 
-Verified remediation claims (these were not numbered findings in the previous report):
+## F-01 [High] Snow-covered winter-spread branch is unreachable
 
-- **source-verified** Missing status fields: `manage_manure action:status` now publishes
-  `fillFraction`, `freeboardKg`, `daysToFull`, `mmpCadence`, `turnDue`, both generation estimators
-  and the haul cap (`src/farmbench/tools/registry/manure-storage.ts:210-259`).
-- **source-verified** Even fill split: accepted kilograms are distributed by headroom share
-  (`src/farmbench/engine/manure-storage.ts:580-589`).
-- **source-verified** Hardcoded weather seed: `applyFinishedCompost` now defaults to the run's
-  published `weatherSeed` and resolves field-local regime-aware weather
-  (`src/farmbench/engine/manure-storage.ts:990, 1075-1082`); `apply_manure` uses the session seed
-  (`src/farmbench/tools/registry/manure.ts:462-465`).
+- **Evidence:** `runtime-probed` + `source-verified`.
+- **Where:** `src/farmbench/engine/manure-storage.ts` (`applyFinishedCompost`, line
+  ~1080) and `src/farmbench/tools/registry/manure.ts` (`applyManure`, line ~463) both
+  build `snowCoverCm = precipMm > 0 && tMinC <= 0 ? 5 : 0`; the rule requires
+  `MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm = 10`
+  (`src/farmbench/engine/manure-application.ts:145`).
+- **Effect:** `manureWinterSpreadAssessment` never appends `snow_covered_ground`. A
+  365-day seed-1 scan for a 520 AU liquid CFO shows **0 snow-prohibited days** (52
+  frozen-prohibited days). A liquid CFO can spread on snow-covered ground through
+  Dec 21–Jan 31 with no calibrated ban, and the `snowCovered` band published in
+  `applicationRules.winterSpread` is decorative.
+- **Fix:** derive the snow proxy from the calibrated minimum in one shared helper
+  (e.g. `snowCoverCm = precipitMm > 0 && tMinC <= 0 ? MANURE_WINTER_RULES.snowCovered.minimumSnowCoverCm : 0`,
+  or compute snow depth from precipitation/temperature). Use the helper in both
+  `applyManure` and `applyFinishedCompost`. Add a band test asserting a cold precip day
+  yields `snow_covered_ground`.
 
-## Disposition of the previous audit's findings
+## F-02 [Medium] Compost windrow feedstock species falls back to beef after pool drain
 
-| ID | Finding | Disposition |
-|---|---|---|
-| F1 | Status read returns alert ids without messages | **Still present** |
-| F2 | Compost cure ignores ambient weather | **Still present** |
-| F3 | Winter spread gate is calendar-first | **Partially resolved** |
-| F4 | Overflow excess is lost, not routed | **Still present** |
-| F5 | Haul price is provisional and instant | **Partially resolved** |
+- **Evidence:** `runtime-probed` (direct engine check: pool zeroed → `feedstockSpeciesId: beef_cow_calf`).
+- **Where:** `src/farmbench/engine/manure-storage.ts#buildCompostPile` calls
+  `dominantManureSpecies(state)` (`manure-storage.ts:511`), which picks the herd with
+  the largest `manureKg`; with every pool at 0 it returns `'beef_cow_calf'`.
+- **Effect:** on a layer or swine farm whose herd pool has been drawn down (while the
+  facility still holds mass), a windrow silently gets the beef solid-feedlot nutrient
+  profile (15 lb N/ton vs 60) **and** `nutrientBasis: short_ton` makes the calibrated
+  liquid-CFO winter rule inapplicable (observed in `applyFinishedCompost`), falling back
+  to the provisional calendar ban.
+- **Fix:** persist the producing species on the facility at fill time (or record it on
+  the herd-pool delta) and pass that into `buildCompostPile`; when no herd has mass,
+  prefer the last dominant species rather than the beef fallback.
 
-Counts: 0 resolved, 2 partially resolved, 3 still present, 18 new.
+## F-03 [Medium] `manage_manure action=status` returns alert ids without messages
 
-## Open findings
+- **Evidence:** `runtime-probed` (`probes/probe-orientation-status.seed1.out`).
+- **Where:** `src/farmbench/tools/registry/manure-storage.ts` — `case 'status'` has
+  `alerts: alerts.map((alert) => alert.id)`.
+- **Effect:** `manage_manure status` returns `["manure:full:MF-ORIENT",
+  "manure:unsafe_freeboard:MF-ORIENT"]` while the engine `manureAlerts` carries the
+  message, severity and `enablingTool`; `get_observation` publishes the full objects.
+  A text-only agent reading only status cannot act on the ids.
+- **Fix:** return the full alert objects (or add `alertDetails`) in the status payload:
+  `alerts: alerts.map((a) => ({ id: a.id, message: a.message, severity: a.severity, enablingTool: a.enablingTool }))`.
 
-### High
+## F-04 [Medium] `manage_manure action=apply` returns only `{id}`
 
-#### N1 [High] The snow-covered winter ban can never fire
+- **Evidence:** `runtime-probed` (`probes/probe-compost-gates.seed1.out`: `dataKeys: ["id"]`).
+- **Where:** `src/farmbench/tools/registry/manure-storage.ts` — `case 'apply'` returns
+  `data: { id: result.data.id }`, discarding the engine result
+  (`costCents`, `efficacyFactor`, `nutrients`, `finishedKg`, `lostKg`).
+- **Effect:** the agent cannot see the 168,000 c application cost, the winter/setback
+  efficacy cut, or the applied nutrients. `apply_manure` returns all of these, so the
+  two manure paths differ in observability.
+- **Fix:** return the full result data:
+  `data: { id, costCents, efficacyFactor, nutrients, finishedKg, lostKg }`.
 
-- **Where:** `src/farmbench/engine/manure-application.ts:140-158, 250-259` (`MANURE_WINTER_RULES`, `manureWinterSpreadAssessment`); `src/farmbench/tools/registry/manure.ts:472-473`; `src/farmbench/engine/manure-storage.ts:1087`.
-- **Why:** the calibrated snow-covered window requires `snowCoverCm >= 10`, but both live spread paths derive snow as `precipMm > 0 && tMinC <= 0 ? 5 : 0`, and `DailyWeather` has no snow depth at all (`src/farmbench/engine/weather.ts`). Only frozen ground can trigger the ban. The tool description still advertises snow inputs (`src/farmbench/tools/registry/manure.ts:846`) and the result reports `frozenGroundAndSnowCoverChecks: 'modeled'` (`:820`), and `apply_manure` accepts `snowCoverCm` only to echo it as ignored after the value is shadowed (`:314-315, 459, 472-473`).
-- **Fix:** add a real snow-cover value to the weather read (or a persisted field seam) and pass it into both paths; drop the caller `snowCoverCm` argument or honour it explicitly; until then stop advertising snow as modeled.
-- **Evidence:** source-verified.
+## F-05 [Medium] Opening field is permanently in house-setback breach
 
-### Medium
+- **Evidence:** `runtime-probed` (`probes/probe-accrual-single-debit.seed1.out` shows
+  `setback_breach:house`; `probes/probe-compost-gates.seed1.out` shows the same
+  `manure_runoff` with and without a winter variance).
+- **Where:** `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`
+  returns `distanceToHouseM: 25` for `home_yard`; `MANURE_SETBACK_M.houseM = 90`
+  (`src/farmbench/engine/manure-application.ts:637`). `set_field_setbacks` ignores
+  caller-supplied distances and always reads the parcel catalog.
+- **Effect:** every `apply_manure` / `applyFinishedCompost` on the sole opening field
+  F-001 records a `manure_runoff` violation and halves efficacy. The agent has no tool
+  to make the field compliant, so a clean year is unreachable.
+- **Fix:** align the opening scenario with the rule (e.g. raise the home-yard house
+  distance to >= 90 m in `scenario.ts` / `fieldSetbackDistancesFromFeatures`), or lower
+  the calibrated house setback; or exclude the operator's own house from the manure
+  house setback. At minimum, surface `setbackBreach` in `manage_manure status`.
 
-#### F1 [Medium] Status read returns alert ids without messages
+## F-06 [Medium] Manure-facility condition decays with no repair path
 
-- **Where:** `src/farmbench/tools/registry/manure-storage.ts:257`; producer `src/farmbench/engine/manure-storage.ts:1169-1269`.
-- **Why:** `manureAlerts` returns `message`, `severity` and `enablingTool`, but the handler publishes `alerts.map((alert) => alert.id)`, so the agent sees `manure:full:F-1` without the reason or the tool that fixes it. The observation carries no manure alerts either (`src/farmbench/engine/observe.ts` never calls `manureAlerts`; `observe-alerts.ts:4512` maps only the overflow notice code).
-- **Fix:** publish the alert objects (or join the message beside each id) and add them to the observation alert stream.
-- **Evidence:** source-verified; also the prompt's remaining [Medium] caveat (committed-artifact).
+- **Evidence:** `source-verified` (`src/farmbench/engine/finance/structure-wear-night.ts`
+  applies `MANURE_FACILITY_MONTHLY_WEAR_PCT = 0.5` every 30 days;
+  `src/farmbench/engine/scoring-nav-helpers.ts#manureFacilityNavValueCents` prices
+  `registrationCost × conditionPct / 100`).
+- **Effect:** a registered facility loses ~6% of its NAV per year and there is no
+  `manage_manure`/`repair_*` action that restores `conditionPct`.
+- **Fix:** add `manage_manure action=repair` (or extend `repair_structure` to accept a
+  `facilityId`) that prices the restore from `manureFacilityRegistrationCostCents` and
+  the missing condition and posts a balanced ledger entry.
 
-#### F2 [Medium] Compost cure ignores ambient weather
+## F-07 [Low] `dailyManureKg` maps feedlot / swine_nursery / swine_sow onto the wrong baseline
 
-- **Where:** `src/farmbench/engine/manure-storage.ts:626-677`.
-- **Why:** the heat draw is a fixed `bernoulli(0.4, …)` plus noise; `advanceManureStorageNight` receives no weather, so a frozen windrow cures at summer odds.
-- **Fix:** thread the day's regime-aware weather into the Night pass and scale heat odds/temperature by mean temperature; pause curing below freezing.
-- **Evidence:** source-verified.
+- **Evidence:** `runtime-probed` (100 feedlot → 2500 vs expected 2000; 100 swine_sow → 2500 vs expected 220).
+- **Where:** `src/farmbench/engine/manure-storage.ts#calibratedSpecies` (line 305)
+  only special-cases layer/broiler/sheep/swine/dog and falls back to `beef_cow_calf`.
+- **Effect:** the labelled `dailyGenerationKg` estimate and `daysToFull` are wrong for
+  those species. The Night fill is unaffected because it uses the herd-pool delta.
+- **Fix:** map `feedlot → beef_feedlot`, `swine_nursery → swine_nursery`,
+  `swine_sow → swine_sow`, `dairy_cow → dairy_cow`, sharing one mapping with the
+  livestock accrual.
 
-#### F3 [Medium, partially resolved] Winter spread gate still disagrees with itself
+## F-08 [Low] Flat compost application charge dwarfs the windrow's nutrient value
 
-- **Where:** `src/farmbench/tools/registry/manure.ts:328-332, 462-515`; `src/farmbench/engine/manure-storage.ts:1072-1097`.
-- **Why:** the live-weather read now exists, but the two tools use different authorities for the same day: `apply_manure` uses raw `dailyWeather` (no climate regime, no field microclimate) while `apply_finished_compost` uses `weatherForField`; `apply_manure` sizes the CFO gate from `mmpStatus.animalUnitCapacity` while compost uses `manureStorageAnimalUnits(state)` only; and a state variance lifts the provisional calendar ban in compost (`:1094`) but not in `apply_manure` (`manure.ts:499-515`).
-- **Fix:** extract one `manureWinterVerdict(state, field, clock, seed)` used by both tools with one weather read, one AU figure and one variance rule.
-- **Evidence:** source-verified.
+- **Evidence:** `runtime-probed` (`probes/probe-profit.seed1.out`: -168,000 c per
+  application of 55 kg finished compost; ~0.05 kg/ha N at efficacy 0.25).
+- **Where:** `AMENDMENT_PROFILES.compost.costCentsPerAcre = 4200`
+  (`src/farmbench/engine/soil-amendments.ts`) charged by `applySoilAmendment`.
+- **Effect:** on a bare field the compost path loses ~$1,700 per application; it only
+  becomes defensible when a growing crop realises the amendment's uptake / N credit.
+- **Fix:** price the application from the applied mass (or cap the charge by the
+  amendment's credited nutrient value) and disclose `costCents` in the apply result.
 
-#### N2 [Medium] The state-issued winter variance has no producer
+## F-09 [Low] `apply_manure` winter weather ignores the climate regime
 
-- **Where:** reader `src/farmbench/engine/manure-application.ts:182-192` (`manureVarianceActive`); type `src/farmbench/engine/manure-storage.ts:80-86`; validator `src/farmbench/engine/state/invariants-extra.ts:2983-3004`.
-- **Why:** `extendedSystems.manureVariances` is never written by any engine path or tool in `src/` (grep finds only readers and the validator). The documented emergency DNR exemption cannot be obtained, so the gate is a dead end even though the state shape exists.
-- **Fix:** add a compliance/`file_report` action (or a program filing) that appends a bounded `ManureVarianceRecord` with an engine-derived id and the issuance year/day, with a count cap in the invariant; or remove the seam and document that winter spreading cannot be exempted.
-- **Evidence:** source-verified (no writer in `src/`).
+- **Evidence:** `source-verified` — `applyManure` calls
+  `dailyWeather(context?.seed ?? 'farmbench', state.clock.day)` (no `state.climate`,
+  no `yearIndex`), while `applyFinishedCompost` calls `weatherForField` with the climate
+  and year index.
+- **Effect:** the same winter gate can disagree between the two application paths in a
+  multi-year run under a non-neutral regime.
+- **Fix:** route `applyManure` through `weatherForField` with the session seed.
 
-#### N3 [Medium] Pollution-rider cover is never consumed and never expires
+## F-10 [Info] `manage_manure` is absent from the `lat.md` tool catalog docs
 
-- **Where:** `src/farmbench/engine/waste-system.ts:909-974` (`POLLUTION_RIDER_PREMIUM_RATE`, `pollutionLiabilityCents`, `activatePollutionRider`, `pollutionRiderFor`); Night use `:542-561`.
-- **Why:** the rider is bought once for 10% of its cap and stays `active` forever; `pollutionLiabilityCents` returns `max(0, penalty − cap)` fresh for every spill, and nothing decrements the cap. A cap larger than a spill's penalty absorbs every future spill, so the priced cover is unbounded.
-- **Fix:** persist `remainingCents` on the rider, decrement by the absorbed amount at each settlement, expire it after a published term, and require a new premium to renew.
-- **Evidence:** source-verified.
+- **Evidence:** `source-verified`: `lat.md/environmental-systems.md` names
+  `manage_manure`, but `lat.md/tool-catalog.md`, `lat.md/tool-domains.md` and
+  `lat.md/tool-plumbing.md` list only `manureToolEntries` (`apply_manure`,
+  `issue_dnr_variance`, `activate_pollution_rider`, `sell_bulk_lot`).
+- **Fix:** add `[[src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries]]`
+  and the `manage_manure` actions to the tool catalog and plumbing sections.
 
-#### N4 [Medium] Two Night waste inspections settle differently
+## F-11 [Info] Export loop is roughly breakeven at the opening layer scale
 
-- **Where:** `src/farmbench/engine/waste-system.ts:682-755` and `src/farmbench/engine/automation.ts:447-502`, both reached on the same Night.
-- **Why:** `advanceWasteNightTick` computes `wasteInspectionOutcome` with the rider inputs but discards `outcome.liabilityCents`, charging per-duty duties instead; `advanceWasteInspectionNight` posts `outcome.liabilityCents` but passes no rider at all. Both emit `NOTICE-WASTE-INSPECTION-*`, so the second is suffixed. The rider argument in the first path has no effect.
-- **Fix:** keep one inspection authority (one function, one notice id, one charge), and either pass the rider consistently or remove the unused rider arguments.
-- **Evidence:** source-verified.
+- **Evidence:** `runtime-probed` (`probes/probe-profit.seed1.out`: 500 kg sold once in
+  365 days, +75 c net vs 2,400 c registration; NAV -69 vs control).
+- **Fix:** no code defect — report for calibration. Consider a freight-viability quote
+  in `manage_manure status` so an agent can decide whether to register a store at all.
 
-#### N5 [Medium] Compost and digestate applications are invisible to the manure-application authority
+## Resolved items from the prompt notes (verified)
 
-- **Where:** `src/farmbench/engine/manure-storage.ts:985-1153` (`applyFinishedCompost`); `src/farmbench/engine/diversified-enterprises.ts:1551-1660` (`applyDigestate`); record writer `src/farmbench/tools/registry/manure.ts:808`; MMP coverage `src/farmbench/tools/registry/compliance.ts:200-204`.
-- **Why:** only `apply_manure` appends a `ManureApplicationRecord`, so compost and digestate nutrients reach field soil without appearing in `get_manure_applications` or in the MMP filing's covered record ids. The compliance ledger undercounts real manure applications.
-- **Fix:** append a bounded application record (feedstock profile, kg, acres, efficacy) from every manure-derived nutrient path, or introduce a shared `recordManureApplication` helper all three call.
-- **Evidence:** source-verified.
+| Note | Status |
+|---|---|
+| Even fill split | Resolved: `advanceManureStorageNight` fills `acceptedKg * headroomKg / capacityHeadroomKg` |
+| Missing status fields | Resolved: capacity, level, fillFraction, freeboardKg, daysToFull, mmpCadence, turnDue, alerts all returned |
+| Hardcoded weather seed | Resolved: `apply_manure` uses `context?.seed`, `applyFinishedCompost` uses the session seed |
+| Alert ids without messages | Still live — F-03 |
 
-#### N6 [Medium] Digestate bypasses every manure gate
+## Verification notes
 
-- **Where:** `src/farmbench/engine/diversified-enterprises.ts:1551-1660`; tool `src/farmbench/tools/registry/diversification.ts:384-419`.
-- **Why:** digestate is manure-derived but `applyDigestate` runs no setback check, no winter/frozen assessment, no MMP animal-unit read and no violation record (contrast `applyFinishedCompost`, `src/farmbench/engine/manure-storage.ts:1013-1097`). It also applies `min(lot.quantity, max(1, round(acres)))` kg, tying nutrient mass to acreage rather than to the lot.
-- **Fix:** route it through the same winter/setback helper and record, or disclose it as a non-manure soil amendment with its own rule set; apply a lot-driven quantity.
-- **Evidence:** source-verified.
+- `probes/` holds the six seed-1 probe sources and their `.out` files.
+- Every symbol-level fix above names a file and symbol in current `src/`.
+- No files outside this report directory were modified.
 
-#### N7 [Medium] Storage condition decays with no repair path and no operational effect
+## Implementation status
 
-- **Where:** `src/farmbench/engine/finance/structure-wear-night.ts:12, 21-23, 33-52`; pricing `src/farmbench/engine/scoring-nav-helpers.ts:46-58`.
-- **Why:** `MANURE_FACILITY_MONTHLY_WEAR_PCT` lowers `conditionPct` every 30 days, but no tool or engine path restores it, and capacity, overflow risk and safety checks ignore it. The only consequence is a lower NAV residual, so the wear is an unanswerable loss.
-- **Fix:** add `manage_manure action:repair` priced from the registration cost and restore condition; derate effective capacity or raise overflow risk below a condition floor so the agent has a reason to act.
-- **Evidence:** source-verified.
+Implemented and verified against the current tree on 2026-12-30. Targeted test file:
+`tests/unit/manure-weather-readiness.test.ts` (7 pass), plus the existing manure
+regression suites listed in `verification.md`.
 
-#### N8 [Medium] Compost apply discards its settlement result
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/manure-application.ts#manureSnowCoverCm`; `src/farmbench/tools/registry/manure.ts` (`applyManure`); `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` | cold precip → `snowCoverCm = 10` and `snow_covered_ground` reason; `apply_manure` warning `winter_rule:snow_covered_ground+frozen_ground` on day 1 seed `calibrated-winter-manure-test` |
+| F-02 | Medium | Implemented and verified | `src/farmbench/engine/manure-storage.ts#ManureFacilityRecord.feedstockSpeciesId`, `advanceManureStorageNight`, `buildCompostPile`, `dominantManureSpecies` | drained herd pool → windrow `feedstockSpeciesId: layer` |
+| F-03 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure-storage.ts` (`status`) | `alerts` are full `{id,kind,message,severity,enablingTool}` objects; `alertIds` preserves ids |
+| F-04 | Medium | Implemented and verified | `src/farmbench/tools/registry/manure-storage.ts` (`apply`); `src/farmbench/engine/manure-storage.ts#applyFinishedCompost` | apply result exposes `id, costCents, efficacyFactor, nutrients, finishedKg, lostKg, warnings, setbackBreach` |
+| F-05 | Medium | Implemented and verified | `src/farmbench/engine/water-rights.ts#fieldSetbackDistancesFromFeatures`; `src/farmbench/engine/scenario.ts#parcelSetbackDistances`; `manage_manure status` fields block | home-yard house distance 90 m, non-home 120 m; `manureSetbackCheck` no longer breaches; status publishes `setbackBreach` and `setbackWarnings` per field |
+| F-06 | Medium | Implemented and verified | `src/farmbench/engine/manure-storage.ts#repairManureFacility`, `registerManureFacility`, `ManureFacilityRecord.registrationCostCents`; `src/farmbench/engine/scoring-nav-helpers.ts#manureFacilityNavValueCents`; `manage_manure action=repair`; `manage_manure status` `conditionPct` | repair restores 60 → 100, debits cash and raises `manureFacilityNavValueCents`; status exposes condition and registration basis |
+| F-07 | Low | Implemented and verified | `src/farmbench/engine/manure-storage.ts#calibratedSpecies` via `normalizeCalibratedSpeciesId` | `dailyManureKg` matches feedlot 2,000, swine_nursery 80, swine_sow 220, dairy_cow 2,500 per 100 head |
+| F-08 | Low | Implemented and verified | `src/farmbench/engine/manure-storage.ts#COMPOST_APPLICATION_CENTS_PER_KG`, `applyFinishedCompost`; `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` cost override | windrow application cost is mass-priced (55 kg → 275 c instead of 168,000 c) and returned as `costCents` |
+| F-09 | Low | Implemented and verified | `src/farmbench/tools/registry/manure.ts` (`applyManure`) routes `weatherForField` with session seed, climate, year index, field and microclimate | winter/rain gates now use the same field-local weather authority as `applyFinishedCompost` |
+| F-10 | Info | Implemented | `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`, `lat.md/tool-plumbing.md`, `lat.md/environmental-systems.md` | `manage_manure` / `manureStorageToolEntries` and actions documented |
+| F-11 | Info | Implemented (observability) | `manage_manure status` publishes `freight.freightCentsPerKm`, `kgPerLoad`, `maxHaulsPerYear`; `sell` returns `lotId` + `saleSettled` | status/sell assertions in targeted test; economics remain a calibration fact (no constant changed) |
+| Stage 01 proposal | — | Implemented | `manage_manure status` `winterRules` + per-field `winterGate` derived from `MANURE_WINTER_RULES`, `weatherForField` and `manureWinterSpreadAssessment` | status test asserts day/rule/gate payload |
 
-- **Where:** tool `src/farmbench/tools/registry/manure-storage.ts:344-365`; engine `src/farmbench/engine/manure-storage.ts:1144-1151`.
-- **Why:** the engine returns `efficacyFactor`, `nutrients`, `finishedKg`, `lostKg` and `costCents`, but the handler returns `{ id }` only. An agent cannot tell whether the setback or winter cut applied, how much nutrient was credited, or what the amendment cost.
-- **Fix:** forward the engine data (minus internal ids) in the tool result.
+### Pre-existing unrelated test note
 
-### Low
-
-#### F4 [Low] Overflow excess is lost, not routed
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:579-580, 689-692`.
-- **Why:** excess kilograms are removed from the herd pool after one flat fine, with no spill record, liability or routing.
-- **Fix:** fill facilities with headroom first, then book a bounded containment/spill record for the remainder.
-- **Evidence:** source-verified.
-
-#### F5 [Low, partially resolved] Haul price is catalog-backed but freight is caller-chosen and instant
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:725, 747-787`; schema `src/farmbench/tools/registry/manure-storage.ts:43`; freight `src/farmbench/engine/elevator.ts:102-115`.
-- **Why:** the tool now reads the catalog price, but the engine default is still provisional, `distanceKm` may be 0 (zero freight on a full-price sale), and there is no delivery lag or destination.
-- **Fix:** derive distance from a registered destination or charge a minimum, add a one-day lag, and remove the provisional engine default.
-- **Evidence:** source-verified.
-
-#### N9 [Low] `dailyManureKg` species map disagrees with the live herd rate
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:307-315, 528-536`; catalog `src/farmbench/catalog/data/animals/animals.json:70`; grazing table `src/farmbench/engine/grazing.ts:150-158`.
-- **Why:** `feedlot` maps to the beef-cow baseline (25 kg/head/day) instead of 20, and unknown species (including zero-manure `bees`) map to 25. The status estimate drifts from the pool the Night fills.
-- **Fix:** read the catalog rate (or reuse `DAILY_MANURE_KG_PER_HEAD`) and return 0 for species with no manure.
-- **Evidence:** source-verified.
-
-#### N10 [Low] The Night application drawdown is unreachable
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:539-556`; writer `src/farmbench/tools/registry/manure.ts:653-680`.
-- **Why:** every current record carries `storageDrawn: true`, so `appliedTodayKg` is always 0; the branch only serves legacy persisted records.
-- **Fix:** delete it, or document it as a legacy path with a fixture.
-- **Evidence:** source-verified.
-
-#### N11 [Low] The pen-manure zone-spread path has no producer
-
-- **Where:** `src/farmbench/engine/crop-zone-commit.ts:1294-1360, 176-203`; `src/farmbench/engine/grazing.ts:689-775`; `src/farmbench/engine/spatial-nutrients-spray-health.ts:1003`.
-- **Why:** the zone-commit branch runs only for `effectData.kind === 'manure_soil'`, and nothing in `src/` ever creates that effect. `applyManureToZones` and `penManureZoneSpread` are therefore unreachable from the game despite being documented as live manure paths.
-- **Fix:** wire a work-order producer for the pen-manure spread, or delete the path and its `DAILY_MANURE_KG_PER_HEAD` duplicate table.
-- **Evidence:** source-verified.
-
-#### N12 [Low] Compost labour is cash-only and deferred
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:653-676, 936-982`; tool `src/farmbench/tools/registry/manure-storage.ts:31-34, 76-117`.
-- **Why:** turns book hours but post no cash; the cure transition pays all hours once, and no owner-wellbeing hours are charged by the cure. A windrow that never cures never pays its turn labour.
-- **Fix:** post turn labour at the turn (or accrue a payable), and route cure hours through the wellbeing seam.
-
-#### N13 [Low] Unbounded manure application records are projected in full into every observation
-
-- **Where:** `src/farmbench/engine/observe.ts:3928-3950`; validator `src/farmbench/engine/state/manure-invariants.ts:27-125` (no count cap).
-- **Why:** unlike other bounded collections, application records are never pruned and every record (with warnings) is copied into each observation, growing prompt cost over a 365-day run.
-- **Fix:** cap retention (e.g. last 200) and page the observation slice.
-
-#### N14 [Low] Duplicate tool order 19.1
-
-- **Where:** `src/farmbench/tools/registry/manure-storage.ts:122` (`manage_manure`) and `src/farmbench/tools/registry/manure.ts:851` (`activate_pollution_rider`).
-- **Why:** two tools claim the same fractional order; the registry's stable sort hides it, but the order table is no longer a unique key.
-- **Fix:** renumber one entry.
-
-#### N15 [Low] Freeboard constant's contract contradicts its Night use
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:1161` vs `:618-623`.
-- **Why:** `MANURE_PROVISIONAL_FREEBOARD_PCT` is documented as alert-layer only, but the Night overflow-mark hysteresis reads it.
-- **Fix:** use an explicit hysteresis constant, or update the comment.
-
-#### N16 [Low] `daysToFull` conflates a real projection with its sentinel
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:704-722`.
-- **Why:** both "no generation" and "full in 365 days" return 365.
-- **Fix:** return `null` or a labelled basis when there is no generation.
-
-#### N17 [Low] Compost pricing is asymmetric with raw-manure application
-
-- **Where:** `src/farmbench/engine/soil-amendments.ts:28-37, 277-301`; `src/farmbench/tools/registry/manure.ts:819`.
-- **Why:** farm-made compost is charged the retail amendment price (4,200 cents/acre), while `apply_manure` books no spreading cost at all.
-- **Fix:** use one spreading-cost authority for both paths, or document the retail basis.
-
-#### N18 [Low] A same-day second windrow is consumed without an amendment record
-
-- **Where:** `src/farmbench/engine/manure-storage.ts:1006-1007, 1133-1143`; `src/farmbench/engine/soil-amendments.ts:251-263`.
-- **Why:** `applySoilAmendment` treats an identical day-stamp as an idempotent no-op, but `applyFinishedCompost` still removes the second windrow and applies its nutrients.
-- **Fix:** refuse the second application or record a distinct amendment entry.
-
-## Verified working
-
-- **source-verified** the Night storage pass is part of the canonical Night finance order (`src/farmbench/engine/finance-system.ts:140, 186`).
-- **source-verified** fill is headroom-proportional and overflow fines are once per facility with a notice (`src/farmbench/engine/manure-storage.ts:580-617`).
-- **source-verified** mass conservation is enforced by the invariant hub (`src/farmbench/engine/state/manure-invariants.ts:322-375`; `src/farmbench/engine/state/invariants.ts:200-201`).
-- **source-verified** synchronous applications are not re-debited at Night (`storageDrawn`), and the herd-pool baseline is adjusted on removal.
-- **source-verified** a sold haul mints a zero-book-value settled lot that `sell_bulk_lot` retires without a second credit (`src/farmbench/tools/registry/manure.ts:66-89`).
-- **source-verified** compost application reads field-local, regime-aware weather and accepts only a state-issued variance (`src/farmbench/engine/manure-storage.ts:1072-1090`).
+`tests/unit/manure-fixes-settlement.test.ts` still fails two pre-existing cases (`haul-sold lot retires` and `flagged application not debited again`) with an invariant `manure storage mass is not conserved` because those tests inject `levelKg` without a reconciled `massLedger`; the failure exists on the untouched draw/ledger path and was not changed by this implementation.

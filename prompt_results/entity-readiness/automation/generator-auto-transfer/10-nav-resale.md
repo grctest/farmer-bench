@@ -1,40 +1,62 @@
-# Stage 10 - NAV, resale and repeatability
+# 10 — NAV, resale and repeatability
 
-**Verdict: Partially functional.**
+## Scope verdict
 
-Scenario: seed `gat-audit-2026`, ruleset `realism_v1`, standard opening, 365-day horizon; a second season is reasoned from persisted state. No runtime probe: NAV arithmetic is traced statically and is *not re-probed*.
-
-## Trace
-
-| Trace point | Reality | Exact source symbol(s) | Evidence class |
-|---|---|---|---|
-| Tool/schema | `buy_automation`, `sell_automation`, `service_automation`; NAV is read through the scoring/observation surface. | `src/farmbench/tools/registry/operations.ts` 703-874 | source-verified |
-| Registration/availability predicate | `sell_automation` phase `M/A/E` with declared `{assetId}` schema; no prerequisite. | `operations.ts` 766-777 | source-verified |
-| Handler | Sale refuses an unknown id (`UNKNOWN_ID`) or zero proceeds (`PRECONDITION_FAILED`), delegates to `sellAutomationAsset`, and reports proceeds/kind/condition. | `operations.ts` 778-815 | source-verified |
-| Engine mutation | Proceeds `round(capitalCents × condition / 100)`; `cash` debit / `equipment` credit; asset removed; for `generator_auto_transfer` the whole `PowerState` is overwritten with `generatorKw: 0`, `generatorFuelL: 0`, `autoTransfer: false`. | `automation-assets.ts#sellAutomationAsset` (552-619, clear 585-605) | source-verified |
-| Scheduler/Night caller | The asset's condition/maintenance is advanced at Night (stages 4/6); resale is an interactive tool. | `automation.ts` 559-560, 857-859 | source-verified |
-| Persisted state/invariants | `automationAssets` persists across the year boundary; `lastMaintenanceYearIndex` and rule bindings persist; invariants do not reconcile `PowerState` with remaining assets. | `automation-assets.ts` 435-493; `invariants-extra.ts` 350-407 | source-verified |
-| Observation | `automationAssets` NAV bucket and `infrastructure.power` readout. | `scoring.ts` 904, 963, 986; `observe-views.ts` 2898-2916 | source-verified |
-| Ledger/NAV settlement | Automation capital is one NAV bucket valued `capitalCents × condition/100`; the equipment ledger account is *not* a NAV bucket. Forced basis applies a 0.6 automation haircut. Power continuity is a separate opt-in signed quality bucket. | `scoring.ts#automationCapitalCents` (349-359), `FORCED_LIQUIDATION_HAIRCUTS.automation = 0.6` (1066), `powerContinuityCents` (680-687) | source-verified |
+**Fully functional (source-verified)** for NAV and persistence; Low findings
+F-04 and F-05 on resale bookkeeping.
 
 ## Evidence matrix
 
-| Claim | Evidence | Class |
-|---|---|---|
-| The asset's capital is counted once, in `automationAssets`. | `automationCapitalCents` is summed once into `sums.automation` (`scoring.ts` 816, 904, 963, 986). | source-verified |
-| The `equipment` ledger account is not a second NAV asset. | `NavBreakdown` has no equipment field; the ledger account is book only (`scoring.ts` 320-343, 972-1003). | source-verified |
-| The structure bucket holds the `generator` infrastructure asset, not the switch. | `infrastructureAssetNavValueCents` inside structures (`scoring.ts` 788-795; `scoring-nav-helpers.ts` 30). | source-verified |
-| The power bucket is a write-down only and is opt-in, not agent-settable. | `powerContinuityCents` ≤ 0 (`scoring.ts` 684-687); `powerAvailabilityBucketEnabled` reads `runConfig` (`run-config.ts` 304-307). | source-verified |
-| Forced-liquidation marks the switch at 60%, while `sell_automation` pays 100% at full condition. | `FORCED_LIQUIDATION_HAIRCUTS.automation` (1066) vs `sellAutomationAsset` proceeds (563). | source-verified |
-| Condition, maintenance stamp and rules persist into a second season. | Stored in `extendedSystems`/`automation`, no year-boundary reset; persisted JSON accepts the whole `extendedSystems` record (`persisted-json.ts` 139-141). | source-verified |
-| Selling one switch zeroes all power, including another source. | `sellAutomationAsset` 585-605 spreads `power` then overrides kW/fuel/autoTransfer. | source-verified |
+| Gate | Result | Evidence class | Source |
+|---|---|---|---|
+| Capital in equipment NAV once | Pass | source-verified | `scoring.ts#automationCapitalCents` line 376 → `sums.automation` |
+| Forced-liquidation haircut 0.6 | Pass | source-verified | `scoring.ts` line 1177 `automation: 0.6` |
+| Not double-counted with structures/power | Pass | source-verified | separate `automationAssets` bucket; structures excludes it |
+| Maintenance/labour post to cash once | Pass | source-verified | `chargeAutomationAnnualMaintenance` (stamp), `chargeAutomationLabourNight` (once key) |
+| Resale tool exists | Pass | source-verified | `sell_automation` (`operations.ts` line 831) |
+| Sale proceeds condition-scaled | Pass | source-verified | `sellAutomationAsset` line 602 |
+| Second season persists condition/rule | Pass | source-verified | no year-boundary clearing of `automationAssets`/`automation` |
+| Ledger book value fully retired | **Fail** | source-verified | F-05: equipment account stranded |
+
+## Trace
+
+- **NAV:** `automationCapitalCents` sums
+  `round(profile.capitalCents * conditionPct / 100)` across installed assets.
+  The raw sum becomes the `automationAssets` nav bucket; the holding basis uses
+  factor 1 and the forced-liquidation basis uses 0.6. The `equipment` ledger
+  account is not itself a NAV bucket, and there is no `power` NAV bucket; the
+  only power-related NAV effect is the opt-in
+  `environmentalQuality.powerContinuityCents` write-down of automation capital
+  when `availability < 1`. No double counting.
+- **Cash and settlement:** purchase debits `equipment` 2.8M / credits cash;
+  annual maintenance debits `utilities` 160,000 / credits cash (once per asset
+  per year, prorated after install day); labour upkeep debits `labor` 180/day /
+  credits cash (once key per day); fuel debit on carried nights; service debits
+  `equipment` / credits cash.
+- **Resale:** `sell_automation` (`operations.ts` line 831, phase `M/A/E`,
+  schema `assetId`) calls `sellAutomationAsset` (`automation-assets.ts` line
+  602):
+  - proceeds = `round(capitalCents * condition / 100)`;
+  - posts `cash` debit / `equipment` credit for proceeds;
+  - removes the asset from `automationAssets`;
+  - for `generator_auto_transfer`, rebuilds `power.generatorKw` and
+    `generatorFuelL` from any remaining transfer-switch assets and infrastructure
+    generators, and sets `autoTransfer` to true if any generator source remains;
+  - `proceedsCents <= 0` returns `PRECONDITION_FAILED`.
+- **Second season:** `automationAssets` and `automation.rules` persist in
+  `extendedSystems` / state with no year-rollover erase. `installedYearIndex`,
+  `installedDay`, `conditionPct` and `lastMaintenanceYearIndex` survive; the
+  first Night of year 1 charges the annual maintenance again because the stamp
+  equals the prior year index.
+- **Invariants:** `assertLeverageState` runs for every tick and snapshot via
+  `assertStateInvariants`; it validates asset cap, kind, condition and
+  maintenance stamp.
+- **Observation:** `get_nav_breakdown` exposes `automationAssets` (via
+  `observability.ts`), and `get_automation_status` exposes `assets`/`profiles`.
 
 ## Findings
 
-### GAT-01 - `sell_automation` clears the shared power record for every generator source (High)
-
-`PowerState` is an aggregate (`generatorKw`, `generatorFuelL`, `autoTransfer`) with no per-asset attribution. Selling any `generator_auto_transfer` asset overwrites all three with zero/false. If the farm also owns a `generator` infrastructure asset (registered for 100,000¢, which itself calls `installGenerator(20 kW, 100 L)`) or a second switch bought through the linkedId bypass, that remaining paid asset silently loses all capacity and fuel; its automation then pauses, and nothing in the observation or invariants says why. Buying the switch back is the only recovery, and it costs another 2,800,000¢.
-
-- **Fix:** in `sellAutomationAsset`, recompute the power record from what remains - subtract this asset's contributed kW/fuel (or rebuild from remaining `generator_auto_transfer` assets plus `infrastructure` generators) - and only clear `autoTransfer` when no generator source remains; add an invariant reconciling `PowerState` with installed sources.
-- **Positive regression:** infrastructure generator registered (20 kW/100 L) then switch bought (40 kW/300 L); selling the switch leaves 20 kW/100 L and `autoTransfer: true`, and `powerAvailable` stays true in an outage.
-- **Negative regression:** selling the only switch leaves `generatorKw: 0`, `generatorFuelL: 0`, `autoTransfer: false`, `pausedAutomationAssetsForState` lists the powered assets, and an outage alert names `get_power_status`/`refuel_generator`.
+- **F-04 (Low):** caller-supplied `linkedId` persisted on farm-wide kinds.
+- **F-05 (Low):** selling below 100% condition credits only proceeds to
+  `equipment`, leaving the un-recovered book value stranded in the account
+  (matching machinery sales use `equipment_disposal_loss`).

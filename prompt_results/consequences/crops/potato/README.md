@@ -1,35 +1,126 @@
-# Consequence audit — potato (`potato`)
+# Consequence audit — potato
 
-Scope: the `potato` stand (catalog plant Mar 25–May 5, optimum Apr 5–25; 1,350 GDD at 7.2/29 °C base/upper; final-planting day 140), the crop-scoped machines `potato_planter_4row`/`potato_harvester_2row`, a solanaceous predecessor stand on a dynamic `fieldId`, the contract/specialty outlets `processor`/`food_hub`/`direct_csa` (plus the `ware_potato` programme), and the dynamic cellar/cure lot id.
+Audit of what happens after potatoes are planted outside their window, left
+unharvested through late blight and frost, bruised by rough digger handling,
+cured or stored badly, or rejected by the specialty/contract buyer.
 
-## Run identity
+Re-derived from the current `src/` and `lat.md/` tree on **2026-12-29** for
+`prompts/consequences/crops/12-potato.md`. Every claim below was re-read from
+current source first; prior `prompt_results/` were treated as historical leads
+only and cannot prove current reachability or behaviour. No `prior/` or
+`probes/` directory exists in this folder.
 
-| Item | Value |
+## Run identity and method
+
+| Field | Value |
 |---|---|
-| Prompt | `prompts/consequences/crops/12-potato.md` |
-| Seed | `1` declared; repeats `2`/`3` declared, not executed |
-| Ruleset | `standard` per the audit contract (the codebase's only persisted ruleset literal today is `realism_v1`; opening realism zones are unconditional, see caveat) |
-| Opening scenario | Canonical opening: one leased 40-acre field `F-001` with a two-strip zone layout; no potato stand at opening |
-| Opening NAV | 35,110,638¢ holding basis (committed reference artifact, seed 1, `docs/reference/scripted-year-baseline.json`) |
-| Observability / livestock detail | `full` / `herd` |
-| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
-| Horizon | 365 days; 730-day reasoning for rotation/pathogen and year-boundary claims |
-| Realism variant | `realism_v1` for zone/weather seams |
-| Runtime probing | **Not re-probed.** No dispatcher probe was authorized; no tests, lint, typecheck, `lat check`, full checks or live providers were run. |
+| Seed | 1 (repeat seeds 2, 3) |
+| Ruleset | `standard` |
+| Opening scenario | default 365-day farm (730-day for rotation/pathogen and year-boundary claims) |
+| Observability | `full` |
+| Livestock detail | `herd` |
+| Perturbation | `baseline` |
+| Difficulty | `standard` |
+| Stance | `pragmatist` |
+| Horizon | 365 days (730-day for rotation/pathogen/year-boundary) |
+| Realism seam | `realism_v1` for zone/weather seams |
 
-Evidence classes used below: **source-verified** (read from `src/`), **committed-artifact** (catalog JSON, lat.md, committed reference artifacts), **runtime-probed** (none in this audit), **historical** (prior `prompt_results/` text, used only as a lead).
+Evidence classes used in every document:
+
+- **source-verified** — symbol, branch and caller chain read in the current tree.
+- **committed-artifact** — persisted catalog data / schemas read from the repo.
+- **runtime-probed** — not used in this pass (no dispatcher probe was authorized or run).
+- **historical** — prior `prompt_results/` only; not proof.
+
+Runtime behaviour **was not re-probed**: no tests, lint, typecheck, `lat check`,
+full checks, live providers or fixed-seed dispatcher probe were run. All
+conclusions are source-derived or catalog-derived; a source-derived calculation
+can prove a timing/impossibility gap but cannot prove that a fixed-seed
+dispatcher call succeeds end-to-end.
 
 ## Overall verdict
 
 **Partially functional.**
 
-**Technical-support result: Partially functional.** The potato consequence chain is real in the whole-field path: a planted stand, weather/rotation-driven late-blight pressure, harvest cure/grade and storability, nightly cellar rot with bounded loss, paid clamp protection, frost exposure of stored roots, a mandatory next-season plow, contract-gated sale, and single-post settlement all exist with live callers. It is not fully functional because (a) the unconditional opening zone layout routes the field through the zoned crop path, which never computes potato blight pressure or the whole-field pest/water/nutrient quality and never stamps bruise/stone dockage at harvest; (b) an unharvested potato season writes no carry-over marker and the marker family has no planting-row writer; (c) the strict contract gate contradicts the published "0.8x fallback / no hard gate" observation and names a non-existent enabling tool; (d) a mature potato stand is exempt from frost kill and in-ground rot; (e) curing is a stamped number rather than a process; and (f) post-harvest grading and the `ware_potato` programme can upgrade a sample lot past its persisted grade.
+- **Technical support — substantively implemented, with concrete gaps.**
+  Potato identity (`CROP_IDS`, `potato.json`, `SPECIALTY_CROP_IDS`,
+  `seedPopulationForCrop`), the Mar 25–May 5 planting window / Apr 5–25 optimum
+  with the 7.2 °C seedbed gate, day-140 final-planting void, calibrated late
+  slope, crusting/replant triggers, frost kill, late-blight pressure and timing
+  grade, cure/storability outcome, nightly root decay, cellar rot share, root
+  holding window, grade discounts, outlet refusal matrix, storage/re-cure
+  plumbing, ledger and NAV hooks all resolve in current source and have live
+  callers. Crop-scoped `potato_planter_4row` / `potato_harvester_2row` are
+  enforced through `headerCoversCrop` / `harvestImplementCoversCrop` where a
+  scoped machine is bound.
+- **Economic result — source-derived only; not re-probed.** The per-cwt cash
+  chain is reconstructable from the catalog 1,200 ¢/cwt base and the grade /
+  contract / storage factors, but no fixed-seed economic outcome was observed.
+  The 0.8x `CONTRACT_FALLBACK_FACTOR` applies to a potato lot without an open
+  forward contract, and a potato lot without a signed forward contract is
+  refused `NO_CONTRACT` at `sell_spot` (`CONTRACT_SALE_STRICT_CROPS`).
+- **Material gaps** (see [findings-and-fixes.md](findings-and-fixes.md)):
+  unharvested potato leaves no year-boundary history marker and no plow
+  obligation (F1); the washing/grading post-harvest line can launder a
+  blighted/sample potato to grade `A` (F2); the generic-digger bruise overlay
+  is unreachable (F3); a signed `ware_potato` specialty contract does not clear
+  the 0.8x harvest contract fallback (F4); the cure window is descriptive
+  rather than an actionable process (F5); root lots take no shared-cellar
+  mixing spoilage (F6); the outlet refusal matrix runs only on specialty
+  settlement (F7); potato's catalog harvest window is never enforced (F8); a
+  pre-frost forecast alert is not pushed (F9); the contract-fallback alert
+  points at the forward-contract tool for the specialty programme (F10).
 
-**Economic result: Partially functional, with material distortion.** At catalog inputs a potato acre grosses 550 cwt × 1,200¢ = 660,000¢ ($6,600) at the yield ceiling, with a provisional 18% yield band ($5,412–$7,788), against 61,600¢/ac seed ($616; 2,200 lb × 28¢), a 20%-of-gross harvest-cost term, $26,000 + $68,000 machine capital (or $585 + $1,530/month lease), and a root-store capital quote of 475¢/bu-equivalent (about $87,000 for a 10-acre crop and $348,000 for a 40-acre crop at ceiling yield, because the auto-created store is sized at 2× the lot). Unsigned potato cannot be sold at all through the ordinary outlets: spot, direct and specialty settlement all route through `settledLotPriceCents`, which hard-refuses strict crops without a buyer record (specialty settlement passes only when its own signed contract id is supplied), while harvest still books the 0.8 fallback value. The direct channels differ materially (direct/CSA +22%, food hub +8% and requires `local_csa`, spot 0%). These are catalog-derived bands, not realized outcomes.
+## Gate verdict summary
+
+| Gate | Verdict | Headline |
+|---|---|---|
+| 1 Triggerable and reachable | Partially functional | Planting, spray, harvest, storage and sale reach the modelled paths; digger-bruise and cure-skip are not reachable as distinct actions. |
+| 2 Immediate and stateful | Partially functional | Stand, blight pressure, grade, storability, cellar rot and live bruise persist; the digger/stone bruise stamp is not applied. |
+| 3 Progressive and bounded | Partially functional | Blight, frost, cellar and storage decay are bounded and monotone; unharvested carry-over and root mixing do not progress. |
+| 4 Propagating | Partially functional | Blight/solanaceous pressure reaches the field and harvest lot; unharvested history and shared cellar mixing do not propagate. |
+| 5 Persistent | Partially functional | Stand, storage quality, plow flag, history and receivables survive tick/year boundaries; unharvested potato leaves no history marker. |
+| 6 Observable and actionable | Partially functional | Spray-window, handling-risk, plow, clamp-overrun, root-holding, contract-fallback alerts and the field cure forecast exist; no pushed pre-frost or harvest-window alert for potato. |
+| 7 Recoverable at real cost | Partially functional | Replant, paid clamp protection, grading, termination and cull/refusal exits exist; no distinct cure action and grading can over-restore value. |
+| 8 Valued and refused correctly | Partially functional | Grade/storability flow into `settledLotPriceCents` everywhere; outlet refusal matrix runs only on specialty settlement; post-harvest grading can upgrade a sample lot. |
+| 9 Settled and durable | Fully functional (source) | Ledger postings, once-keyed disposal/settlement, NAV and invariants exist on the live paths; no double-post path found in source. |
+| 10 Repeatable and economical | Partially functional | Mandatory next-season plow is enforced at planting for a harvested potato; an unharvested potato creates neither the plow flag nor the history marker. |
+
+Separate technical-support and economic results:
+
+- **Technical support:** all 25 prompt anchors resolve in the current tree; the
+  live potato chain is wired through `crop-completion-harvest`, `crop-quality`,
+  `agronomy`, `storage` and `markets-specialty`.
+- **Economic result:** not measured. Source-level factors are bounded, but no
+  fixed-seed NAV or cash delta was recorded.
 
 ## Coverage caveats
 
-- No runtime probe was authorized, so no dispatcher success, no 365/730-day run and no seed 2/3 result is claimed. The two v6 persona-lens registries contain no potato lens, so there is no committed potato counterfactual artifact.
-- `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md` and `lat.md/tools.md` were read in full; the remaining top-level `lat.md/` design docs were read/search-traced where they name potato, root storage, rotation, scheduling, scoring or contracts. `lat.md/tests/**` and `lat.md/.cache/**` were excluded. Web-client/operator-dashboard UI depth was not re-read beyond its design index.
-- Realism zones are attached to the opening field unconditionally (`src/farmbench/engine/scenario.ts#attachRealismZonesToField`: "Realism zones are unconditional"). The zoned-vs-whole-field asymmetry in F1 is therefore load-bearing for the standard opening, not an edge mode.
-- Prior reports under this folder are **historical** only; they were re-read as leads after the source trace and are reconciled in `findings-and-fixes.md#resolved-since-prior-audit`.
+- No runtime probe, test, lint, typecheck, `lat check`, full check or provider
+  call was run. Every conclusion is source- or catalog-derived.
+- Dynamic ids (`fieldId`, `lotId`, `machineId`) are read from persisted state;
+  no id is invented here.
+- Catalog `equipmentId` (`potato_planter_4row`, `potato_harvester_2row`) is
+  distinguished from the dynamic `machineId` instance.
+- Blight, bruise, cure, cellar and outlet magnitudes are provisional engine
+  values (catalog `provenance.confidence: low` for most potato fields); they are
+  reported as implemented, not as calibrated agronomy.
+- `prompt_results/entity-readiness/crops/potato/` and
+  `prompt_results/agent-environmental-readiness-v2/potato-late-blight-wet-canopy-farmer/`
+  are historical and were not used as proof.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)

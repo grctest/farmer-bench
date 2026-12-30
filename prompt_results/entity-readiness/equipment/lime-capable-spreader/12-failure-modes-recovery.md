@@ -1,36 +1,60 @@
 # Stage 12 — Failure modes and recovery
 
-**Stage verdict: Fully functional.** Evidence: source-verified. No runtime probe.
+**Status: Partially functional (source-verified).** Every guard is specific and
+non-destructive and names a next enabling tool. One gap: a lime order that cannot
+bind an unconfigured spreader may fall through to `phase_capacity` queuing rather
+than the `IMPLEMENT_INCOMPATIBLE` refusal (F04), which is a misleading recovery
+path.
 
-Each forced guard has a specific, registered, non-destructive code with an enabling tool: late lead (`LEAD_TIME_EXCEEDS_HORIZON`), no kit (`LIME_SPREADER_REQUIRED`), no lime (`INSUFFICIENT_INVENTORY`), mud/frost/lightning (`WORK_WINDOW_*`/`TRAFFICABILITY`), unqualified/exhausted operator (`NO_OPERATOR`/`OPERATOR_EXHAUSTED`/`NOT_CERTIFIED`), dry tank (`FUEL_RESERVE_INSUFFICIENT`/`FUEL_RESERVE_LOW`), grounded/overdue/undelivered machine (`MACHINE_OUT_OF_SERVICE`/`DUE_SERVICE`/`MACHINE_NOT_DELIVERED`), cold start (`MACHINE_COLD_EXPOSURE`, `lay_up_machine`), rejected quote (`INSUFFICIENT_CASH`, `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`) and sale (`LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE`). Invariants run on all post-invoke state; no cash mint, asset duplication, half-applied lime or stranded charged order was found in source.
+## Guard matrix (all source-verified)
 
-## Evidence matrix
+| Forced failure | Observed code | Non-destructive? | Next enabling tool |
+|---|---|---|---|
+| 7-day lead not cleared | `MACHINE_NOT_DELIVERED` (binding); `LEAD_TIME_EXCEEDS_HORIZON` (ordering too late) | yes | wait / `buy_machine` |
+| No kit where 400 kg required | `LIME_SPREADER_REQUIRED` at booking; `IMPLEMENT_INCOMPATIBLE` at dispatch | yes | `configure_machine` |
+| No lime inventory | `INSUFFICIENT_INVENTORY` with requested/reserved/available | yes | `place_input_order` / `get_inventory` |
+| Mud / untrafficable | work-window `TRAFFICABILITY` block; `trafficOverride` priced | yes | `manage_work_windows` / wait |
+| Frost | `FROZEN_GROUND` pause + notice | yes | resume / wait |
+| Unqualified operator | `OPERATOR_EXHAUSTED`, `NO_OPERATOR`, `INSUFFICIENT_SKILL` | yes | `manage_workforce` |
+| Dry tank | order paused 'machine refuel — tank dry' | yes | `refuel` |
+| Grounded machine (<40) | `MACHINE_OUT_OF_SERVICE` / paused order + `MACHINE_GROUNDED` | yes | `repair_machine` |
+| Overdue service | `DUE_SERVICE` at bind; `SERVICE_DUE` notice at Night | yes | `schedule_maintenance` |
+| Cold start | `MACHINE_COLD_EXPOSURE` loss + cold risk feeds breakdown cap | yes | `lay_up_machine` |
+| Rejected repair quote | `MACHINE_AT_FULL_CONDITION`, `REPAIR_ALREADY_PENDING`, `OPERATOR_EXHAUSTED`, `INSUFFICIENT_SKILL` | yes | `repair_machine` retry |
+| Rejected sale | `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`, `MACHINE_IN_USE` | yes | `release_lien` / `cancel_work_order` |
+| pH above ceiling | `LIME_AGRONOMIC_WINDOW_CLOSED` | yes | do not apply |
+| No spreader owned | `LIME_SPREADER_REQUIRED` (`enablingTool: buy_machine`) | yes | `buy_machine` |
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `tools/tool-codes.ts#TOOL_RESULT_CODES`/`#CANONICAL_TOOL_ERROR_CODES`/`#DOMAIN_REJECTION_CODES` | source-verified | All emitted literals registered; refusals classified `rejected`, not `HARNESS_ERROR`. |
-| Reachable | Pass | handler refusal branches (Stage 2–11) | source-verified | State unchanged on rejection; enabling tool supplied. |
-| Executed | Pass | `runner/dispatcher.ts#invokeToolCore` | source-verified | Validation/normalization/idempotency before invoke; three-strike call lock. |
-| Effective | Pass | `assertStateInvariants` at dispatcher line 1620 | source-verified | Post-invoke state validated; invariant violation rejects the call. |
-| Observable/recoverable | Pass | `observe-alerts.ts` enabling-tool map (4408–4437), `withActivationView` | source-verified | `activate_work_order`, `repair_machine`, `refuel`, `lay_up_machine`, `get_soil_status`, etc. |
-| Settled/durable | Pass | `invokeBatch` per-call atomicity (CHANGELOG line 35), no batch rollback | source-verified | One rejection does not discard others; no half-apply. |
-| Repeatable/economical | Pass (technical) | idempotency key + replay markers | source-verified | Retries safe; economics not claimed. |
+Invariants: `assertStateInvariants` runs on the post-invoke state in
+`src/farmbench/runner/dispatcher.ts` (line 1660) for every tool call, so a
+rejected call cannot leave a malformed state. The ledger's once-key guards stop
+double-posting on retry.
 
-## Complete trace
+## Recovery paths
 
-- **Public tool/action + exact schema.** All guards are reachable through the documented tools (`buy_machine`, `lease_machine`, `apply_lime`, `activate_work_order`, `repair_machine`, `lay_up_machine`, `draw_machine_from_layup`, `sell_machine`, `relist_machine_auction`, `schedule_maintenance`, `refuel`, `get_observation`).
-- **Registration and availability.** `tool-codes.ts` registers `LIME_SPREADER_REQUIRED` (312), `LIME_AGRONOMIC_WINDOW_CLOSED` (670/909), `INSUFFICIENT_INVENTORY` (264), `LEAD_TIME_EXCEEDS_HORIZON` (302), `MACHINE_NOT_DELIVERED` (320), `NO_OPERATOR` (352), `NO_COVERED_STORAGE` (617), `SHED_FAILED` (630), etc.; `toolStatusForCode` maps them to `rejected`.
-- **Handler.** Representative non-destructive branches: `buy_machine` late lead (970–985) and insufficient cash (1146–1156) return `{state, code, data}`; `createLimeWorkOrder` inventory/spreader/pH checks return the original state; `activateOperationWorkOrder` line 173–226 and 273–316 refusals; `repair_machine` insufficient cash (342–351); `lay_up_machine` codes (1568–1627); `sell_machine` leased/lien/in-use (1478–1519).
-- **Engine mutation.** `applyLimeWorkOrder` throws if inventory short (734–738) rather than half-applying; `applyCropWorkOrderCompletion` catch in scheduler fails settlement safely (2697–2704); queued orders carry `queuedReason` and actionable `enablingTool`.
-- **Scheduler/Night caller.** `pauseWorkOrder` + `autoResumeDecision` for operator/weather/fuel pauses; `MACHINE_BREAKDOWN` alert names both `repair_machine` and `activate_work_order`; `FUEL_RESERVE_LOW` names `refuel`; over-21-day paused orders auto-cancel; repair completion resumes only the persisted `repairResumeWorkOrderIds`.
-- **Persisted state and invariants.** `session.idempotency`, `callIdFingerprints`, replay markers in `programsState.applications`, ledger once-keys; `assertStateInvariants` + `assertNoCatalogReferences` post-invoke.
-- **Observation/alert.** `get_observation` alerts/deadlines carry `enablingTool`; phase-lock rejections report `lockedUntilPhase`; `withActivationView` annotates proposals with `workOrderStatus` and enabling tool.
-- **Ledger/NAV settlement.** Rejections produce no ledger posting; successful retries post once via once-keys/replay markers; idempotent replay returns the stored machine without re-debiting cash.
-- **Exact source symbols.** `src/farmbench/tools/tool-codes.ts`; `src/farmbench/runner/dispatcher.ts#invokeToolCore` (1084+, 1346–1381, 1618–1639); `src/farmbench/engine/observe-alerts.ts` (4408–4437); `src/farmbench/tools/registry-work-orders.ts#maybeActivateCropWorkOrder`; `src/farmbench/engine/scheduler/carry-over.ts#autoResumeDecision`; `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder` (734–738).
-- **Evidence class.** source-verified; no runtime probe.
+- Blocked order → pause with `resume_work_order` or automatic
+  `autoResumeDecision`; cancel by `cancel_work_order` (no cash mint).
+- Overdue/grounded machine → `repair_machine` (dealer/yard/express) or
+  `schedule_maintenance`; a repaired machine auto-resumes its paused orders via
+  `repairResumeWorkOrderIds`.
+- Laid up → `unlay_machine` (same 8,500¢ price).
+- Cold/insufficient cash service → `MAINTENANCE_DEFERRED` notice, no partial
+  posting; cash top-up then retry.
+- Dry tank → `refuel` from the 2,000 L yard tank or the pump; the order resumes.
 
-## Findings / resolved
+## Gaps / risk
 
-- No open finding unique to this stage. Note that LIME-02's "warning not gate" is a design choice documented in `lat.md/machinery-labor.md` line 67, not a guard failure; LM-BIND-LIME queues a non-destructive but mislabelled order (Stage 3).
+- **F04 (Medium):** when `apply_lime` is called without a pre-configured
+  spreader, `bindRunnableCropWorkOrder` has no lime branch (unlike spray/harvest)
+  and falls through to `phase_capacity` queuing instead of a specific
+  `IMPLEMENT_INCOMPATIBLE`. An agent sees a misleading "capacity" reason and may
+  wait for a slot that never makes the spreader bindable.
+- **F02 (High):** no hopper-empty path exists to fail safely — the hopper is not
+  a real buffer, so there is no `HOPPER_EMPTY` refusal/refill queue.
 
-Back to the [pack index](README.md).
+## Positive / negative regressions proposed
+
+- Positive: `apply_lime` with a kitted spreader configured on a 75 hp tractor and
+  lime in stock activates; a kit-less spreader returns `LIME_SPREADER_REQUIRED`.
+- Negative: binding a 74 hp tractor returns `IMPLEMENT_INCOMPATIBLE`; a filled
+  hopper cap test must refuse a pass above 400 kg.

@@ -1,41 +1,55 @@
-# Stage 6 — Operation, capacity, buffers and refuel
+# 06 — Operation, capacity, buffers and refuel
 
-**Stage verdict: Fully functional**
-**Evidence class: source-verified** (static). No runtime probe was performed; no dispatcher success is claimed.
-
-## Scenario / provenance
-Seed / ruleset / opening scenario / horizon: **none used** (source-only). The roller carries no seed/grain buffer; the consumable is diesel drawn from the tractor's tank.
-
-## Requirement
-120 c/L + 15 c delivery, 2% at 500 L / 5% at 1000 L, 5 L reserve enforced before an order starts; work-rate from service hours and condition drives ac/h and engine hours; partial fields stop at capacity; dry tank queues refuel rather than silently completing.
+**Verdict: Fully functional (source-verified)**
 
 ## Evidence matrix
 
-| Gate | Verdict | Source symbol | Evidence |
-|---|---|---|---|
-| Diesel 120 c/L | Pass | `fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L=120` (22) | Fallback quote basis. |
-| Delivery 15 c/L | Pass | `fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L=15` (24) | Added to base in `fuelDeliveryCostCents` (52-54). |
-| Bulk 2%/5% | Pass | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS` (16-19), `#fuelBulkDiscountRate` (27-35) | 1000 L→5%, 500 L→2%, no stacking. |
-| 5 L reserve before start | Pass | `machinery.ts#FUEL_TANK_RESERVE_L=5` (1400), `#fuelBurnAgainstReserve` (1493-1510), `machine-capability.ts:292-316` | `usable = tank - 5`; burn beyond usable stalls the order; capability verdict refuels/refuses at reserve. |
-| Work-rate drives hours/ac | Pass | `machinery.ts#machineWorkRateFactor`, `#machineHoursUntilService`, `registry-work-orders.ts:616-707` | Condition band + service countdown feed progress; capacity from catalog width/speed; partial fields stop at stored capacity boundary. |
-| Dry tank queues refuel | Pass | `machinery-system.ts:511-516,588-599`, `observe-views.ts:4932` | Dry draw pauses the order with reason `machine refuel — tank dry`; observation says "call refuel, then activate_work_order with machine_id and operator to resume". |
-| Live pricing callers | Pass | `tools/registry/storage.ts#fuelDeliveryCostCents` (680), `machinery-logistics.ts` (1013,1263,1364), `power-system.ts:375`, `automation-effects.ts:879` | Delivered-fuel tools post the computed amount; not inert constants. |
+| # | Check | Source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| 1 | Diesel base 120¢/L + 15¢ delivery | `DIESEL_PRICE_CENTS_PER_L = 120`, `FUEL_DELIVERY_FEE_CENTS_PER_L = 15` (`fuel-pricing.ts`); `dieselQuoteCentsPerL` (`machinery.ts`) | source-verified | PASS |
+| 2 | Bulk discounts 2% at 500 L, 5% at 1000 L | `FUEL_BULK_DISCOUNT_TIERS` (`fuel-pricing.ts`) | source-verified | PASS |
+| 3 | 5 L reserve enforced before an order starts | `FUEL_TANK_RESERVE_L = 5`, `machineCapabilityVerdict` `fuelTankL <= FUEL_TANK_RESERVE_L` → `FUEL_EMPTY` (`enablingTool: 'refuel'`), `fuelBurnAgainstReserve` | source-verified | PASS — enforced on the tank-bearing unit (the tractor); the roller has no tank (`fuel_capacity_l: null`) |
+| 4 | Roller has no onboard tank and cannot refuel | `refuel` handler `catalogEntry.fuel_capacity_l === null` → `POWER_UNIT_REQUIRED` | source-verified | PASS — explicit refusal naming the tractor, no state change |
+| 5 | `machineFuelBurnL` runs before the pass | `machineFuelBurnL(hours, rateLPerHour, fuelUplift)` in `createMachinerySystem` | source-verified | PASS — the power unit burns; burn uses `dieselQuoteCentsPerL` at the ledger step |
+| 6 | `machineWorkRateFactor` drives ac/h and hours | `scheduler/index.ts` `productiveHours = hours × machineWorkRateFactor(machine.condition) × (attachment factor) × (1 - slip)` | source-verified | PASS — condition scale applied to the roller (attachment condition) |
+| 7 | Capacity from the 6.1 m width | `resolveOperationPlan` → `planOperation` (no published `acres_per_hour`, so width × speed × 0.8) | source-verified | PASS — `areaRateAcH` is derived from the 6.1 m implement |
+| 8 | Partial fields stop at the stored capacity boundary | `advanceWorkOrder` (`remainingAcres = hours × areaRateAcH`), `progressPct = doneAcres / acres × 100` | source-verified | PASS — a single tick only advances what the window allows; the order stays open |
+| 9 | Dry tank queues/pauses, does not silently complete | `createMachinerySystem` dry branch → `pauseWorkOrder(..., 'machine refuel — tank dry', ...)` | source-verified | PASS |
+| 10 | Fuel delivery/ordering path | `orderYardFuel` (`refuel` with no machineId), `schedule_delivery` | source-verified | PASS |
 
-## Complete trace
-- **Public tool/action + schema:** `refuel` / delivered-diesel tools in `machinery-logistics.ts` and `storage.ts`; `activate_work_order` to resume a paused order; `get_machinery_status` exposes `fuelTankL`, `usableFuelL`, `lowFuelReserve`, `fuelReserveL`.
-- **Registration / availability predicate:** refuel tools phase M/A/E; reserve gate in `machineCapabilityVerdict`.
-- **Handler:** refuel computes `fuelDeliveryCostCents(shortfall, dieselCentsPerL)` and stamps `fuelTankL`, `winterDiesel`, `coldStartRiskPct`; machinery-system draws fuel on progress.
-- **Engine mutation:** `fuelTankL`, `engineHours`, `condition` (via wear), work-order pause/resume.
-- **Scheduler/Night caller:** `machineFuelBurnL` from machinery-system pass (404-408) with terrain/fuel-quality uplifts; dry/frozen/grounded pauses at 531-601.
-- **Persisted state / invariants:** machine fuel and hours, work-order status/pause reason; invariants post-invoke and at tick boundaries.
-- **Observation / alert:** `lowFuelReserve` status, `observe-views.ts:4932` refuel instruction, fuel-reserve notices (`applyFuelReserveNotices`, machinery-system.ts:668).
-- **Ledger / NAV settlement:** fuel delivery posts `fuel debit / cash credit`; no seed/grain buffer on the roller.
-- **Exact source symbols:** `engine/machinery.ts#machineFuelBurnL`, `#FUEL_TANK_RESERVE_L`, `#fuelBurnAgainstReserve`, `#defaultFuelCapacityL`; `engine/fuel-pricing.ts#DIESEL_PRICE_CENTS_PER_L`, `#FUEL_DELIVERY_FEE_CENTS_PER_L`, `#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`; `engine/machinery-system.ts#createMachinerySystem`.
+## Trace
 
-## Resolved since prior audit
-No open prior finding maps here; fuel math was source-wired in the historical report and remains so.
+- **Public tools / actions / schemas.**
+  - `refuel` (order 73, phase `M/A/E`, generated schema: `machineId`, `litres`, `source`, `grade`);
+  - `start_work_order` (`operation: 'roll'`) creates the order whose `areaRateAcH` is planned from 6.1 m;
+  - `get_machinery_status` shows `fuelTankL`, `fuelCapacityL`, `usableFuelL`, `lowFuelReserve`;
+  - `get_action_capacity` reports the phase crew/machine slots.
+- **Registration and availability predicate.** `machineryToolEntries` / `schedulerToolEntries` →
+  `TOOL_REGISTRY`; phase gate only.
+- **Handlers.** `refuelToolEntry` (`machinery-logistics.ts`), `createOperationWorkOrder`
+  (`registry-work-orders.ts`), `get_action_capacity` (`registry/scheduler.ts`).
+- **Engine mutation.** `machineFuelBurnL` computes litres; `fuelBurnAgainstReserve` draws the
+  tank; `applyMachineWear` accrues `engineHours`; `advanceWorkOrder` advances acres.
+- **Scheduler / Night caller.** `createSchedulerSystem` → `runScheduler` → `advanceWorkOrder`
+  (per phase); the machinery-system pass drains fuel and wears the machine after progress;
+  `fuelConsumptionPosting` / ledger post for diesel.
+- **Persisted state and invariants.** `machine.fuelTankL`, `workOrder.progressPct`,
+  `workOrder.lastProgressHours`, `state.ledger`. `assertCoverageInvariants` checks mask runs.
+- **Observation / alert.** `get_machinery_status` (`lowFuelReserve`, `usableFuelL`,
+  `fuelReserveL`), `FUEL_RESERVE_LOW` notice, `get_action_capacity` (`capacityResources`,
+  `crewHours`).
+- **Ledger / NAV settlement.** Diesel purchase/posts: `applyEffects` post (fuel expense / cash) at
+  the priced `dieselQuoteCentsPerL`; the reserve floor prevents a negative tank.
+- **Exact source symbols.** `src/farmbench/engine/machinery.ts#machineFuelBurnL`,
+  `src/farmbench/engine/machinery.ts#fuelBurnAgainstReserve`,
+  `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`,
+  `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`,
+  `src/farmbench/engine/fuel-pricing.ts#FUEL_DELIVERY_FEE_CENTS_PER_L`,
+  `src/farmbench/engine/scheduler/index.ts#runScheduler`.
+- **Evidence class:** `source-verified`; `tests/unit/entity-readiness/equipment-roller.test.ts`
+  (R-08) asserts `refuel` on the roller returns `POWER_UNIT_REQUIRED` and leaves state unchanged
+  (`committed-artifact`).
 
-## Findings
-None at this stage.
+## Findings raised
 
-Back to the [pack index](README.md).
+None.

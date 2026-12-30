@@ -1,25 +1,38 @@
 # Stage 10 — NAV and resale
 
-**Verdict: Pass with caveat (FG-04 accounting timing).** Evidence: **source-verified**.
+## Question
 
-## Complete trace
-
-| Gate | Evidence | Exact symbol / location | Class |
-|---|---|---|---|
-| Line counted once | `buildProcessingLine` / `buildPostharvestLine` append one structure under the line id; `valueAddedLineForStructure` / `postharvestLineForStructure` prevent salvage double-count; `computeNav` sums `structures` once. | `value-added-processing.ts#valueAddedLineForStructure` (`:567`); `postharvest.ts#postharvestLineForStructure` (`:152`); `scoring.ts#computeNav` (`:1032`) | source-verified |
-| Finished-good lots | Counted in `inventory` bucket; spoilage write-down is cash-neutral (`losses` debit, `inventory` credit) so NAV reconciles. | `scoring.ts:771-803`; `value-added-processing.ts:1225-1252` | source-verified |
-| Resale/auction | `sell_structure` uses condition-scaled resale and `auctionSettlement` with commission/transport; `get_value_added_status` reports resale + settlement; structure sale gates in-use/liened assets. | `structures.ts#structureSaleGrossCents`, `value-added-processing.ts:215-231`; `tool-plumbing.md` | source-verified |
-| Condition-driven truth | Resale derived from `structureResaleValueAtCondition`, no caller price. | `machinery.ts#auctionSettlement`, `#structureResaleValueAtCondition` | source-verified |
-| Invariants | `assertStateInvariants` hub delegates `assertValueAddedState` (caps, unique ids, sequence high-water) and postharvest line/day-key checks; ledger cash mirrored to `finance.cashCents`. | `state/invariants.ts#assertStateInvariants` (`:127`); `invariants-extra.ts:150-173, 958-1005` | source-verified |
-| Double count | No asset/proceeds double count; **premium booked at processing** (FG-04) credits `other_income` before sale. | `postharvest.ts:684-697` | source-verified |
+Do `computeNav`/`computeDetailedNav` count the line once, does resale/auction pay
+condition-driven truth, and do cash/inventory post once without double counting? Does
+`assertStateInvariants` hold across build, intake, grading, packing, decay and disposal?
 
 ## Evidence matrix
 
-| Required property | Present? | Source |
-|---|---|---|
-| Line counted once in NAV | Yes | `computeNav`, structure/link helpers |
-| Resale pays condition-driven truth | Yes | `auctionSettlement` |
-| Cash/inventory post once | Yes (once keys + write-down stamps) | ledger + disposal helpers |
-| Invariants hold across build/intake/grading/packing/decay/disposal | Yes for existing seams | `assertStateInvariants` delegates |
+| Gate | Tool / source symbol | Evidence class | Result |
+|---|---|---|---|
+| NAV line valuation | `src/farmbench/engine/scoring.ts#computeNav` (`:1141`) / `#computeDetailedNav` (`:2045`) | source-verified | only `structures[]` are valued (`resaleValueCents`); `valueAdded.lines`/`postharvest.lines` are metadata and not valued again |
+| Bench build | `postharvest.ts#buildPostharvestLine` (`:328`) | source-verified | `POST-<year>-<n>` structure with `resaleValueCents = capitalCents = 350_000`, `condition: 100` |
+| Resale / auction | `structures.ts` occupancy gate (`valueAddedLineForStructure` / `postharvestLineForStructure`) | source-verified | the structure cannot be sold while its line occupies it (`enablingTool: decommission_*_line`); after decommission, `sell_structure` uses condition-driven resale basis capped at cost |
+| Double count | `collectRawSums` | source-verified | the raw-to-made transfer stays in `inventory`; the ledger only posts the transformation cost (`inventory` debit / `cash` credit) |
+| Sale settlement | `market-sale-paths.ts#settledLotPriceCents` | source-verified | cash moves once per sale; inventory is consumed via the sale path; no second NAV credit |
+| Graded lot expiry write-down | `advancePostharvestNight` / `advanceProcessingNight` | source-verified | cash-neutral `losses`/`inventory` posting, `gradedSpoiled`/`spoiled` latch prevents a second write-down |
+| Invariants | `invariants.ts#assertStateInvariants` → `invariants-extra.ts#assertValueAddedState` (`:1030`) | source-verified | lines ≤ 6, batches ≤ 24, unique ids, `producedDay` 1..365, `shelfLifeDays ≥ 1`, processed kg ≤ capacity, batchSequence ≥ highest live id |
+| Graded-lot invariants | `invariants-extra.ts` (graded shelf-life stamps) | source-verified | `gradedAtYearIndex ≥ 0`, `gradedAtDay` 1..365, `gradedShelfLifeDays > 0`, unique ids |
+| Flower-quality invariants | `invariants-sensing-marketing-water.ts#validFlowerQuality` (`:647`) | source-verified | grade ∈ `FLOWER_GRADES`; percent fields 0..100; stem/bloom > 0; vase life finite ≥ 0 |
+| Cooler structure | `buildFlowerCoolerStructure` | source-verified | `costBasisCents` caps resale basis at cost, blocking a build→sell mint |
 
-**Caveat:** because no integrated `flower_grading_line` exists (FG-01), there is no line-specific NAV/resale path to verify beyond the bench and bouquet line.
+## Trace
+
+- Building the bench debits `equipment` / credits `cash` 350,000¢ and appends one
+  structure; NAV sees the structure in the `structures` bucket once.
+- Selling the structure for a live line is refused; the supported exit is
+  `decommission_postharvest_line` → `sell_structure`.
+- Invariants hold across build, intake (`-GRADED` stamps unique), decay (`gradedSpoiled`
+  latch) and expiry disposal (removes the lot).
+
+## Status
+
+- **Outcome: fully functional (source-verified)** for NAV counting, occupancy-gated resale
+  and invariants.
+- Evidence class: `source-verified` only; runtime unprobed.
+

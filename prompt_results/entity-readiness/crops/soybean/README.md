@@ -1,71 +1,79 @@
-# Soybean entity readiness audit
+# The soybean-field farmer (FarmBench individual-entity audit)
 
-Audit of the `soybean` field crop ("Soybeans") as one narrow FarmBench entity, following
-`prompts/plan-prompt/crops-03-soybean.md`. Source-first, read-only: no tests, check chain or
-live model provider was run.
+Source-first audit of `prompts/plan-prompt/crops-03-soybean.md` for the single
+entity `soybean` ("Soybeans"). Re-derived from the current tree on 2026-12-29.
 
-## Overall verdict: Partially functional
+## Verdict
 
-- **Technical support:** Supported end to end with material gaps. The public loop exists -
-  catalog identity, `plant_field` -> scheduler -> agronomy growth -> `harvest_field` -> lot mint ->
-  bin storage -> Night shrink/aging -> spot/elevator/direct/specialty sale -> ledger/NAV - and most
-  soybean-specific helpers are live. Advertised gates that are missing or divergent: no hard
-  catalog-yield bound, a specialty outlet that skips the sample-grade and shrink gates, an
-  inconsistent elevator drying-fee authority, an SB-05 contract check that cannot see specialty
-  contracts, a high-oleic premium with no oil-quality gate, and no frost gate for soybean.
-- **Economic result:** Not established. Catalog arithmetic at the published 1,150 c/bu and
-  70 bu/ac ceiling gives 80,500 c/ac gross and a 70,800 c/ac seed+N gross-margin indicator before
-  P/K, machinery, drying, freight and land rent, but realised yield is stress-limited and no
-  fixed-seed 365-day run was authorized to measure a full season. Do not read the reference
-  numbers as soybean profitability.
+**Partially functional.**
 
-## Recorded configuration (for reasoning; no run executed)
+- **Technical support**: the soybean life cycle is broadly implemented and
+  reachable in source — catalog identity and 140,000 seeds/ac population,
+  soil/site pricing, GDD/phenology, ET water stress with the published Ky
+  curve, planting calendar and final-planting coverage, work-order planting,
+  scouting/PHI/REI spray gates, combine-settings harvest, 60 lb/bu grading and
+  the 18% severe-moisture gate, settled sale pricing across outlets, the
+  IP/high-oleic specialty programmes with identity gates, the legume N credit
+  and +2% rotation quality, storage spoilage/EMC/shrink, contract fallback,
+  ledger/NAV and invariants. The gaps are consequential: the default (zoned)
+  planting path bypasses the calibrated soybean planting curve and the RMA
+  day-166 coverage void (SB-01), the Sep 25–Nov 15 harvest window is not
+  enforced (SB-02), and the standing-shatter loss accrued after maturity is
+  published but never consumed at harvest (SB-03). Six Low findings cover dead
+  helpers, advisory-only cold-seedbed gating, drifted replant target/variety
+  authorities and a mis-stated observability claim.
+- **Economic result**: not computed. No fixed-seed 365-day dispatcher run was
+  executed (runtime probing was not authorised). Source-derived catalog terms
+  exist (70 bu/ac ceiling at 1,150 ¢/bu = 80,500 ¢/ac gross; seed ≈ 6,200–8,050
+  ¢/ac; reference N 30 lb/ac ≈ 1,650 ¢/ac at 55 ¢/lb; P/K, lime, protection,
+  fuel, drying, 3 ¢/pt shrink, freight, insurance and custom work are further
+  deductions). Neither that arithmetic nor a single seed establishes soybean
+  profitability, and the SB-01/SB-02/SB-03 settlement gaps change realised
+  economics.
 
-- Seed `1`; ruleset `standard` (run-modes difficulty `standard`, observability `full`, realism
-  spatial defaults with 1 m grid and zones); opening scenario `standard` (40-acre leased
-  F-001, two opening strips at 108-120% / 92-80% yield potential); horizon 365 days / 1,460 ticks.
-- Every stage document repeats this record. Runtime behaviour is marked **not re-probed**.
+## Provenance and evidence classes
 
-## Evidence classes
+- `source-verified` — all statements in the evidence matrices were checked
+  against the current `src/` tree and `lat.md/` documentation on 2026-12-29.
+- `committed-artifact` / `historical` — not relied on for current status.
+- `runtime-probed` — none. No fixed-seed dispatcher probe, `bun test`, check
+  chain or live model provider call was run. Runtime behaviour is marked
+  "not re-probed".
+- Fixed context for any future probe: seed to be fixed by the operator;
+  ruleset `standard`; opening scenario `single` (1 m cells, zones and grid
+  enabled, two opening zones per field); horizon 365 days, one crop year.
 
-| Label | Meaning |
-|---|---|
-| source-verified | Read directly in current `src/` or catalog JSON |
-| committed-artifact | Shipped catalog/document artifact (dates evidence only) |
-| runtime-probed | Executed through the engine/dispatcher - **none in this audit (not authorized)** |
-| historical | Prior report or changelog statement, not proof of current status |
+## Report contents
 
-## Stage index
-
-| Stage | Document | Verdict |
-|---|---|---|
-| 1 | [Identity, catalog and discovery](stage-01-identity-catalog-discovery.md) | Supported |
-| 2 | [Site and soil](stage-02-site-and-soil.md) | Supported |
-| 3 | [Nutrition](stage-03-nutrition.md) | Supported |
-| 4 | [Weather and climate](stage-04-weather-climate.md) | Supported with gaps |
-| 5 | [Management practices](stage-05-management-practices.md) | Supported |
-| 6 | [Planting calendar](stage-06-planting-calendar.md) | Supported |
-| 7 | [Growth and monitoring](stage-07-growth-monitoring.md) | Supported with gaps |
-| 8 | [Harvest timing](stage-08-harvest-timing.md) | Partially supported |
-| 9 | [Harvest execution and grading](stage-09-harvest-execution-grading.md) | Partially supported |
-| 10 | [Sale economics by grade](stage-10-sale-economics.md) | Partially supported |
-| 11 | [Storage and spoilage-to-price](stage-11-storage-spoilage.md) | Supported |
-| 12 | [Unsellable and failed output](stage-12-unsellable-output.md) | Supported with gaps |
-| 13 | [Profit, invariants and repeatability](stage-13-profit-invariants-repeatability.md) | Partially supported / economic not established |
-
-## Findings and verification
-
-- [findings-and-fixes.md](findings-and-fixes.md) - 17 ranked findings (2 High, 6 Medium, 9 Low),
-  each with an exact fix and positive/negative regression scenarios.
-- [verification.md](verification.md) - symbol-by-symbol verification ledger, prompt-claim
-  discrepancies and evidence limitations.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [stage-01-identity-catalog-discovery.md](stage-01-identity-catalog-discovery.md)
+- [stage-02-site-and-soil.md](stage-02-site-and-soil.md)
+- [stage-03-nutrition.md](stage-03-nutrition.md)
+- [stage-04-weather-climate.md](stage-04-weather-climate.md)
+- [stage-05-management-practices.md](stage-05-management-practices.md)
+- [stage-06-planting-calendar.md](stage-06-planting-calendar.md)
+- [stage-07-growth-monitoring.md](stage-07-growth-monitoring.md)
+- [stage-08-harvest-timing.md](stage-08-harvest-timing.md)
+- [stage-09-harvest-execution-grading.md](stage-09-harvest-execution-grading.md)
+- [stage-10-sale-economics.md](stage-10-sale-economics.md)
+- [stage-11-storage-spoilage.md](stage-11-storage-spoilage.md)
+- [stage-12-unsellable-output.md](stage-12-unsellable-output.md)
+- [stage-13-profit-invariants-repeatability.md](stage-13-profit-invariants-repeatability.md)
 
 ## Method
 
-1. Design docs read first: every non-test Markdown under `lat.md/` named by the prompt plus root
-   `README.md` and `CHANGELOG.md`.
-2. Reality re-derived from current code: `TOOL_REGISTRY` entries, handlers, engine helpers,
-   scheduler/Night callers and invariants for each stage.
-3. Prior reports consulted only afterwards; `prompt_results/entity-readiness/crops/soybean/`
-   (now replaced) claimed SB-01..SB-04. SB-02 and SB-03 are no longer reproducible in current
-   source; nothing was re-reported as open on prior-report say-so.
+- Read: all non-test Markdown directly under `lat.md/` (excluding
+  `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and
+  `CHANGELOG.md`; primary focus on `crops.md`, `crop-operations.md`,
+  `catalog.md`, `catalog-domains.md`, `land-water.md`, `weather.md`,
+  `nutrient-herd-detail.md`, `scheduler.md`, `machinery-labor.md`,
+  `marketing-channels.md`, `events-markets.md`, `finance.md`,
+  `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`.
+- Traced from `TOOL_REGISTRY` through `providerVisibleTools`,
+  `exportToolSchemas`, `availableToolsForState`, `validateToolArgs`,
+  `normalizeToolArgKeys` and `invokeTool` to handlers, engine mutations,
+  scheduler/Night callers, persisted state, observation, ledger/NAV and
+  invariants.
+- No source, tests, catalogs, config or `lat.md/` files were modified.
+

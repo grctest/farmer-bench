@@ -1,46 +1,92 @@
 # Verification
 
-## What was verified
+Static verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime dispatcher probe was run. Evidence class: `source-verified` throughout.
 
-This re-run is a **current-source audit**. Every material claim in the seven stage documents and the findings file is labelled **source-verified** unless explicitly marked **historical** (the prompt notes and the prior frontend report) or **committed-artifact** (dated reference artifacts, used only as context, never as proof of current behavior). No claim is labelled **runtime-probed**.
+## Source symbol anchors
 
-- Design docs read: all non-test Markdown directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`), plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not read. The three implementation-map docs (`tool-catalog.md`, `tool-plumbing.md`, `tools.md`) were treated as maps and every referenced wildlife symbol was re-read in source.
-- Source entry points followed: `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeToolCore` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants.
-- Callers of each named helper were searched (e.g. `wildlifeFieldFactor` has one production caller in `agronomy.ts:1742` plus the status read; `wildlifeCropDamageComplaint` has the Night caller in `community.ts:1346`; `wildlifeAlerts` has the observation fan-in at `observe-views.ts:5041`).
+Every anchor cited by the prompt resolves in the current tree (file present, symbol present, exported).
 
-## Prompt section 4 checklist
+| Anchor | File present | Symbol present | Exported | References across `src/farmbench` |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/wildlife.ts#wildlifeToolEntries` | yes | yes | yes | 2 files |
+| `src/farmbench/tools/registry.ts#TOOL_REGISTRY` | yes | yes | yes | 4 files |
+| `src/farmbench/tools/registry.ts#providerVisibleTools` | yes | yes | yes | 4 files |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | yes | 5 files |
+| `src/farmbench/tools/input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` | yes | yes | yes | 2 files |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | yes | 3 files |
+| `src/farmbench/tools/registry-types.ts#normalizeToolArgKeys` | yes | yes | yes | 4 files |
+| `src/farmbench/runner/tool-validation.ts#validateToolArgs` | yes | yes | yes | 2 files |
+| `src/farmbench/runner/dispatcher.ts#invokeTool` | yes | yes | yes | 15 files |
+| `src/farmbench/engine/wildlife.ts#WILDLIFE_PROFILES` | yes | yes | yes | 3 files |
+| `src/farmbench/engine/wildlife.ts#WILDLIFE_CONTROLS` | yes | yes | yes | 4 files |
+| `src/farmbench/engine/wildlife.ts#wildlifePressure` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/wildlife.ts#wildlifeObservation` | yes | yes | yes | 4 files |
+| `src/farmbench/engine/wildlife.ts#recordWildlifeObservation` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/wildlife.ts#installWildlifeControl` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/wildlife.ts#controlEfficacy` | yes | yes | yes | 4 files |
+| `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` | yes | yes | yes | 4 files |
+| `src/farmbench/core/rng.ts#RNG_STREAMS` | yes | yes | yes | 3 files |
+| `src/farmbench/engine/agronomy.ts#fieldPestQuality` | yes | yes | yes | 3 files |
+| `src/farmbench/engine/agronomy.ts#createAgronomySystem` | yes | yes | yes | 5 files |
+| `src/farmbench/engine/wildlife.ts#observedWildlifePressure` | yes | yes | yes | 1 file (`wildlife.ts`) |
+| `src/farmbench/engine/wildlife.ts#wildlifeAlerts` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/wildlife.ts#wildlifeCropDamageComplaint` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/community.ts#COMMUNITY_COMPLAINT_KINDS` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/community.ts#recordNeighbourComplaint` | yes | yes | yes | 4 files |
+| `src/farmbench/engine/community.ts#applyCommunityComplaintEvents` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 10 files |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 147 files |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | 14 files |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 15 files |
+| `src/farmbench/engine/state/invariants-extra.ts#assertExpansionState` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/wildlife.ts#wildlifeTreatmentDecision` | yes | yes | yes | 2 files |
+| `src/farmbench/engine/wildlife.ts#freshWildlifeObservation` | yes | yes | yes | 3 files |
 
-| Required check | Result | Evidence |
+## Registry and schema parity checks (static)
+
+| Check | Result | Evidence |
 |---|---|---|
-| `wildlifeToolEntries` vs `TOOL_REGISTRY`, `providerVisibleTools`, `exportToolSchemas`, `TOOL_ARG_KEYS_BY_NAME`, `fallbackArgKeysFor`, `normalizeToolArgKeys`, `validateToolArgs`, `invokeTool` | Parity confirmed; one registration; `TOOL_BY_NAME` throws on duplicates | `registry/wildlife.ts`; `registry.ts:155, 844–905, 908–917, 968, 1157`; `input-schema-fallbacks.ts:104–117, 1401`; `registry-types.ts:270, 354`; `tool-validation.ts:252`; `dispatcher.ts:1361–1362` |
-| Exact phases, `fieldId`/`field_id`, `controlId`/`control_id`, read-only status, duplicate registrations | All present; status is `readOnly: true` phase `'*'`; aliases admitted and normalized | `registry/wildlife.ts:28–37, 131–190`; `registry-types.ts:276` |
-| Engine wildlife profiles/controls/pressure/observation/record/install/efficacy/field factor; isolated `wildlife` stream; seasonal windows, noise, caps, unique ids | Present and live | `engine/wildlife.ts:32–131, 202–229, 232–269, 272–291, 410–429, 504–530, 661–826`; `core/rng.ts:73` |
-| `fieldPestQuality`/`createAgronomySystem` call `wildlifeFieldFactor`; factor exactly 1 with absent seam; scouting/install does not invent hidden damage | Confirmed; factor is `1 - non-negative damage`, never >1; scouting *activates* a pre-existing seeded draw rather than inventing a new one (the activation itself is finding M-62-1) | `agronomy.ts:1742, 1691–1755, 2033`; `wildlife.ts:510–529` |
-| Discovery and complaints: observed pressure, alerts, complaint kind, `recordNeighbourComplaint`, `applyCommunityComplaintEvents`, `buildObservation`, freshness and enabling tools | Present and live; alert-enabling tools registered and validated | `wildlife.ts:551–638, 829–880`; `community.ts:123–130, 1335–1360, 1530–1579, 1733`; `observe-alerts.ts:3931–3969`; `observe-views.ts:5041` |
-| Settlement and durability: `postLedgerEntry`, `scoreFarmRun`, `assertStateInvariants`, `assertExpansionState`; cash/ledger agreement; caps; next-tick/year persistence; repeat cycles | Confirmed; one balanced posting per scout/install; invariants hub calls the expansion delegate | `ledger.ts:150`; `scoring.ts:1291`; `invariants.ts:127, 148`; `invariants-extra.ts:566–595`; `dispatcher.ts:1618–1625` |
-| Result codes registered | `NO_WILDLIFE_OBSERVATION`, `BELOW_ECONOMIC_THRESHOLD`, `DUPLICATE_CONTROL`, `RECORD_CAP_EXCEEDED`, `UNKNOWN_FIELD`, `UNKNOWN_PRODUCT` all present | `tool-codes.ts:201, 214, 282, 428, 443, 530` |
-| Current owner used for split/moved symbols | Yes — status/registry handlers read from `tools/registry/wildlife.ts`; engine math from `engine/wildlife.ts`; complaints from `engine/community.ts`; observation from `engine/observe*.ts` | throughout |
+| Exactly one registration per wildlife tool | Pass | `wildlifeToolEntries` spread once into `orderedTools`; each name occurs once in `providerVisibleTools`. |
+| Domain / phase | Pass | `scout_wildlife` and `install_wildlife_control`: domain `field_work`, phase `M/A/E`, not readOnly; `get_wildlife_status`: domain `field_work`, phase `*`, `readOnly: true`. |
+| Availability predicate | Pass | No `available`/prerequisite predicate on any wildlife entry; unconditional within phase. |
+| Duplicate registrations | Pass | None for these three names. |
+| Provider schema closed | Pass | All three `additionalProperties: false`; `scout_wildlife` 60 props, `install_wildlife_control` 400 props, `get_wildlife_status` 8 props. |
+| Required alternatives | Pass/neutral | None of the three declares `required`; empty calls validate and are then rejected by the handler (`UNKNOWN_FIELD`). |
+| Alias admission | Pass with note | Provider advertises canonical snake_case (`field_id`, `control_id`); dispatch schema also admits `fieldId`, `controlId` through `aliasExpandedSchema`. |
+| camel↔snake normalization | Defect (VP-62-1) | `normalizeToolArgKeys` mirrors strings/numbers only; boolean `advisory_only` is not mirrored to the handler's `advisoryOnly` read. |
+| dry_run | Pass | All three are in a `DRY_RUN_DOMAINS` domain (`field_work`), so `TOOL_REGISTRY` wraps them with `withDryRunEntries`; a preview leaves state untouched. `get_wildlife_status` does not advertise `dry_run` in its provider schema. |
+| Error codes registered | Pass | `DUPLICATE_CONTROL`, `BELOW_ECONOMIC_THRESHOLD`, `RECORD_CAP_EXCEEDED`, `NO_WILDLIFE_OBSERVATION` are in `TOOL_RESULT_CODES`/`CANONICAL_TOOL_ERROR_CODES`. |
 
-## What was deliberately not verified
+## Behavioural checks (source, not probed)
 
-- **No tests or test commands** were run (`bun test`, check chains, CI), per the operator's explicit prohibition.
-- **No fixed-seed public-dispatcher probe** was run. Operator authorization for a probe was not given, so runtime behavior was not re-probed. Source arithmetic may establish an impossibility (e.g. scouting activating damage, no default install without scouting) but cannot prove that a dispatcher path succeeds.
-- **No live model provider / LLM API** was invoked.
-- **No source, test, catalog, config or `lat.md/` file was modified.** Only the report Markdown files under `prompt_results/agent-readiness-v6/vertebrate-pest-farmer/` were written.
-- Committed artifacts (for example `docs/reference/scripted-year-baseline.json`) are dated evidence and were not treated as proof that today's source behaves identically.
+| Check | Result | Evidence |
+|---|---|---|
+| Seam absent → factor exactly 1 | Pass | `wildlifeFieldFactor` returns 1 when `field.wildlife === undefined` or `daysPlantedFor < 0`. |
+| Seam created by scouting | Pass (by design) | `recordWildlifeObservation` writes `field.wildlife` for any non-zero draw. |
+| Seam created by installing a control | Pass | `installWildlifeControl` writes `field.wildlife` when it accepts a control. |
+| Control suppresses only loss | Pass | suppression enters as `1 − efficacy`; no code path adds damage when a control is installed. |
+| Non-stacking | Pass | `wildlifeDamageRemainingForSpecies` takes the minimum remaining over active controls. |
+| Expiry | Pass | `controlEfficacy` returns 0 after `persistenceDays`; install prunes expired records. |
+| Damage cap | Pass | `min(MAX_WILDLIFE_DAMAGE_SHARE = 0.18, damage)` applied before `1 − headline`. |
+| Night complaint path | Pass | `applyWildlifeNightComplaints` reached through `applyCommunityComplaintEvents` ← `communityComplaintsNight` ← `createFinanceSystem`. |
+| Complaints bounded/deduped | Pass | 1 per Night; 7-day same-code suppression; notice ids embed field/year/day. |
+| Standing persists and prices | Pass | `recordNeighbourComplaint` → `adjustNeighbourStanding`; standing feeds multipliers and NAV bucket. |
+| Ledger balanced | Pass | `postLedgerEntry` enforces debits = credits; finance cash re-derived from the ledger in both handlers. |
+| Invariants | Pass | `assertCropAnimalCareState` (called from `assertStateInvariants`) caps 4 controls / 12 observations, validates `controlId`, `day` in 1..365 and observation values finite 0..1. |
+| State survives year boundary | Pass (source) | Controls/observations store `installedYearIndex`/`yearIndex`; `controlEfficacy` and freshness formulas use the year index. |
+| Hidden pressure exposure | Defect | M-62-1 (aggregate factor only) and VP-62-2 (stale recommendations). |
+| Flat crop value in gate | Defect | VP-62-3. |
+| No owner-hour charge | Defect | VP-62-4. |
 
-## Reproducibility of this verification
+## Commands run (read-only)
 
-| Item | Value |
-|---|---|
-| Seed used | None (no run executed). `--seed 1` is the prompt's example only. |
-| Ruleset | `standard` as defined by current `createStandardSystems` / `CANONICAL_SYSTEM_ORDER` |
-| Opening scenario | Default `buildStartingState`; no `field.wildlife` seam at opening (only the two tool handlers create it) |
-| Horizon | 365 days / 4 phases / 1,460 ticks; no runtime traversal performed |
-| Evidence classes produced | source-verified (primary), historical (prior-report leads), committed-artifact (context only), runtime-probed (none) |
+- `rg` symbol/caller searches across `src/farmbench`.
+- Static import of the tool registry through `bun` to print `providerVisibleTools`/`exportToolSchemas` properties for the three wildlife tools (`additionalProperties`, `required`, key lists).
+- Static import of `normalizeToolArgKeys` and `TOOL_ARG_ALIASES` to verify boolean alias handling.
+- No dispatcher invocation, no state mutation, no test suite, no provider call.
 
-## Confidence and limits
+## What is not verified
 
-- Confidence is high for **existence/wiring** claims (symbol and caller presence, schema/registration parity, invariant presence).
-- Confidence is limited to **source-implication** for behavioral claims: no terminal NAV, profit, damage magnitude or timing was measured. Economic viability is reported as **Not verifiable**, with a source-implied inequality (stage 7), not a measured result.
-- The audit does not assert that a full 365-day persona run reaches terminal state without harness faults; that would require the prohibited runtime probe.
+- Fixed-seed runtime behaviour of the three tools, ledger and observation output on `--seed 1` over 365 days (not re-probed, per prompt instructions).
+- The economic profitability of the persona (see `07-profit.md`).
+- Whether a live agent would choose the correct species/control sequence from the published data alone.

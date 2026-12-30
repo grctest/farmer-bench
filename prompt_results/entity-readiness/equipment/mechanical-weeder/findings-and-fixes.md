@@ -1,93 +1,33 @@
-# Findings and fixes — The mechanical weeder (`mechanical_weeder`)
+# Findings and fixes
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change, a paired positive and negative regression scenario, and an evidence class. No source, test, catalog, config or `lat.md/` file was modified by this audit.
+Re-derived on 2026-12-29 from current source for
+`prompts/plan-prompt/equipment-25-mechanical-weeder.md`.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| MW-USED-NAV | Medium | Open (source-verified) | Used weeder mints NAV ≈59% below its 472,500¢ price |
-| MW-NO-WEEDER-CALIBRATION | Medium | Open (source-verified) | No calibration kind applies to the weeder; depth/tine/tyre settings are never checked before a `weed` pass |
-| MW-DOUBLE-BOOK-CODE | Low | Open (source-verified) | No explicit implement double-booking rejection code at activation; only an implicit scheduler filter |
-| MW-RESISTANCE-PERSISTENCE | Low | Historical, resolved-in-effect (source-verified) | Resistance treadmill relief is derived from work orders, not a mutated persisted chemical-resistance field |
+Evidence class: `source-verified` only (no runtime probe). The catalog identity,
+acquisition, work-order, weather, fuel, wear, repair, lay-up, seedbank/resistance
+and resale paths are present and reachable in source; the findings below are the
+remaining gaps or drifts.
 
-Critical: 0. High: 0. Medium: 2. Low: 2.
+| Id | Severity | Finding | Exact fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| F-01 | Medium | Opening field observation hides weed stage/pressure and the next enabling tool. In `src/farmbench/engine/observe-views.ts` the `weedStage`/`weedPressure`/`weedControl` block is gated on `field.weedSeedbank !== undefined` (the unwrapped field is never given a seedbank by `src/farmbench/engine/scenario.ts`), while every settlement and gate defaults to `DEFAULT_WEED_SEEDBANK` (0.15). The opening `buildObservation` therefore publishes `weedRisk` but omits `weedStage`, `weedPressure`, `rowCrop` and `weedControl.nextEnablingTool` on the exact field the agent must decide to weed. | In `src/farmbench/engine/observe-views.ts` (`projectFieldView`), replace the `field.weedSeedbank === undefined ? {} : ...` guard with an unconditional block that reads `const seedbank = field.weedSeedbank ?? DEFAULT_WEED_SEEDBANK` and publishes `weedStage`, bounded `weedPressure`, `rowCrop`, `hoeInjuryRisk` and `weedControl` (omit `weedControl` only when `stage === 'large'`). | `tests/unit/engine/observe.test.ts`-style case: a fresh `createStandardScenario()` field with no persisted `weedSeedbank` returns `weedStage === 'small'`, `weedPressure === 0.25` and `weedControl.nextEnablingTool === 'start_work_order'`. | Negative: a field with a persisted `weedSeedbank = 0.6` returns `weedStage === 'medium'`; a `large` seedbank returns no `weedControl`; a forged caller `weedPressure` argument does not change the observation. |
+| F-02 | Medium | The 0.5 h attach switch is not charged when the implement is named through the work-order `tool` argument. `src/farmbench/tools/registry-work-orders.ts#resolveOperationSeams` stores the implement on `order.configuredAttachmentId`; `src/farmbench/tools/registry-work-order-activation.ts#resolveMachineBinding` only derives `attachmentArg` from `input.attachmentId` or the tractor's stamped `attachmentId`, so activating that order with only `machineId`+`operatorId` yields `switchHours = 0` while `src/farmbench/engine/scheduler/machine-capability.ts` still resolves the configured attachment and dispatches the work. | In `resolveMachineBinding`, fall back to `order.configuredAttachmentId`/`order.configuredHeaderId` when the caller passes no `attachmentId`/`headerId`, and compare against the tractor's current `attachmentId` so `attachChanged`/`switchHours` reflect the real field-edge change. | Positive: creating a `weed` order with `tool: 'mechanical_weeder'` and activating with only a 75 hp tractor + operator records `switchHoursPending = 0.5` and charges the switch time before field hours. | Negative: re-activating an order whose tractor already carries that implement charges 0 switch hours; an `implementId` that is not owned is refused `VALIDATION_ERROR` and no switch hours are written. |
+| F-03 | Low | Auction age constants are dead drift. `src/farmbench/engine/machinery.ts#AUCTION_AGE_DEPRECIATION_PER_YEAR` (0.04) and `#AUCTION_MIN_AGE_FACTOR` (0.4) are exported but have no consumer. `auctionRealisedGrossCents` prices through the shared `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents` (hours wear up to 0.6, age 5%/yr capped 0.4, 25% used-sale haircut), so the documented "4%/year with a 0.4 floor" does not describe live valuation. | Remove the two unused constants from the exported surface, or mark them in code as legacy and update the published docs (`lat.md/machinery-labor.md`, tool description) to state the single `appraisalResaleCents` basis (5%/yr, 0.4 age floor, 0.6 hours floor, 25% haircut). | Positive: an auction quote test asserts `grossCents` equals the seeded noise band around `appraisalResaleCents` of the persisted mark; no second age curve is used. | Negative: a test asserts the exported constant is absent from the public surface (or has no consumers), preventing a second valuation path from reappearing. |
+| F-04 | Low | `lat.md` / prompt arithmetic drift on the auction basis: `resaleValueAtCondition` (machinery.ts) prices condition only (no hours), and hours/age/haircut are applied separately by `realisticResaleValueCents`, while the prompt describes `resaleValueAtCondition` as pricing condition and hours. Also `weatherWearMultiplier` checks mud before frozen, so a field that is simultaneously saturated and frozen returns ×2.5, not ×1.6. | Document precedence in `weatherWearMultiplier` (mud ×2.5 supersedes frozen ×1.6; forced ×1.5 stacks on either) and document that the resale quote = condition (`resaleValueAtCondition`) × `appraisalResaleCents` (hours/age/haircut) so readers do not read hours into `resaleValueAtCondition`. | Positive: unit test asserts `resaleValueAtCondition` = round(basis × condition/100); a second test asserts mud+frozen+override = 3.75. | Negative: a dry frozen field returns 1.6 (not 2.5), and a warm muddy field returns 2.5. |
 
----
+## Notes
 
-## MW-USED-NAV — Used weeder mints NAV ≈59% below its price
-
-**Severity:** Medium. **Status:** Open. **Evidence class:** source-verified arithmetic.
-
-**Claim.** `buy_machine` with `used: true` pays 472,500¢ but mints `fullConditionValueCents = 900000` (new price) and `resaleValueCents = realisticResaleValueCents(...)` at condition 58, 2,000 h. `appraisalResaleCents` applies wear 2,000/5,000 = 0.40, age 2×0.05 = 0.10 and the 0.25 used haircut: 900,000 × 0.58 × 0.50 × 0.75 = **195,750¢**. About 276,750¢ (58.6%) of the paid price is absent from NAV at acquisition. This is deliberate in the code comment ("Used units mint at the engine's sale-quote basis from day 0") but is a material economic caveat for an agent reasoning about buying/keeping/selling this implement.
-
-**Evidence.** `tools/registry/machinery.ts#machineryToolEntries` buy handler lines 1162–1196; `engine/machinery.ts#realisticResaleValueCents` line 580, `#USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` line 1897; `engine/transaction-friction.ts#appraisalResaleCents` lines 122–136.
-
-**Exact fix.** `src/farmbench/engine/machinery.ts#realisticResaleValueCents` / `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (used-unit mint): when minting a used unit, stamp `fullConditionValueCents` from the **used price basis** (or separately record the acquisition book value) so the condition/hours/haircut stack is applied once, not layered on top of an already-used price; alternatively disclose the resale-basis haircut explicitly in the `buy_machine` result (`data.openingNavCents`, `data.basis: 'used-sale-quote'`) so the agent can price the immediate NAV gap. Do **not** simply raise `resaleValueCents` without a matching ledger/basis stamp — that would mint NAV.
-
-**Regression scenarios.**
-- Positive: Buy used weeder at 472,500¢; opening `machine.resaleValueCents` reconciles to one disclosed basis (no unexplained ~59% drop), and an immediate `sell_machine` realizes the published condition/hours quote exactly once.
-- Negative: A used purchase followed by an immediate sale must not realize below the published used basis nor mint NAV; `scoreFarmRun` machinery bucket delta equals (sale quote − price paid) once, with cash ↔ ledger parity.
-
----
-
-## MW-NO-WEEDER-CALIBRATION — No calibration applies to the weeder
-
-**Severity:** Medium. **Status:** Open. **Evidence class:** source-verified.
-
-**Claim.** `calibrationKindsForMachine` has no `weeder` byKind entry and no `mechanical_weeder` byId entry, so `calibrate_equipment` on the weeder returns `VALIDATION_ERROR` with `validKinds: []`. `applyCalibrationConsequences` fires the `CULTIVATOR_DEPTH_UNCALIBRATED` notice only when `order.operation === 'till'`; there is no `weed` branch. No bogus planter/sprayer/combine interval is invented (correct — the weeder is none of those), but working depth, tine spacing and tyre pressure are never checked or disclosed before acreage is worked, so a mis-set depth can appear later as an unexplained efficacy/seedbed effect rather than an actionable pre-pass warning.
-
-**Evidence.** `tools/registry/machinery-logistics.ts#calibrationKindsForMachine` lines 84–103, `#calibrateToolEntry` lines 133–158; `engine/machinery-system.ts#applyCalibrationConsequences` lines 1356–1366; `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#cultivatorDepthFuelUpliftPct`.
-
-**Exact fix.** Add a closed weeder calibration kind (e.g. `weeder_depth`) to `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS` and `#CALIBRATION_WORKER_HOURS`; add `weeder: ['weeder_depth', 'tyres']` (and/or `mechanical_weeder` byId) to `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine`; add an `order.operation === 'weed'` branch in `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` that emits a `WEED_DEPTH_UNCALIBRATED` notice naming `calibrate_equipment {kind:'weeder_depth'}` and applies the published depth/tine efficacy or draft debit before the pass completes. Reuse `cultivatorDepthFuelUpliftPct`/`CULTIVATOR_DEPTH_FUEL_UPLIFT_PCT` rather than inventing a rate.
-
-**Regression scenarios.**
-- Positive: An uncalibrated weeder working a field emits the depth notice with `enablingTool: calibrate_equipment` and the published tolerance; calibrating clears it and the next pass works at full efficacy.
-- Negative: A weeder with a current depth/tine stamp works without the debit/notice; a planter/sprayer/combine interval is never applied to the weeder, and a `weed` pass never triggers the `till`-only cultivator-depth notice twice.
-
----
-
-## MW-DOUBLE-BOOK-CODE — No explicit implement double-booking refusal at activation
-
-**Severity:** Low. **Status:** Open. **Evidence class:** source-verified.
-
-**Claim.** Double-booking is prevented implicitly: the scheduler rebinds only orders with `machineId === null` and excludes `boundMachineIds(workingOrders)` from `capableMachineIds`. There is no explicit implement counterpart to `TRUCK_ALREADY_BOUND` returned by `machineCapabilityVerdict` or `activateOperationWorkOrder`, so a caller that explicitly binds an already-committed weeder to a second runnable order receives no specific, actionable code at activation — only silent non-selection at dispatch.
-
-**Evidence.** `engine/scheduler/index.ts` lines 1264–1274; `engine/scheduler/capacity.ts#TRUCK_DOUBLE_BOOKING_CODE` line 259; `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`; `tools/registry-work-order-activation.ts#activateOperationWorkOrder`.
-
-**Exact fix.** Add a `MACHINE_ALREADY_BOUND` branch to `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` that checks `isResourceHoldingStatus` orders for the same `machineId` or `configuredAttachmentId`, returning `{ ok: false, code, data: { machineId, holdingOrderId, enablingTool: 'start_work_order' } }`; register the code in `src/farmbench/tools/tool-codes.ts#TOOL_RESULT_CODES`.
-
-**Regression scenarios.**
-- Positive: Activating a second `weed` order on a weeder held by an active order returns `MACHINE_ALREADY_BOUND` with the holding order id; no state change.
-- Negative: A free, serviceable weeder with a qualified tractor/operator still activates normally; a truck double-book continues to return `TRUCK_ALREADY_BOUND` unchanged.
-
----
-
-## MW-RESISTANCE-PERSISTENCE — Resistance relief is derived, not a mutated persisted field (historical/resolved-in-effect)
-
-**Severity:** Low. **Status:** Historical, resolved-in-effect. **Evidence class:** source-verified.
-
-**Claim.** The prior WEED-01 note ("no persisted herbicide-resistance change") is literally true: no `field.sprayResistance` value is mutated by a weeding pass. However, the treadmill consequence **is** modeled and consequential — `fieldMoaResistance` subtracts `MECHANICAL_RESISTANCE_RELIEF_PER_PASS = 0.1` per completed `weed` order from each spray mode and is consumed by `fieldPestQuality` in settlement; a separate `field.weedResistance` stamp is persisted for weeder/hoe passes. So the advertised capability is not dead; only the persistence shape differs from the literal wording. Reclassified from Medium to Low.
-
-**Evidence.** `engine/agronomy.ts#fieldMoaResistance` lines 623–732, `#MECHANICAL_RESISTANCE_RELIEF_PER_PASS` line 496, settlement consumer line 1713; `engine/crop-operations.ts#weedResistanceForOrder` lines 181–250; `precision-agronomy.md` line 53.
-
-**Exact fix (optional, clarity only).** In `src/farmbench/engine/observe-views.ts#fieldDecisionProjection` / `src/farmbench/engine/observe-alerts.ts#weedManagementAlerts`, label the resistance figure `basis: 'settlement-derived-from-work-orders'` so an agent does not expect a mutable persisted chemical-resistance field; or, if a persisted stamp is required by product, write the relief into `field.weedResistance` with `kind: 'herbicide-mode-relief'` via the same `withRecomputedResale`-style single-writer seam and have `fieldMoaResistance` read it. Do not double-count: if persisted, stop re-deriving the same relief from work orders.
-
-**Regression scenarios.**
-- Positive: A season of cultivation in place of a repeated MoA lowers the observed resistance figure and the priced pest-quality effect; a sprayed field raises it.
-- Negative: Cultivation does not erase resistance from a past spray without the documented 0.1/pass decay; caller resistance labels remain `ignoredArgs`.
-
----
-
-## Resolved since prior audit (verified in current source; do not re-report as open)
-
-| Prior item | Current evidence | Verdict |
-|---|---|---|
-| MW-COLD-CAP — no annual cap on cold-exposure loss | `engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` is used in `engine/machinery-system.ts#applyMachineColdExposure` line 2643; decay `1/(1+0.25n)` retained | Resolved |
-| COMMON-06 — `recommendationId` absent from closed `buy_machine` schema | `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS` lists `recommendationId` for `buy_machine`; `registry-types.ts#normalizeToolArgKeys` supplies the snake_case alias | Resolved |
-| COMMON-08 — lay-up is a silent Night no-op | `tools/registry/machinery-logistics.ts#lay_up_machine` is provider-visible with `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` and posts one 8,500¢ line; Night `applyMachineLayUp` skips a machine already laid up (no double charge) | Resolved |
-| "Invariants only at effect/tick boundaries" | `runner/dispatcher.ts#invokeToolCore` calls `assertStateInvariants(nextState)` on post-invoke state (line 1620); `engine/tick.ts#runTick` asserts every tick | Resolved |
-| F-EQ-02 — odometer live only in realism ruleset | `engine/machinery-system.ts#applyMachineOdometer` runs unconditionally every phase (line 671) | Resolved |
-| Weed activation gates | `tools/registry-work-order-activation.ts` returns `HOE_NON_ROW_CROP`, `WEED_PRESSURE_BELOW_THRESHOLD`, `WEED_TOO_LARGE_FOR_MECHANICAL` (lines 844–919); codes registered in `tools/tool-codes.ts` | Resolved |
-| HOE-01 — row-spacing/canopy refusals partial | `tools/registry-work-order-activation.ts` returns `ROW_SPACING_MISMATCH` and `CANOPY_CLOSED` for hoes (lines 856–889); timing injury is also booked at completion. Out of scope for the weeder (broadcast implement) | Resolved / out of scope |
-| WEED-01 — no persisted resistance change | Treadmill relief is live and consumed in settlement but derived from work orders; see MW-RESISTANCE-PERSISTENCE | Resolved-in-effect, downgraded to Low |
-
-Back to the [index](README.md).
+- The prior report's five "symbol not exported" findings (F-01..F-05 there) were
+  stale: `applyMachineLayUp`, `runScheduledMaintenance`,
+  `applyCalibrationConsequences`, `lay_up_machine` and `applyMachineOdometer`
+  are present and reachable through their callers (the Night pass,
+  `machineryToolEntries`, and `createMachinerySystem`); whether they are
+  re-exported is cosmetic for a provider tool and is not a defect.
+- The prompt's caveats WEED-01 and HOE-01 were checked in current source:
+  a persisted `field.weedResistance` stamp exists (written on completion and
+  guarded in `assertStateInvariants`), and `fieldMoaResistance` relieves
+  per-mode spray resistance by 0.1 per completed mechanical weed pass; the lane
+  gates `HOE_NON_ROW_CROP`, `ROW_SPACING_MISMATCH` and `CANOPY_CLOSED` exist.
+- `COMMON-06`, `COMMON-08`, `F-EQ-02`, and the weed-activation gates noted in
+  the prompt are confirmed present in current source and are not re-reported.
+- No source, test, catalog, config or `lat.md/` file was modified.

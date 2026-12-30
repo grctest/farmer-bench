@@ -1,34 +1,52 @@
-# Gate 4 — Propagating (sunflower)
+# Gate 4 — Propagating
 
-Run identity: seed `1`, ruleset `standard`, opening `baseline`, observability `full`, livestock detail `herd`, perturbation `baseline`, difficulty `standard`, stance `pragmatist`, 365-day horizon; the dry-bean predecessor row is a two-season (730-day) case.
+Re-verified against the current checkout on the audit date. **Verdict: Partially functional (source-verified).**
 
-Required proof: *failure reaches neighbouring dry beans/fields, hives, shared capacity/header, bins, buyers and liabilities through real callers.*
+Failure paths do propagate to neighbouring fields, shared bins, buyers and the
+apiary, but one host-group path does not feed the in-season infection pressure.
 
-**Verdict: PARTIAL (source-verified).** The shared-Sclerotinia host group, the shared corn header, bin mixing/pests, hives and buyer identity gates are real callers. Two propagation paths the prompt names are not modelled: spatial spread from a neighbouring field's inoculum, and host-group inoculum inside the infection-pressure term (F7).
+## Trace tuple
 
-| Trace field | Record |
+| Link | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field` (next season), `harvest_field` (`headerId`), `store_grain`, `manage_bees`, `sign_specialty_contract`, `sample_lot`, `record_isolation`. |
-| Registration and availability predicate | as Gate 1. |
-| Handler | planting/harvest/storage/apiary/specialty registries. |
-| Engine mutation | `crop-quality.ts#rotationPathogenPressure` (host group), `#refinedRotationQualityFactor`; `field-history.ts#unharvestedCarryoverFitnessFactor`; `crop-zones.ts#cropWeatherStress` inoculum; `harvest.ts#headerMismatchOutcome`; `storage-logistics.ts#binMixingSpoilageShare`, `#storagePestNightGrowth`, `#storagePestBuyerGate`; `bees.ts#effectiveHives`, `#rentedHivesForField`. |
-| Scheduler/Night caller | agronomy Night management quality; market-system Night storage; apiary Night. |
-| Persisted state | `field.fieldHistory` (4 seasons), `field.cropQuality.settledPestProfileId`, lot `storageQuality.storageLossPct`, `pestContaminated`, structures `pestPopulation`, apiary contract seams, lot/field `specialtyIdentity`. |
-| Observation/alert | head-rot and infection alerts; pest/contamination reads in storage status; specialty gate failures name `sample_lot`. |
-| Recovery action | Rotate away, clean/baited bins, cancel/move hives, file identity documents, pay liens. |
-| Buyer/disposal gate | `settledLotPriceCents` identity/programme gates; storage-pest buyer gate; lien sale guard. |
-| Ledger/NAV settlement | rotation haircut flows through stand quality → lot value; storage losses post to `storage`/`heating`; specialty premium or refusal; lien blocks sale. |
-| Exact source symbols | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS` (1652: `sunflower: 'sclerotinia'`, `dry_bean: 'sclerotinia'`), `#ROTATION_INTERVAL_YEARS` (1680: sunflower 2, dry_bean 3), `#rotationPathogenPressure` (1722), `#refinedRotationQualityFactor` (643, host multiplier at 675); `pests.ts#PEST_PROFILES.dry_bean_sclerotinia` (490, `cropIds: ['dry_bean','sunflower']`), `#CROP_SPRAY_WINDOWS` (1351); `field-history.ts#UNHARVESTED_HISTORY_MARKERS` (689), `#unharvestedCarryoverFitnessFactor` (745); `crop-zones.ts#cropWeatherStress` inoculum (same-crop only); `equipment.json` `corn_header_8row` crop scope `['corn','corn_early','sorghum','sunflower']`; `bees.ts#effectiveHives` (781), `#rentedHivesForField` (803). |
-| Evidence class | source-verified; equipment scope committed-artifact. |
+| Public tool/action & schema | `field_work`, `manage_bees`, `manage_storage`, `sell_*`, `get_field_status`. |
+| Registration & availability predicate | `registry.ts`; apiary tools appear with apiary/crop domain; `sell_product` redirects crop lots to sale channels. |
+| Handler | `registry-work-order-planting.ts` (rotation warnings), `registry/observability.ts` (`get_field_status`), `registry/market-channels.ts`. |
+| Engine mutation | `crop-quality.ts#rotationPathogenPressure` / `#rotationWeedPressure`; `field-history.ts`; `soil.ts#advanceWeedSeedbank`; `market-system.ts` bin mixing; `bees.ts` hive service. |
+| Scheduler / Night caller | `tick.ts#runTick`; `market-system.ts` Night shrink; `bees.ts#createApiarySystem`. |
+| Persisted state | `field.fieldHistory[]`; `field.weedSeedbank`; `field.cropStand.qualityHistory`; `inventory` bin membership (`storageStructureId`) and `storageQuality`; `apiaryContracts`/`apiarySeams`. |
+| Observation / alert | `get_field_status` rotation in `observability.ts:728-735`; `fieldDecisionProjection`; head-rot alert; `binMixingSpreadPct`/`SILO_HEATING` notice. |
+| Recovery action | Rotate host crop (interval 2), spray fungicide, clean/prep bins, move hives. |
+| Buyer / disposal gate | Grade ceiling `US No. 2`/`sample` at all outlets via `settledLotPriceCents`. |
+| Ledger / NAV | Management-quality penalty reduces yield; lot grade reduces price; bin mixing/silo heating reduce inventory. |
+| Source symbols | `crop-quality.ts#ROTATION_PATHOGEN_HOST_GROUPS`, `#rotationPathogenPressure`, `#diseaseIntervalInoculum`, `#refinedRotationQualityFactor`; `crop-zones.ts#cropWeatherStress`; `pests.ts#sclerotiniaDiseasePressure`; `bees.ts#effectiveHives`, `#rentedHivesForField`; `storage-logistics.ts#binMixingSpoilageShare`. |
+| Evidence class | source-verified |
 
-Propagation verdicts:
+## Propagation paths (live)
 
-| Path | Verdict | Evidence |
-|---|---|---|
-| Sunflower → following dry bean (and reverse) | **Live, partial** | Host group drives `1 − 0.08 × rotationPathogenPressure` on Night management quality (`crop-quality.ts:675`) and the shared pest profile; an unharvested dry-bean marker also penalises a sunflower successor through the host group (`field-history.ts:745`). But `rotationAcceptance` for planting reads same-crop years only, and infection-pressure inoculum counts same-crop history only (`crop-zones.ts`), so a preceding dry bean does not raise sunflower's head-rot infection pressure. |
-| Shared machine/header | **Live** | `corn_header_8row` is the only starting header scoped to sunflower; a grain header harvest is an incompatible header priced at 18% loss + 5% dockage (`HEADER_MISMATCH_LOSS_PCT`, `harvest.ts:436`). Combine wear, fuel and calibration are shared. |
-| Hives | **Live** | On-farm colonies count farm-wide through `effectiveHives`; rented colonies are field-seamed through `rentedHivesForField`; contracts and deposits are once-keyed (`apiary-booking-fee.ts`). |
-| Bins | **Live** | Wet-into-dry mixing raises spoilage share; storage pests grow, contaminate co-stored lots and gate sale. |
-| Buyers | **Live** | Specialty identity gates, grade caps and lien guards all read persisted lot state. |
-| Neighbouring fields (spatial inoculum) | **Not modelled** | Pathogen pressure reads the field's own history; `OFF_FARM_SPREAD_SCOPE` documents neighbours as standing-only. This is a documented scope boundary, not a hidden reset. |
-| Liabilities | **Live** | Operating line, term loans and obligations persist and are marked in NAV. |
+- **Host group → rotation fitness.** `ROTATION_PATHOGEN_HOST_GROUPS.sunflower =
+  'sclerotinia'` groups dry bean, canola and sunflower. A preceding dry bean
+  raises `rotationPathogenPressure`, which multiplies `managementQuality` by
+  `1 − 0.08·p` (`refinedRotationQualityFactor`), lowering yield potential.
+  `diseaseIntervalInoculum` also uses the host group at planting
+  (`registry-work-order-planting.ts:380`).
+- **Weed seedbank.** `advanceWeedSeedbank` persists a seedbank, `weedStageFromSeedbank`
+  feeds pest quality, and `mechanicalSeedbankAfter` charges a mechanical pass.
+- **Shared bins.** `binMixingSpoilageShare` uses the live moisture spread
+  between co-located lots; `siloHeatingRiskLots` is bin-level.
+- **Hives.** `effectiveHives` counts all unreserved, healthy colonies and
+  `rentedHivesForField` adds contracted colonies seamed to a field; removing or
+  moving a colony changes the pollination factor of every field.
+- **Buyers.** A `sample` grade/`birdDamagePct`/`diseasePressure` persisted on the
+  lot is read by `settledLotPriceCents` (all outlets), so the loss travels to
+  spot, direct, crush and IP settlement.
+
+## Propagation gap
+
+`crop-zones.ts#cropWeatherStress` builds the season inoculum as
+`(field.fieldHistory ?? []).filter(record => record.cropId === stand.cropId).length / 3`
+(`crop-zones.ts:2088-2096`). A preceding `dry_bean` is **not** counted, so the
+shared Sclerotinia inoculum does not raise the in-season `infectionPressure`
+that `sclerotiniaDiseasePressure` / `sclerotiniaHarvestSettlement` consume.
+Neighbour-field spread is therefore only a rotation-quality (`−8%·p`) effect,
+not a head-rot pressure effect. This is recorded as Finding F6.

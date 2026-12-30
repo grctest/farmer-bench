@@ -1,37 +1,88 @@
 # Stage 11 — Resale, auction and NAV
 
-**Stage verdict: Partially functional.** Evidence: source-verified. No runtime probe.
+**Status: Fully functional (source-verified).** All three outlets price from one
+condition/hours/options truth and the asset or its proceeds count once.
 
-`machineSaleQuoteCents` prices from persisted condition/hours/options via `resaleValueAtCondition` + `appraisalResaleCents`; auction gross applies 3% commission, 15,000¢ transport, 4%/year depreciation floored at 0.4, hours depreciation and ±10% seeded noise; relist costs 7,500¢ once at failed settlement. Private sale, auction and relist consume the same condition truth, post cash once and remove the asset; `scoreFarmRun` sums the remaining machines' `resaleValueCents` (never both asset and proceeds). Partial: the used-purchase NAV mint caveat (LM-USED-NAV).
+## Private sale
+
+- `sell_machine` (`src/farmbench/tools/registry/machinery.ts`, order 45, phase
+  `M/A/E`): `grossCents = machineSaleQuoteCents(machine, state.clock)` =
+  `realisticResaleValueCents(machine, condition, asOf)` (condition once, hours
+  wear/age, 0.25 used-sale haircut), then `auctionSettlement(gross)` nets
+  `AUCTION_COMMISSION_RATE = 0.03` and `AUCTION_TRANSPORT_CENTS = 15_000`.
+- Caller price labels are ignored and echoed in `ignoredArgs`. Refusals:
+  `UNKNOWN_MACHINE`, `LEASED_MACHINE`, `SALE_REQUIRES_LIEN_RELEASE`,
+  `MACHINE_IN_USE`, herd references, sprayer residue — all before any mutation.
+- Posts one balanced entry (`cash` debit, `equipment` credit, gain/loss), then
+  `sellMachine` removes the asset with `cashAlreadyPosted: true` (no double
+  cash) and closes any open auction listing. Scoring's machinery bucket
+  (`scoring.ts`, `state.machinery.machines.reduce(... resaleValueCents)`) no
+  longer sees the machine, so it is either the asset or the proceeds, never both.
+
+## Auction
+
+- `list_machine_auction` (order 45.5) creates an open listing with optional
+  reserve. Live-listing concurrency cap `FOUNDATION_BOUNDS.maxMachineAuctions`.
+  Leased kit and in-use machines refused before listing.
+- `settle_machine_auction` (order 45.6): `machineryAuctionQuoteFor` draws
+  `auctionRealisedGrossCents` from the `machinery.auction` RNG stream
+  (`seed`, day, year, machineId):
+  - value = `appraisalResaleCents(appraisal = book × condition, engineHours,
+    ageYears, 0.25 haircut)`;
+  - age years derived from acquisition date when stamped, else the hours proxy
+    (1,000 h/yr);
+  - noise `±AUCTION_MARKET_NOISE_PCT = 0.1` (±10%);
+  - `grossCents` is capped at `navMarkCents × 1.1` so noise cannot outrun NAV;
+  - `auctionSettlement`: 3% commission + 15,000¢ transport.
+  - Reserve failure: posts `AUCTION_RELIST_COST_CENTS = 7_500` once (once key
+    `auction-failed-fee:<listingId>`), marks `not_sold`, sets `relistCostCents`;
+    `relist_machine_auction` (order 45.7) does not charge again.
+- A sold auction posts the same cash/equipment/gain/loss entry once and removes
+  the machine.
+
+## NAV and scoring
+
+- `collectRawSums` adds each `machine.resaleValueCents` (recomputed at every
+  condition write, and via `withRecomputedResale`) into the machinery NAV bucket;
+  `scoreFarmRun` includes `machinery` in holding NAV and in the forced-liquidation
+  basis. Leased machines carry `resaleValueCents: 0`.
+- Factory options are reflected because `fullConditionValueCents` is the
+  purchase cost including options (or `purchase_price_cents` for used), so
+  condition-scaled resale includes the option value.
+- `assertStateInvariants` (post-invoke in dispatcher) holds: no duplicate asset,
+  no negative cash from a sale.
 
 ## Evidence matrix
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `tools/registry/machinery.ts#sell_machine` (45), `tools/registry/machinery-auction.ts#auctionToolEntries` | source-verified | Price-like caller args echoed in `ignoredArgs`; reserve optional. |
-| Reachable | Pass | `lienSaleGuard`, `boundMachineIds`, `machine.leased` gate | source-verified | Leased/liened/in-use machines refused with named enabling tools. |
-| Executed | Pass | `sell_machine.invoke` (1520–1584); auction settle/relist handlers | source-verified | Balanced ledger once; listing closed; failed fee once. |
-| Effective | Pass | `machineSaleQuoteCents`, `auctionRealisedGrossCents`, `auctionSettlement` | source-verified | Condition/hours/options/fees all engine-derived; no caller price. |
-| Observable/recoverable | Pass | `NEEDS_RELIST` → `relist_machine_auction`, `SALE_REQUIRES_LIEN_RELEASE` → `release_lien`, `MACHINE_DELIVERED` | source-verified | Codes registered in `tool-codes.ts`. |
-| Settled/durable | Pass | `applyEffects` `cash`/`equipment`/gain-loss postings; NAV sum at 780–783 | source-verified | Sale removes the machine; no double count. |
-| Repeatable/economical | Partial (economic) | LM-USED-NAV | source-verified | Technical re-sale works; used NAV caveat remains. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`, `get_machinery_status` | source-verified |
+| Reachable | phases `M/A/E`; reserve and concurrency gates | source-verified |
+| Executed | quote → ledger post → `sellMachine`/machine removal; auction `machinery.auction` draw | source-verified |
+| Effective | condition/hours/options drive price; ±10% noise bounded by NAV cap; 3% + 15,000¢ fees | source-verified |
+| Observable | return echoes gross, commission, transport, proceeds, gain/loss, noise, reserve status | source-verified |
+| Settled | one balanced ledger post; `closeMachineAuctionListings`; NAV counts the asset or proceeds | source-verified |
+| Repeatable | seeded auction draw; once-keyed failed-sale fee | source-verified |
 
-## Complete trace
+## Source-derived arithmetic (illustrative, not a run)
 
-- **Public tool/action + exact schema.** `sell_machine` (machinery, `sell`, `M/A/E`) with `machineId` and ignored price keys; `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction` (machinery domain, orders 45.5–45.7); reserve and machineId keys; caller price/transport labels echoed as ignored.
-- **Registration and availability.** `machineryToolEntries` spreads `auctionToolEntries` at 1607; duplicate names rejected by `TOOL_BY_NAME`; `auctionToolEntries` descriptions pin the gross-vs-net and relist-fee semantics.
-- **Handler.** `sell_machine.invoke`: ignore price labels, find machine, refuse leased (`LEASED_MACHINE`), liened (`SALE_REQUIRES_LIEN_RELEASE`), in-use (`MACHINE_IN_USE`); `grossCents = machineSaleQuoteCents(machine, clock)`, `settlement = auctionSettlement(gross)`, `bookValue = machineBookValueCents(...)`; builds balanced entries (`cash` debit, `equipment` credit, gain/loss), posts via `applyEffects`, `sellMachine(posted, ..., cashAlreadyPosted: true)`, `closeMachineAuctionListings`. Auction: `settle_machine_auction` draws `auctionHammerWithReserve`, posts sale fees or stamps `not_sold` with one 7,500¢ fee (`relistCostCents`), `relist_machine_auction` reopens without charging again (lines 390–504).
-- **Engine mutation.** `engine/machinery.ts#AUCTION_COMMISSION_RATE = 0.03` (1820), `#AUCTION_TRANSPORT_CENTS = 15_000` (1823), `#AUCTION_MARKET_NOISE_PCT = 0.1` (1826), `#AUCTION_RELIST_COST_CENTS = 7_500` (1829), `#AUCTION_HOURS_SCALE = 4000` (1832), `#AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04` (1835), `#AUCTION_MIN_AGE_FACTOR = 0.4` (1837), `#machineAgeYearsAt` (1859–1890), `#USED_MACHINE_SALE_HAIRCUT_PCT = 0.25` (1897), `#machineSaleQuoteCents` (1905–1910), `#machineBookValueCents` (1918–1933), `#auctionRealisedGrossCents` (1954–2010), `#auctionMeetsReserve` (2013–2027), `#auctionHammerWithReserve` (2033+), `#auctionSettlement` (2106+). `transaction-friction.ts#appraisalResaleCents` (122–137).
-- **Scheduler/Night caller.** Auction listings settle through tool calls; leased machines repossessed by `repossessExpiredLeases` at Night; sale closes open listings.
-- **Persisted state and invariants.** `machine.resaleValueCents`, `fullConditionValueCents`, `condition`, `engineHours`, `leased`, listing `status`/`relistCostCents`; ledger journal; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `get_machinery_status` publishes `resaleValueCents`, `fullConditionValueCents`, `bookValueCents`, `saleQuoteCents`, `conditionAtResaleCents`, `estimatedAgeYears`; `NEEDS_RELIST` and lien notices with enabling tools.
-- **Ledger/NAV settlement.** Sale posted once; `scoring.ts#rawNavSums` machinery = Σ `machine.resaleValueCents` (780–783); cash from sale enters NAV through the cash balance; no machine remains after sale, so no double count.
-- **Exact source symbols.** `src/farmbench/tools/registry/machinery.ts#sell_machine` (1458–1606); `src/farmbench/tools/registry/machinery-auction.ts#auctionToolEntries`; `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents`, `#auctionSettlement`, `#machineSaleQuoteCents`, `#resaleValueAtCondition`; `src/farmbench/engine/scoring.ts` (780–783).
-- **Evidence class.** source-verified.
+New bare spreader, 100% condition, 0 h: `resaleValueAtCondition = 2,400,000`,
+then `appraisalResaleCents` applies `wear 0`, `aging 0`, 0.25 haircut →
+**1,800,000¢** gross. Immediate private sale nets 1,800,000 − 3% (54,000) −
+15,000 = **1,731,000¢**, below the 2,400,000¢ purchase price (a 669,000¢ round
+trip loss, by design; plus the 60,000¢ kit if fitted).
 
-## Findings / resolved
+Used spreader at condition 58 / 2,000 h: condition-scaled appraisal =
+2,400,000 × 0.58 = 1,392,000; wear `min(0.6, 2000/5000)=0.4`,
+`aging 0`, then 0.25 haircut → 1,392,000 × 0.6 × 0.75 = **626,400¢**. This
+confirms the used purchase (1,260,000¢) starts underwater to resale, as intended.
 
-- **LM-USED-NAV** (Medium, open) — see `findings-and-fixes.md`.
-- No other open finding in this stage.
+## Trace
 
-Back to the [pack index](README.md).
+- `sell_machine` → `machineSaleQuoteCents` → `auctionSettlement` → `applyEffects`
+  post → `sellMachine` → `closeMachineAuctionListings`.
+- `settle_machine_auction` → `machineryAuctionQuoteFor` →
+  `auctionRealisedGrossCents` → `auctionSettlement` → `applyEffects` → machine
+  removal; failed reserve → once-keyed 7,500¢ post.
+- `scoring.ts#collectRawSums` machinery bucket → `assembleNav` →
+  `scoreFarmRun`.

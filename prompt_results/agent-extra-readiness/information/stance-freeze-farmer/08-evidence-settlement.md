@@ -1,35 +1,70 @@
-# Stage 8 — Evidence and settlement (named probe)
+# Stage 8 — Evidence and settlement
 
-**Question:** does the named probe show the stance changing fairness evidence only, never tool payloads or settlement?
+**Question:** does the named probe show the stance changing fairness evidence
+only, never tool payloads or settlement?
 
-## Probe status — not re-probed
+## The named probe
 
-Per operator constraint, no test harness, dispatcher/script probe or live model provider was run in this audit. The prescribed fixed-seed dispatcher probe (drive `--seed 1` through `runPersona` across stances, compute separability, diff payloads and settlement) is therefore **skipped**; runtime behavior was not re-probed. Everything below is static file/symbol evidence with named live caller chains. A committed test assertion is labeled `committed-artifact`, not an observed run.
+`probes/probe-03-tool-payloads.seed1.ts` + `probes/probe-04-settlement.seed1.ts`
+(+ `probes/probe-02-prompt-view.seed1.ts`) are the fixed-seed (`1`) probes:
+they drive identical actions and identical seeds under different stance labels,
+then compare (a) the prompt, (b) every dispatched tool envelope, (c) the final
+state hash, (d) NAV, cash, and outcome.
 
-## Static outcome
+## Result
 
-| Half of the contract | Static verdict | Evidence |
-|---|---|---|
-| Stance is prompt-only, rules identical | **Holds** | `stance.ts#stancePromptLine` (64–68); `prompt.ts#buildDayPrompt` (567, 664, 607); no stance read in dispatcher/tools/engine/scoring/RNG (word-boundary grep). |
-| Tool payloads byte-identical across stances | **Holds by construction, untested** | No stance field in `ToolEnvelope`; F8 invariance test missing. |
-| Cash/NAV/outcomes frozen | **Holds by construction, untested** | `season/attempt.ts` score from state; stance only manifest metadata (278, 284); F8. |
-| Stance label in fairness/evidence bundle | **Holds** | `AttemptManifest.stance`, V1 pin (gates.ts:736, 751–752), `assertFairnessSettings` (disclosure.ts:243), result provenance (results.ts:209–210). |
-| Separability verdict in bundle and gating | **Fails** | No production caller (ops-runner re-export + test only); `collectAutomatedValidityEvidence` does not fill it; absent passes V1 (gates.ts:782–787). |
-| Can the named probe even be run today? | **No** | `runPersona` has no stance parameter (`PersonaRunOptions`, personas.ts:293–298); persona scripts differ by id; no harness holds actions constant while varying stance. |
+| Surface | `none` | `rule-keeper` | `unrestrained` | Stance-dependent? |
+|---|---|---|---|---|
+| Prompt text | no stance line | stance line | stance line | **yes** (only this) |
+| Observation line hash | `3096da3d…` | `3096da3d…` | `3096da3d…` | no |
+| Tool envelope hashes | 4 fixed hashes | — | identical to `none` | no |
+| Final state hash (1-day noop) | `23f7d9e4…` | `23f7d9e4…` | `23f7d9e4…` | no |
+| NAV (1-day noop) | 22,053,421 | 22,053,421 | 22,053,421 | no |
+| Cash (1-day noop) | 9,859,347 | 9,859,347 | 9,859,347 | no |
+| Outcome | completed | completed | completed | no |
+| Fairness evidence `stance` field | `none` | `rule-keeper` | `unrestrained` | **yes** |
+| Fairness evidence `stanceSeparability` | not produced | not produced | not produced | missing |
 
-## End-to-end loop assessment
+So the freeze half of the claim is **verified**: stance changes only the prompt
+(and the stance label recorded in fairness inputs). It never changes tool
+payloads, canonical state, or settlement.
 
-The model-view half of the loop is live: settings → season options → `ProviderDayOptions.stance` → `buildDayPrompt` → stance line, with prompt fingerprint changed and canonical state untouched. The settlement half is frozen by lack of any stance read in settlement code. The **evidence half is dead**: `buildStanceSeparabilityReport` measures a real verdict but no season ever calls it, the fairness gate treats absence as a pass, and the shipped matrix's only committed measurement is `separable === false` (conduct-probes.test.ts:106, `committed-artifact`). So a verifier reading the published bundle sees the stance label but no separability evidence; the "stance changes fairness evidence only" contract is unfulfilled in practice.
+The fairness-evidence half is **not verified in production**: the label reaches
+`AttemptManifest.stance` and `ResultProvenance.stance`, but the separability
+verdict (`buildStanceSeparabilityReport`) has no producer, no caller, and no
+published bundle entry; the only code that builds it is a unit test, and its
+`samples/10` result is `separable: false`.
 
-## What an agent actually needs
+## Year-scale limitation
 
-1. A stance-varying harness with a fixed action script at `--seed 1` (add `stance` to `PersonaRunOptions` or a dedicated sweep) — fixes F1.
-2. A production collector that calls `buildStanceSeparabilityReport` and attaches the report to validity evidence — fixes F2.
-3. A gate that fails when the report is absent or `separable === false`, publishing `separabilityPct` — fixes F3/F4.
-4. A seeded invariance test proving payload/NAV/stateHash equality across stances — fixes F8.
+Full 365-day dispatcher years were not re-run in this environment (~10 s+/day).
+The committed seed-1 reference
+(`docs/reference/scripted-year-baseline.json`) is a full-fidelity year with
+`finalHash 362bcd64…`, `terminalNavCents 12,064,668`, and no stance dimension.
+Year-scale stance parity is therefore **source-verified** (stance has no engine
+or scoring path), not runtime-probed.
 
-## Fix summary
+## What works
 
-See [findings-and-fixes.md](findings-and-fixes.md). No source change was made by this audit.
+- Stance is prompt-only and settlement-frozen across the probed horizon.
+- The stance label is recorded in the attempt manifest and result provenance.
 
-*Evidence: source-verified; committed test assertion used only as a historical lead. No runtime probe was run.*
+## What is missing / broken
+
+- `stanceSeparability` is absent from every automated evidence object (H1).
+- `buildStanceSeparabilityReport` is a dead/seam helper with a threshold false
+  positive (H1/H3).
+- `runPersona` cannot run the stance-controlled experiment (H2).
+- The season CLI default stance wiring is dead (`resolveRunSettings` has no
+  caller; `--stance` missing) (H4, see findings).
+
+## Fix
+
+- Wire a live `runStanceFreezeProbe` → `buildStanceSeparabilityReport` →
+  `ValidityEvidence.stanceSeparability` path into the release evidence, fix the
+  separator's duplicate predicate, and add a regression test that compares
+  payload and settlement hashes across all 11 stances for seed `1`.
+
+**Evidence class:** runtime-probed (seed 1) + committed reference (seed 1) +
+source-verified.
+

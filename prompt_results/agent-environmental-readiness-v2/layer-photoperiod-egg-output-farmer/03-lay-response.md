@@ -1,37 +1,71 @@
-# Stage 3 — Lay response
+# Lay response — persisted light and molt drive the daily egg count
 
-**Question:** does `layerLayMultiplier` change the daily egg count from the persisted light hours and molt state?
+## Scope
 
-**Answer:** Yes for light, shell and age: the multiplier is live in the nightly accrual. Molt suppresses output, but by **replacing** the multiplier with a flat `0.15` rather than multiplying it, so the lens phrase "suppressing it further" fails at short day lengths.
+Does `layerLayMultiplier` change the daily egg count from the persisted light
+hours and molt state?
 
-## What works (source-verified)
+Source: `src/farmbench/engine/poultry.ts#layerLayMultiplier` (line 672),
+`#layerProductionFactor` (line 722),
+`#advanceHatcheryNight`/`#registerPoultryCycle`, and the live consumer
+`src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead`
+(line 493, layer branch line 562) called by
+`src/farmbench/engine/livestock-tick.ts` (line 1592).
+Docs: `lat.md/livestock.md#Poultry lifecycle and hatchery`,
+`lat.md/livestock-systems.md#Nutrition and growth`.
 
-- `src/farmbench/engine/poultry.ts#layerLayMultiplier` (`:642–662`):
-  - returns `0` when `batch.phase !== 'laying'`;
-  - `lightFactor = clamp((light − 10) / (STIMULATORY_LIGHT_HOURS − 10), 0, 1)` with `light = batch.photoperiodHours ?? 12` — 8–10 h → 0, 12 h → 0.5, 14 h and above → 1;
-  - `shellFactor = clamp(shellQualityPct/100, 0, 1)`;
-  - `age = layerAgeFactor(batch, clock)` (`:669–689`): 0 before the 126-day rearing age, ramp `0.85 + matureDays/1000` to day 150, then taper to a 0.6 floor;
-  - returns the product rounded to millesimals.
-- The multiplier is **not advisory**. `src/farmbench/engine/poultry.ts#layerProductionFactor` (`:692–720`) weights each laying batch by `birdCount`, caps `layingHead` at `herd.head`, and calls `layerLayMultiplier(batch, clock)`.
-- `src/farmbench/engine/livestock-tick-helpers.ts#resolve...` (`:369–372`) computes `layerCycle = layerProductionFactor(herd, clock)` for any layer herd with a `poultryCycle`. `src/farmbench/engine/livestock-tick-helpers.ts#productUnitsPerHead` (`:566–575`) multiplies the catalog `daily_product_units_per_head` (0.85 for layers, `catalog/data/animals/animals.json:15`) by `yieldMultiplier`, wildlife, `layingHead/headAfterFox`, and `layerCycle.multiplier`, divided across the four phases. `src/farmbench/engine/livestock-tick.ts#tick` (`:1589–1612`) passes that into `updateLivestock`, which accrues `productUnits`.
-- Therefore a 14 h flock accrues ≈0.85 eggs/head/day (before feed/health/heat), a 12 h flock ≈0.425, and an 8–10 h flock 0, on the same seed and head count — a real, monotone revenue difference at the accrual layer. This is a static derivation; **runtime was not re-probed**.
-- Feed, water, health and heat reach quantity through `src/farmbench/engine/livestock-tick.ts#tick`'s `herdDiscipline` → `effectiveYieldMultiplier` (`:855–919`), which is a separate multiplier from `layerCycle.multiplier`.
+## What works (`runtime-probed`)
 
-## Gaps
+Probe `probes/probe-lay-response.seed1.ts` (seed 1):
 
-- **Molt replaces the light factor.** `poultry.ts#layerProductionFactor:714` uses `batch.moltDay !== undefined ? 0.15 : layerLayMultiplier(batch, clock)`. A molting flock at 8–10 h (lightFactor 0, raw multiplier 0) therefore produces at **0.15**, *more* than an unmolted short-day flock. It also drops the shell and age factors while molting. The correct composition for this lens is `layerLayMultiplier(batch, clock) * MOLT_FACTOR`.
-- Molt is still binary: 0.15 throughout the 45-day recovery, then a snap back to the full multiplier plus a +4 shell point (`advanceLayerProgramNight:857–865`). No persistency curve.
-- The response is linear from 10 h to 14 h and flat above; no diminishing-return or over-long-day decline.
-- `manage_poultry status` calls `layerLayMultiplier(batch)` without a clock (`:265`), so its `layMultiplier` ignores age while `get_observation`'s does not (see stage 1).
-- The 8 h tool floor is below the 10 h productive floor, so settings 8–10 h are indistinguishable in output but distinguishable in cost once lighting is priced.
+**Pure multiplier sweep** on the seeded laying flock (age factor 0.85, shell 100):
 
-## Fix
+| Light hours | `layerProductionFactor(...).multiplier` |
+|---|---|
+| 8 | 0 |
+| 10 | 0 |
+| 12 | 0.425 |
+| 14 | 0.85 |
+| 16 | 0.85 |
+| 18 | 0.85 |
 
-- `src/farmbench/engine/poultry.ts#layerProductionFactor` (`:710–718`): replace the ternary with `layerLayMultiplier(batch, clock) * MOLT_PRODUCTION_FACTOR` (publish the constant, e.g. `0.15`), preserving the `phase !== 'laying' → 0` gate inside `layerLayMultiplier`.
-- Replace the flat molt factor with a bounded recover-by-day curve shared with `advanceLayerProgramNight` and publish it as `moltFactor` in `eggLay`.
-- Pass `state.clock` into the status multiplier and publish the three subfactors so the agent can explain a low rate.
-- Optionally add a mild over-14 h/16 h penalty to make the 18 h bound economically non-neutral.
+- Light response is linear from 10 h to the 14 h stimulatory point and clamps at
+  1: `max(0, min(1, (light - 10) / (14 - 10)))`.
+- **Molt suppression**: `startForcedMolt` sets `moltDay` and
+  `layerProductionFactor` returns `0.15` while the batch is molting. After the
+  45-day recovery (`advanceLayerProgramNight` clears `moltDay`), the same flock
+  returns to 0.878 (age factor grew during the window) with shell quality 98.
+- **Age curve**: explicit age sweep gives 0 at placement day, 0.85 at day 126
+  (onset of lay), 1.0 at day 276, and 0.722 at day 526 — the taper is live.
+- **Settled daily accrual** (one ticked day through the real livestock system,
+  fed and watered): 14 h = 38.69 product units; 8 h = 0. Difference 38.69.
+  `productUnitsPerHead` multiplies by
+  `min(1, layingHead / head) * layerCycle.multiplier` before dividing by 4, and
+  `updateLivestock` adds `head * productUnitsPerHead * productionSufficiency`.
+- `manage_poultry action=light` and `action=molt` changes are picked up on the
+  next tick without any cache rebuild; `layerProductionFactor` reads the
+  persisted `photoperiodHours` and `moltDay` each call.
 
-## Evidence
+## What is broken or missing
 
-source-verified; committed artifact for the 0.85 baseline (`catalog/data/animals/animals.json`). No runtime probe.
+1. **No code defect in the response chain.** The multiplier, age factor and
+   molt suppression are all live in the daily egg count; the probe confirms the
+   persisted light value reaches `productUnitsPerHead`.
+2. **`layerLayMultiplier`'s docstring overstates what it does.** It says
+   "Light-driven lay multiplier and molt/age effects" but the molt 0.15 cap is
+   only applied in `layerProductionFactor`; calling `layerLayMultiplier` alone
+   during a molt returns the un-suppressed value (`0.94`, not `0.15`). This is
+   exactly why the status tool (finding 2) misreports a molting flock.
+3. **Dead zone 8–10 h**: lights at or below 10 h yield exactly 0. Not a bug, but
+   worth knowing when reading "short-day"; there is no graded response between
+   8 and 10 h.
+4. **Feed sufficiency scales the accrual** (`productionSufficiency`), so the
+   multiplier alone is not the whole daily egg count — a starved flock produces
+   nothing even at 14 h. The observation does not show the feed-sufficiency
+   factor; an agent can infer it from `feedReserveKg` / `herdSufficiency`.
+
+## Verdict
+
+**Working as intended.** Persisted light hours and molt state change the daily
+egg count through the live tick path; 14 h is the stimulatory plateau and molt
+suppresses output to 15% for 45 days.

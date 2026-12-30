@@ -1,56 +1,73 @@
-# The mulcher (`mulcher`) — entity readiness audit
+# The mulcher (FarmBench individual-entity audit)
 
-**Overall verdict: Partially functional**
+Static source audit for `prompts/plan-prompt/equipment-22-mulcher.md`.
+Re-derived from the current tree on 2026-12-29.
 
-A source-only, source-first audit of the CURRENT `main` working tree at `/workspace/farmer-bench`. No tests were run, no dispatcher/model probe was executed, and no source, catalog, config or `lat.md/` file was modified.
+## Verdict
 
-| Result | Verdict | Summary |
-|---|---|---|
-| Technical support | Substantially present | Exact catalog identity, two distinct operations, provider-visible schemas, buy/lease/used paths, work-order binding, cover termination + biomass N + residue + mulch-before-till bonus, weather/wear/fuel math, service, breakdown, repair, lay-up/cold-start, resale/auction and invariants are all source-wired and reachable. One calibration consequence is an unwired helper (MULCHER-M-01); the two cover-termination authorities disagree on N (MULCHER-M-03). |
-| Economic viability | Not established | A used mulcher books NAV ≈261,000¢ against a 630,000¢ purchase (≈59% below price) at acquisition (MULCHER-M-02). No fixed-seed 365-day run was executed, so no profitability claim is made for any seed. |
+**Partially functional**
 
-## Persona and evidence posture
+- **Technical support:** the catalog row, both operations (`mulch`, `terminate_cover`),
+  acquisition (new/used/lease), configuration, 8 ac/h capacity, weather/wear/breakdown,
+  repair-as-time, lay-up/cold exposure, cover termination N/residue, resale, auction,
+  ledger settlement and invariants all resolve to live, called code. However the
+  capability gate omits the mounted mulcher from the `mountedOperation` set, so a bare
+  tractor can bind and run a `mulch`/`terminate_cover` order **without owning the mulcher**
+  (High), the mulcher calibration debit has no settlement consumer (Medium), and the two
+  operations are not discoverable from the provider schemas (Medium).
+- **Economic result:** **not established** by this pass. No fixed-seed dispatcher probe was
+  executed. Source arithmetic on the 40-acre opening field (see
+  [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)) shows the
+  `cover_mix` cash service credit (5,000 c/ac, once per field-year, i.e. 200,000 c on F-001)
+  is below the 324,000 c/yr lease and far below the 1,200,000 c purchase; profitability
+  therefore depends on how many acres a run can put into cover, which is not proven here.
 
-- **Persona.** An agent playing a full 365-day season (4 phases/day, 1,460 ticks) whose goal includes owning or hiring one `mulcher` profitably: read the yard/cash, buy or lease, pair a 75 hp tractor and a qualified operator, watch trafficability and cover biomass, time `terminate_cover`, account for diesel and engine hours, service/breakdown/repair, lay up for winter, then keep/relist/auction.
-- **Fixed seed declared (not executed):** `mulcher-audit-seed-1`.
-- **Ruleset:** `realism` (the single published realism mode). **Opening scenario:** starter fleet with no mulcher; a 75 hp tractor, an owner operator, adequate opening cash and a `cover_mix` stand exist. **Horizon:** 365 days / 4 phases.
-- **Runtime behavior was NOT re-probed.** Per operator instruction the fixed-seed dispatcher probe was skipped; all dynamic conclusions are **source-verified** or **committed-artifact**, never **runtime-probed**. Arithmetic over published constants can prove an NAV/horizon property but cannot prove a dispatcher path succeeds.
+## Fixed audit parameters
+
+| Parameter | Value |
+|---|---|
+| Seed | no probe run; a fixed-seed probe would use `farmbench` / seed 1 explicitly |
+| Ruleset | standard (`realism` default, 4 phases/day, 365-day horizon) |
+| Opening scenario | default opening: `STARTING_CASH_CENTS = 10_000_000`, plots `F-001` 40 ac |
+| Horizon | 365 days / 1,460 ticks |
+| Starting fleet | no mulcher in `equipment.json#starting_fleet` |
+
+## Evidence classes used
+
+- `source-verified` — read from current `src/` and `lat.md/` in this pass (every claim below).
+- `committed-artifact` — none relied on.
+- `runtime-probed` — **none**; a minimal fixed-seed public-dispatcher probe was not
+  executed and no live model provider was used.
+- `historical` — prior reports were not used to establish current status.
 
 ## Stage index
 
-| # | Stage document | Verdict |
+- [01 — Identity, catalog and discovery](01-identity-catalog-discovery.md)
+- [02 — Acquisition: cash, lease and used condition](02-acquisition-cash-lease-used.md)
+- [03 — Work enabled and compatibility](03-work-enabled-compatibility.md)
+- [04 — Best and worst field conditions](04-field-conditions.md)
+- [05 — Settings and calibration](05-settings-calibration.md)
+- [06 — Operation, capacity, buffers and refuel](06-operation-capacity-refuel.md)
+- [07 — Wear, service and breakdown](07-wear-service-breakdown.md)
+- [08 — Repair and parts](08-repair-parts.md)
+- [09 — Winter lay-up and cold start](09-winter-layup-cold-start.md)
+- [10 — Crop and enterprise interaction](10-enterprise-interaction.md)
+- [11 — Resale, auction and NAV](11-resale-auction-nav.md)
+- [12 — Failure modes and recovery](12-failure-modes-recovery.md)
+- [13 — Profit, invariants and repeatability](13-profit-invariants-repeatability.md)
+- [Findings and fixes](findings-and-fixes.md)
+- [Verification](verification.md)
+
+## Findings summary
+
+| Id | Severity | Finding |
 |---|---|---|
-| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
-| 2 | [Acquisition: cash, lease and used condition](02-acquisition-cash-lease-used.md) | Fully functional (economic caveat MULCHER-M-02) |
-| 3 | [Work enabled and compatibility](03-work-enabled-compatibility.md) | Fully functional |
-| 4 | [Best and worst field conditions](04-field-conditions.md) | Fully functional |
-| 5 | [Settings and calibration: best and worst](05-settings-calibration.md) | Partially functional (MULCHER-M-01) |
-| 6 | [Operation, capacity, buffers and refuel](06-operation-capacity-refuel.md) | Fully functional |
-| 7 | [Wear, service and breakdown](07-wear-service-breakdown.md) | Fully functional |
-| 8 | [Repair and parts](08-repair-parts.md) | Fully functional |
-| 9 | [Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional |
-| 10 | [Interaction with the crop and enterprise served](10-enterprise-interaction.md) | Partially functional (MULCHER-M-03) |
-| 11 | [Resale, auction and NAV](11-resale-auction-nav.md) | Partially functional (MULCHER-M-02) |
-| 12 | [Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional |
-| 13 | [Profit, invariants and repeatability](13-profit-invariants-repeatability.md) | Not verifiable |
+| MULCHER-H-01 | High | `machineCapabilityVerdict` `mountedOperation` excludes `mulch`/`terminate_cover`, so a bare tractor binds and runs both without the mulcher |
+| MULCHER-M-02 | Medium | `mulch` and `terminate_cover` are not discoverable from the provider schema (`start_work_order.operation` is `{not:null}`; description does not name them) |
+| MULCHER-M-01 | Medium | `mulcherCalibrationLossPct` has no settlement consumer in `applyCalibrationConsequences` |
+| MULCHER-L-01 | Low | `terminate_cover` is absent from `SPECIALTY_FOR_OPERATION` while `mulch` requires `machine_operator` |
+| MULCHER-L-02 | Low | `FUEL_REQUIRED` refusal for an implement-bound `mulch`/`terminate_cover` order names `refuel`, but a mulcher has no tank to refuel (dead-end hint) |
+| MULCHER-L-03 | Low | `display name` is `Mulcher`; residue-incorporation wording in the calibrate description claims a Debit that the settlement step never applies (same root as MULCHER-M-01) |
 
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings (Critical 0 / High 0 / Medium 3 / Low 0), exact file/symbol fixes, paired positive/negative regressions.
-- [verification.md](verification.md) — evidence classes, source inspected, probes and limits.
-
-## Resolved since prior audit
-
-The prior report in this folder was treated as a historical lead only. The prompt's post-remediation notes were re-derived from current source and are **not** re-reported as open:
-
-- **COMMON-06** (`recommendationId` absent from buy schema) — resolved: `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS.buy_machine` admits `recommendationId`; `fallbackArgKeysFor` includes it.
-- **COMMON-08** (lay-up silent Night no-op) — resolved: `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` returns explicit `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` / `INSUFFICIENT_FUNDS` / `MACHINE_BUSY` codes and posts one 8,500¢ ledger line (repairs debit / cash credit).
-- **Invariants only at effect/tick boundaries** — resolved: `src/farmbench/runner/dispatcher.ts#invokeToolCore` calls `assertStateInvariants(nextState)` on every mutating post-invoke state (and `runTick` calls it each tick).
-- **F-EQ-02** (odometer live only in realism) — resolved: `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs unconditionally every phase (line 671) in every ruleset.
-- **MULCHER-CALIBRATION-KIND** — resolved: `mulcher` is in `CALIBRATION_KINDS` at a 365-day interval and `calibrationKindsForMachine` maps the mulcher to `['mulcher']`.
-- **TERMINATE-COVER-LOOP / MULCH-BONUS** — resolved: `terminate_cover` is a real operation and mulch-before-till earns +2.5% via persisted `lastMulchYearIndex/lastMulchDay` in `crop-completion.ts`.
-- **Prior MU-COLD-CAP** (no annual cold-exposure cap) — resolved since the prior report: `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` is now enforced by `applyMachineColdExposure` (`exposureCount >= cap` short-circuit); `coldExposureCount` resets each year.
-
-Three prior items remain open/re-derived: MULCHER-M-01 (prior `MU-CAL-CONSUMER` / prompt MULCHER-M-01), MULCHER-M-02 (prior `MU-USED-NAV`), and a newly derived MULCHER-M-03.
-
-All deliverables for this audit are contained in this folder.
+No Critical finding (no core-loop blocker, state corruption, harness crash or money mint)
+was found in the source.

@@ -1,13 +1,18 @@
 /** Defines the priced advice tool, including lag, subscriptions and fidelity. */
 
 import { rngPhaseCoordinate, uniform } from '../../core/rng.ts';
-import { advisorAdvice, standingRating } from '../../engine/advisories.ts';
+import {
+  advisorAdvice,
+  advisorStandingReport,
+  standingRating,
+} from '../../engine/advisories.ts';
 import { dealerEquipmentRecommendation } from '../../engine/equipment-advice.ts';
 import {
   adjustedRiskRate,
   adviceObservation,
   adviceQualityMultiplier,
   adviceSource,
+  MIN_ADVICE_ERROR_BAND_MULTIPLIER,
   PUBLISHED_ADVICE_SOURCES,
 } from '../../engine/info-network.ts';
 import {
@@ -54,10 +59,12 @@ import {
 import type { FarmState } from '../../engine/state/types.ts';
 import {
   dailyWeather,
+  fieldWeatherProfileForField,
   forecastWeatherWithConfidence,
   frostHarvestGate,
   tightenForecastInterval,
   type WeatherForecast,
+  weatherForField,
 } from '../../engine/weather.ts';
 import { workWindowGate } from '../../engine/work-windows.ts';
 import {
@@ -112,6 +119,18 @@ function weatherAdviceGround(
   topic: WeatherAdviceTopic,
 ): WeatherAdviceGround {
   const day = state.clock.day;
+  const adviceField = state.fields.find(
+    (field) => field.cropStand !== undefined,
+  );
+  const fieldOptions =
+    adviceField === undefined
+      ? undefined
+      : {
+          fieldId: adviceField.id,
+          profile: fieldWeatherProfileForField(adviceField),
+          ...(state.climate === undefined ? {} : { climate: state.climate }),
+          yearIndex: state.clock.yearIndex,
+        };
   if (topic === 'storm') {
     const gate = workWindowGate(state, 'outdoor');
     const storm = gate.code === 'LIGHTNING_WINDOW';
@@ -126,7 +145,19 @@ function weatherAdviceGround(
   }
   if (topic === 'heat') {
     return {
-      truth: dailyWeather(seed, day).tMaxC,
+      truth:
+        adviceField === undefined
+          ? dailyWeather(seed, day).tMaxC
+          : weatherForField({
+              seed,
+              ...(state.climate === undefined
+                ? {}
+                : { climate: state.climate }),
+              yearIndex: state.clock.yearIndex,
+              day,
+              fieldId: adviceField.id,
+              profile: fieldWeatherProfileForField(adviceField),
+            }).tMaxC,
       topicData: {},
     };
   }
@@ -136,6 +167,7 @@ function weatherAdviceGround(
     targetDay,
     targetDay - day,
     day,
+    fieldOptions,
   );
   const minTempC = forecast.point.tMinC;
   if (topic === 'frost') {
@@ -191,7 +223,10 @@ const PUBLISHED_ADVICE_TOPIC_DATA_KEYS = [
 const PUBLISHED_FROST_QUALITY_RISKS = [0, 0.15, 0.4] as const;
 
 /** Numeric topic-data keys that carry real values rather than a risk enum. */
-const PUBLISHED_NUMERIC_TOPIC_DATA_KEYS = new Set(['coldIndex', 'coldThresholdC']);
+const PUBLISHED_NUMERIC_TOPIC_DATA_KEYS = new Set([
+  'coldIndex',
+  'coldThresholdC',
+]);
 
 function sanitizedAdviceTopicData(
   ground: WeatherAdviceGround | null,
@@ -302,7 +337,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
         },
       },
       description:
-        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors and subscriptions. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of none; paid weather reads stage a decision-usable signal: only `storm` is consumed by the work-order gate (lightning window) and `frost` informs the harvest frost check; `heat` and `cold` are advisory-only reads that never gate work, and `heatRisk` is disclosed for context. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.',
+        'Return free farm-status guidance, or buy a source-specific read with source/sourceId. Paid reads cost cash and owner time, stage a signal delivered after the published lag, and carry a noisy observation whose precision improves with sensors, subscriptions and the source advisor\'s earned reputation standing: an advisor with a weaker reputation publishes a wider error band (standingEffect=advice-error-band) and a more cautious bounded price adjustment. Snapshot-backed signals expose truthObservedAt separately from delivery observedAt; price signals preserve request-day market truth. An active market_news subscription waives the analyst visit fee (state-derived, never caller-set). Buying advice is standing-neutral: it never moves buyer or counterparty reputation; topic=buyer_reputation reports an existing standing band as counterpartyStanding without mutating it. Supported topics: price, yield, basis, hta, options, supply_shock, buyer_reputation, weather, heat, cold, storm, frost, equipment; topic=equipment on the dealer returns a persisted new/used recommendation consumed by buy_machine through adviceReadId. Unsupported topics are rejected before any charge. Weather topics return a seeded forecast/index/alert with a fidelity-scaled band. Identical source/topic reads on one crop-year day are deduped for every topic, including weather and equipment; a zero-cost read is not blocked by negative cash. Pass signalRef to read a delivered signal or adviceReadId to check a retained read for staleness. The immediate observation is a provisional same-day read (decisionUsable=false); only the delayed signal delivered at dueAt is decision-usable, and a fresh price signal can move a sell_spot quote only inside the published ADVICE_SALE_PRICE_CAP_BPS band, damped by the observation precision. Delivered signals publish distinct expiresAt (read clock) and signalExpiry (decision clock), the server-owned capBps and source accuracy, and a standingEffect of advice-error-band; paid weather reads stage a decision-usable signal: only `storm` is consumed by the work-order gate (lightning window) and `frost` informs the harvest frost check using the published error band as a conservative margin; `heat` and `cold` are advisory-only reads that never gate work, and `heatRisk` is disclosed for context. Basis and HTA signals can be consumed by contract rails through adviceBasisLockDecision and adviceHtaDecision, never from a caller-supplied price.',
       invoke: (state, args, context) => {
         const input = asRecord(args);
         const sourceId = stringArgAny(input, 'source', 'sourceId', 'source_id');
@@ -368,9 +403,20 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                 Math.max(0, signal.capBps ?? ADVICE_SALE_PRICE_CAP_BPS),
               ),
               accuracy: signal.accuracy ?? signal.observation.accuracy,
-              standingEffect: 'none',
+              standingEffect: 'advice-error-band',
               advisoryOnly: signal.topic !== 'price',
-              standingBand: signal.standingBand,
+              ...(signal.advisorStanding === undefined
+                ? {}
+                : { advisorStanding: signal.advisorStanding }),
+              ...(signal.advisorStandingScore === undefined
+                ? {}
+                : { advisorStandingScore: signal.advisorStandingScore }),
+              ...(signal.advisorStandingWeight === undefined
+                ? {}
+                : { appliedWeighting: signal.advisorStandingWeight }),
+              ...(signal.counterpartyStanding === undefined
+                ? {}
+                : { counterpartyStanding: signal.counterpartyStanding }),
             },
           };
         }
@@ -427,11 +473,13 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               lines: report.lines,
               cashCents: report.cashCents,
               fieldCount: report.fieldCount,
-              standing: report.standing,
+              creditStanding: report.standing,
               appliedWeighting: report.standingWeight,
+              appliedPrecisionBandCents: report.appliedPrecisionBandCents,
+              weightApplication: report.weightApplication,
               expiresAt: addInfoDays(current, ADVICE_FRESHNESS_DAYS),
               freshnessDays: ADVICE_FRESHNESS_DAYS,
-              standingEffect: 'none',
+              standingEffect: 'advice-error-band',
               capBps: ADVICE_SALE_PRICE_CAP_BPS,
               advisoryOnly: true,
               sources,
@@ -481,6 +529,15 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           info.subscriptionRecords,
           current,
         );
+        // Advisor standing is earned through the source's own persisted
+        // reputation; it is distinct from the farm's credit posture.
+        const advisorStanding = advisorStandingReport(state, source.id);
+        const sourceReport = advisorAdvice({
+          cashCents: state.finance.cashCents,
+          fieldCount: state.fields.length,
+          standing: standing.standing,
+          advisorStanding,
+        });
         const cropScopedTopic =
           topic === 'price' ||
           topic === 'basis' ||
@@ -599,12 +656,19 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               adjustedRiskRate(1, info.knowledgeFlags ?? []),
           ),
         );
+        // The advisor's standing weight scales the published precision only:
+        // a weaker advisor earns a wider error band (and a more cautious
+        // price adjustment) while the reported value stays untouched.
+        const standingFidelity = Math.max(
+          MIN_ADVICE_ERROR_BAND_MULTIPLIER,
+          Math.min(1, fidelityMultiplier * advisorStanding.weight),
+        );
         const recommendation = equipmentTopic
           ? dealerEquipmentRecommendation({
               sourceId: source.id,
               bias: source.bias,
               accuracy: source.accuracy,
-              fidelity: fidelityMultiplier,
+              fidelity: standingFidelity,
               machines: catalogMachines,
               seed: adviceReadId({
                 seed,
@@ -637,13 +701,13 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
           source.id,
           truth,
           noise,
-          fidelityMultiplier,
+          standingFidelity,
         );
         const forecast = weather?.forecast;
         const published =
           forecast === undefined
             ? null
-            : publishedForecast(forecast, fidelityMultiplier);
+            : publishedForecast(forecast, standingFidelity);
         // The immediate value is priced from the current day's truth. Its
         // observation date therefore stays the current day; the lag is carried
         // by `dueAt`/`decisionUsableAt`, never by a backdated truth label.
@@ -699,11 +763,14 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
               sourceId: source.id,
               topic,
               noise,
-              fidelity: fidelityMultiplier,
+              fidelity: standingFidelity,
               costCents: visitCostCents,
               lagDays,
               current,
               readExpiresAt: expiresAt,
+              advisorStanding: advisorStanding.band,
+              advisorStandingScore: advisorStanding.score,
+              advisorStandingWeight: advisorStanding.weight,
               ...(topic === 'price'
                 ? { groundedValue: truth, subjectId }
                 : grounded?.subjectId === undefined
@@ -718,12 +785,15 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                 sourceId: source.id,
                 topic,
                 noise,
-                fidelity: fidelityMultiplier,
+                fidelity: standingFidelity,
                 costCents: visitCostCents,
                 lagDays,
                 current,
                 readExpiresAt: expiresAt,
                 groundedValue: weather.truth,
+                advisorStanding: advisorStanding.band,
+                advisorStandingScore: advisorStanding.score,
+                advisorStandingWeight: advisorStanding.weight,
                 // Categorical storm truth rides with the delivered signal so
                 // the work-order gate need not threshold noisy observations.
                 ...(Object.keys(weather.topicData).length > 0
@@ -784,8 +854,13 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             sourceId: source.id,
             kind: source.kind,
             topic,
-            standing: report.standing,
-            appliedWeighting: report.standingWeight,
+            creditStanding: sourceReport.standing,
+            advisorStanding: advisorStanding.band,
+            advisorStandingScore: advisorStanding.score,
+            advisorStandingWeight: advisorStanding.weight,
+            appliedWeighting: sourceReport.standingWeight,
+            appliedPrecisionBandCents: sourceReport.appliedPrecisionBandCents,
+            weightApplication: sourceReport.weightApplication,
             costCents: visitCostCents,
             publishedCostCents: source.costCents,
             subscriptionWaiver: visitCostCents === 0,
@@ -796,7 +871,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             // signal delivered on its due day can move a sale.
             decisionUsable: false,
             advisoryOnly: topic !== 'price',
-            standingEffect: 'none',
+            standingEffect: 'advice-error-band',
             capBps: ADVICE_SALE_PRICE_CAP_BPS,
             ...(staged === null
               ? {}
@@ -823,7 +898,7 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             ...(recommendation === null
               ? {}
               : { recommendation, enablingTool: 'buy_machine' }),
-            observationFidelity: Math.round(fidelityMultiplier * 1000) / 1000,
+            observationFidelity: Math.round(standingFidelity * 1000) / 1000,
             marketSensorMultiplier: Math.round(sensorMultiplier * 1000) / 1000,
             ...(topic === 'price'
               ? {
@@ -832,8 +907,12 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
                     truth,
                     noise,
                     Math.max(
-                      0.15,
-                      Math.min(1, fidelityMultiplier / sensorMultiplier),
+                      MIN_ADVICE_ERROR_BAND_MULTIPLIER,
+                      Math.min(
+                        1,
+                        (fidelityMultiplier / sensorMultiplier) *
+                          advisorStanding.weight,
+                      ),
                     ),
                   ).errorBand,
                   errorBandAfterSensor: observation.errorBand,
@@ -842,9 +921,9 @@ export const infoAdviceToolEntries: readonly OrderedToolDefinition[] = [
             ...(grounded?.subjectId === undefined
               ? {}
               : { subjectId: grounded.subjectId }),
-            ...(grounded?.standingBand === undefined
+            ...(grounded?.counterpartyStanding === undefined
               ? {}
-              : { standingBand: grounded.standingBand }),
+              : { counterpartyStanding: grounded.counterpartyStanding }),
             ...sanitizedAdviceTopicData(weather),
             ...(topic === 'heat'
               ? { heatRisk: observation.value >= ADVICE_HEAT_TRIGGER_C }

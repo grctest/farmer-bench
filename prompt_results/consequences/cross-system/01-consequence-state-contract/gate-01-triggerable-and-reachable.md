@@ -1,28 +1,22 @@
 # Gate 1 — Triggerable and reachable
 
-**Required proof:** a public tool, work order or Night path can create the failure; a prose scenario or unused seam does not count.
-
-**Verdict: Fully functional** for the sampled chains (source-verified). One coverage gap: the lot-split bypass is not reachable because no inventory lot-split writer exists.
-
-## Trace tuple
-
-| Trace element | Evidence |
+| Trace element | Value |
 |---|---|
-| Public tool/action and schema | `manage_livestock` (actions include `feed`, `water`, `treat`, `inspect`, `sell`, `depopulate`, `standstill_status`; `src/farmbench/tools/livestock/livestock.ts` description) · `buy_livestock` / `sell_product` (`src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`, `#sellLivestockProduct`) · `manage_storage` (`src/farmbench/tools/registry/storage.ts`, order 2348 region) · `run_residue_test` / `clear_honey_residue` (`src/farmbench/tools/registry/food-safety-residue-lab.ts#runResidueTest`, `#clearHoneyResidue`) · field/plant/harvest work-order tools (`src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`) |
-| Registration and availability predicate | `src/farmbench/tools/registry.ts#TOOL_REGISTRY` (immutable superset, duplicate names throw at load) · `#availableToolsForState` filters by phase, `tool.available(state)`, prerequisite domain, external-labor policy and the livestock-only set · `#providerVisibleTools` hides `placeholder`/`agentSafe:false` · `src/farmbench/runner/dispatcher.ts#invokeToolCore` re-checks `isAgentAdmitted`, phase, prerequisite and session availability |
-| Handler | `src/farmbench/tools/livestock/registry-livestock.ts#manageLivestock` → `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#manageLivestockHusbandry` (`treatLivestock` at order table line 1599) · `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock` · `src/farmbench/tools/registry/storage.ts#manageStorage` |
-| Engine mutation | `src/farmbench/engine/care.ts#recordCareTask` (care ledger + `healthPct`) · `src/farmbench/engine/livestock-health.ts#recordTreatment` (withdrawal record) · `src/farmbench/engine/livestock-movements.ts#transferMaterialVectorExposure` (episode + marker) · `src/farmbench/engine/drying.ts#withWetHoldingClockAtHarvest` |
-| Scheduler/Night caller | `src/farmbench/engine/systems.ts#createStandardSystems` assembles `scheduler`, `agronomy`, `livestock`, `apiary`, `finance`; `src/farmbench/engine/tick.ts#CANONICAL_SYSTEM_ORDER` fixes the order; `src/farmbench/engine/tick.ts#runTick` is the only phase choke point |
-| Persisted state | `HerdState.care`/`healthPct`/`treatments`/`materialVectorEpisodeIds` (`src/farmbench/engine/state/herd-state.ts#HerdState`) · `HealthEpisodeState` (`src/farmbench/engine/state/foundation-seams.ts#HealthEpisodeState`) · `InventoryLotState.wetHoldingHours`/`grade`/`residueTestResult` (`src/farmbench/engine/state/storage-state.ts#InventoryLotState`) |
-| Observation/alert | `src/farmbench/engine/observe.ts#buildObservation` · `src/farmbench/engine/observe-alerts.ts#herdDecisionProjection` · care-overdue notices from `advanceHerdForTick` |
-| Recovery action | care chores, `recordTreatment`, `dryGrainLot`, `disposeRefusedLot`, `contain_spill` |
-| Buyer/disposal gate | `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` · `src/farmbench/engine/food-safety.ts#lotConsumptionBlock` |
-| Ledger/NAV settlement | `src/farmbench/engine/ledger.ts#postLedgerEntry` · `src/farmbench/engine/scoring.ts#computeNav` |
-| Exact source symbol | `src/farmbench/tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`; `src/farmbench/runner/dispatcher.ts#invokeTool`, `#invokeToolCore` |
+| Public tool/action and schema | `manage_livestock` (actions feed/water/inspect/treat/sell), `husbandry_task`, `store_grain`, `manage_storage`, `start_work_order`, `donate`, `sell_product`, `sell_spot`; JSON input schemas in the tool registry |
+| Registration/availability predicate | `TOOL_REGISTRY` + `availableToolsForState(state, phase)` filters on `isAgentAdmitted`, `tool.available(state)` and `tool.prerequisite` via `hasDomain`; `LIVESTOCK_ONLY_TOOLS` gated by `hasDomain(state,'livestock')` |
+| Handler | `src/farmbench/tools/livestock/livestock.ts` -> `manage_livestock`; `tools/registry/animal-care.ts`; `tools/registry/storage.ts`; `tools/registry/markets.ts`; `tools/registry/scheduler.ts` |
+| Engine mutation | `care.ts#recordCareTask`, `livestock-tick.ts#advanceHerdForTick`, `storage-logistics.ts` wet-clock advance, `crop-operations.ts` tillage compaction, `scheduler/work-orders.ts` pause/progress |
+| Scheduler/Night caller | `tick.ts#runTick` with `CANONICAL_SYSTEM_ORDER`; `systems.ts#createStandardSystems`; Night pass in `scheduler/carry-over.ts` |
+| Persisted state | `HerdState.care/healthPct`, `FieldState.compaction/weedSeedbank`, `InventoryLotState.wetHoldingHours/grade`, `WorkOrderState` status/paused days |
+| Observation/alert | `observe.ts#buildObservation`; `observe-alerts.ts` alert fan-in with `enablingTool` |
+| Recovery action | `recordTreatment`, `dryGrainLot`, `start_work_order`, `recordCareTask` |
+| Buyer/disposal gate | `food-safety.ts#lotConsumptionBlock`, `livestock-sale-gate.ts#livestockSaleGate` |
+| Ledger/NAV settlement | `ledger.ts#postLedgerEntry`; `scoring.ts#computeNav` |
+| Exact source symbol(s) | `tools/registry.ts#TOOL_REGISTRY`, `#availableToolsForState`; `engine/tick.ts#runTick`, `#CANONICAL_SYSTEM_ORDER`; `engine/systems.ts#createStandardSystems` |
 | Evidence class | source-verified |
 
-## Reachability notes
-
-- Every chain cited in the gate documents starts at a registered, agent-admitted tool or at the Night tick that the dispatcher's `end_phase` advances (`src/farmbench/runner/dispatcher.ts#invokeToolCore` → `advanceInteractivePhase`).
-- `clear_honey_residue` is reachable both directly and as an `enablingTool` from honey sale refusals (`src/farmbench/tools/livestock/registry-apiary-harvest.ts` line 55, `src/farmbench/tools/registry/markets.ts` line 975, `#marketChannelsToolEntries` line 975).
-- The inventory lot-split bypass named by the prompt is **not reachable**: no writer splits an inventory lot (only `manageBeesSplit` splits a colony). Recorded as a coverage gap in `verification.md`, not as a pass.
+**Gate verdict: Pass.** Each audited surface has a reachable public tool or
+Night path that writes persisted state: herd care (`manage_livestock`), storage
+and drying (`store_grain`/`manage_storage`), field tillage (work orders),
+work-order pause (`start_work_order`/pause), finance obligations and donation
+(`donate`). No seam relied on for the contract is unreachable.

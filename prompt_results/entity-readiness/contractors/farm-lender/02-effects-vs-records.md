@@ -1,47 +1,41 @@
-# Stage 2 - What it actually does versus what it only records
+# 02 — What it actually does versus what it only records
 
-**Contract:** credit activity must change real limits, spreads, liens, cash and sale eligibility rather than only appending records; `lenderPackageStatus`, `checkLenderCovenants` and `lienSaleGuard` must consume persisted truth, so an incomplete package really changes the limit, a breach really changes terms and a pledge really blocks a sale. A notice or ledger note without a downstream gate is not an implemented relationship.
-
-**Verdict:** Partial.
+Verdict: **Fully functional** for the main credit mechanics (the state changes are consumed by live downstream gates), with one outlet-level exception covered in stage 9.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Package completeness changes persisted terms | `src/farmbench/tools/registry/finance-credit.ts#file_lender_package` writes `lender_line_limit:<year>:cents`, `lender_line_spread:<year>:pts` and `lender_filed_day:<year>` from `src/farmbench/engine/lender.ts#operatingLineLimit` (incomplete: `INCOMPLETE_PACKAGE_LIMIT_PCT` 0.8 + `INCOMPLETE_PACKAGE_SPREAD_PTS` 1) | source-verified |
-| Persisted limit is consumed | `src/farmbench/tools/registry/finance.ts#borrow_operating_line` (lines 386-415) reads `lenderLineLimitCents` and refuses `LOAN_LIMIT_EXCEEDED` | source-verified |
-| Persisted spread is consumed | `src/farmbench/engine/finance/lending-night.ts#interestAccrualNight` (lines 71-85) adds `lenderLineSpreadPts` and `lender_spread_step_up_pts` into the line rate | source-verified |
-| Limit is not consumed everywhere | `interestAccrualNight` (lines 91-101) and `src/farmbench/engine/finance.ts#serviceDueTermLoans` (lines 667-681) call `borrowOperatingLine` against `operatingLineCents - debtCents`, never the persisted limit | source-verified |
-| A breach changes terms | `src/farmbench/engine/lender.ts#checkLenderCovenants` posts a `professional_fees`/`cash` waiver fee, increments `lender_spread_step_up_pts`, stamps a cure day and can apply a rating/reputation default | source-verified |
-| A pledge blocks sales | `src/farmbench/engine/lender.ts#lienSaleGuard` / `#lienSaleStatusForLot` are called from grain, specialty, elevator, structure, machinery, auction, lease, manure, perennial, fish, power-export and contract outlets (e.g. `structures.ts:230`, `markets.ts:208,764,1006`, `logistics.ts:1484`, `diversification.ts:88`) | source-verified |
-| A pledge does not block every outlet | `src/farmbench/tools/registry/community.ts#donate` (lines 1386-1524) moves a lot out of inventory without any lien check | source-verified |
-| Lien release changes collateral | `src/farmbench/engine/lender.ts#deriveCollateralFunds` skips released ids; `src/farmbench/engine/credit.ts#pledgedCollateralValueCents` excludes released ids | source-verified |
-| Release is tied to the secured debt | `finance-credit.ts#pay_off_lien` pays only the `operating_loan` account and stamps a per-collateral payoff marker; `#release_lien` requires only that marker | source-verified |
-| Records with no downstream gate | `lender_filed_day:<year>` (written, never read), `line_frozen:<year>` (written, never read), and `record_credit_denial` (explicitly advisory, returns `ADVISORY_ONLY`) | source-verified |
-| Denial has one real effect | an adverse `request_credit` on a commercial product writes `commercial_denial:<product>` (`finance-credit.ts` lines 336-357), which `creditDecision` reads to unlock government direct | source-verified |
+| Mechanism | Persisted state | Live consumer | Effect | Evidence |
+|---|---|---|---|---|
+| Package completeness → line limit & spread | `lender_doc:<year>:*`, `lender_line_limit:<year>:cents`, `lender_line_spread:<year>:pts`, `lender_filed_day:<year>` | `borrow_operating_line` reads `lenderLineLimitCents`; `operatingLineRateBps` reads `lenderLineSpreadPts` | incomplete = 80% limit (`INCOMPLETE_PACKAGE_LIMIT_PCT`) and +1 pt spread (`INCOMPLETE_PACKAGE_SPREAD_PTS`) | source-verified |
+| Covenant breach → fee, step-up, default | `covenant_waiver:*`, `covenant_breach_open:*`, `lender_cure_by:*`, `covenant_default:<year>`, `funds.lender_spread_step_up_pts` | `operatingLineRateBps`, `openCovenantBreaches`, `operatingLineRollover` | 25,000¢ × breaches waiver fee; +1 pt; default after cure day 313; rollover refused | source-verified |
+| Pledge → sale block | `programsState.applications` `collateral_pledge:<id>` | `lienSaleGuard` / `lienSaleStatusForLot` at all primary sale outlets | `SALE_REQUIRES_LIEN_RELEASE` until `lien_release:<id>` | source-verified (outlet exceptions in stage 9) |
+| Lien release requires payoff | `lender_payoff:<id>`, `collateral_secured:<id>:<loanId>`, `lien_release:<id>` | `release_lien` handler, `lienSaleGuard` | no release without payoff; bound loan must be repaid | source-verified |
+| Guarantee fee/discount | `guarantee_fee_paid:<scheduledId>`, ledger fee posting, `credit_<id>_rateBps` | `issueTermLoan` uses stored rate | 150 bps fee on covered share; effective rate discounted up to 200 bps scaled by coverage | source-verified |
+| Returned payment → rating + hold | `credit_rating:*`, `supplier_hold:*`, `returned_payment:*` | `creditRatingFromApplications`, `supplierHoldOnRecord`, `request_credit` | rating downgrade; supplier credit refused; hold must be cleared with a paid reinstatement | source-verified |
+| Commercial denial → government-direct unlock | `commercial_denial:<product>` | `creditDecision` / `commercialDenialOnRecord` | unlocks government-direct underwriting (subject to filings) | source-verified |
+| Non-authoritative denial claim | `unverified_denial_claim:<product>` | none (advisory only) | no effect on underwriting | source-verified |
 
-## Trace
+## Trace: package → terms
 
-- **Public tool/action and exact schema:** `file_lender_package` (documents array, optional `projectionArtifactId`), `borrow_operating_line` (amount, `consent`), `get_lender_status` (`whatIf` family), the pledge/release/payoff/hold group, `record_credit_denial`.
-- **Registration and availability predicate:** unconditional registry entries, phase `M/A/E` (mutations) or `*` (reads).
-- **Handler:** `financeCreditToolEntries` and `financeToolEntries`.
-- **Engine mutation:** `operatingLineLimit`, `lenderLineLimitCents`/`lenderLineSpreadPts`, `recordCollateralPledge`, `recordLienPayoff`, `recordLienRelease`, `checkLenderCovenants`, `rolloverOperatingLine`.
-- **Scheduler/Night caller:** `src/farmbench/engine/finance/lending-night.ts#covenantsNight` calls `checkLenderCovenants` then `rolloverOperatingLine`.
-- **Persisted state and invariants:** `programsState.applications` (pledge, payoff, release, breach, waiver, cure, default, consent, denial, hold, reinstatement markers) and `programsState.funds` (`collateral_value:*`, `lender_line_*`, `lender_spread_step_up_pts`, `credit_request_seq`, `capex_cents`); validated by `src/farmbench/engine/state/invariants-extra.ts#assertProgramsState`.
-- **Observation/alert:** `observe.ts#lenderObservation`, `observe-alerts.ts` lender deadlines, `get_lender_status` readout.
-- **Ledger/NAV settlement:** waiver fee and returned-payment fee post balanced entries; debt and term loans are NAV liabilities (`src/farmbench/engine/scoring.ts`, lines 829-877).
-- **Exact source symbol:** `src/farmbench/engine/lender.ts#lenderPackageStatus`, `#checkLenderCovenants`, `#lienSaleGuard`.
-- **Evidence class:** source-verified.
+1. `file_lender_package` (order 21.65) resolves each document through `lenderDocumentEvidence` (`finance-credit.ts`), which reads persisted records (ledger length, `tax_filed:` marker, policies, leases, current-year crop plans) and a verified accountant projection from `resolveProjectionArtifact` (`consultation.ts`).
+2. It stores year-stamped `lender_doc:<year>:<doc>` markers, recomputes `lenderPackageStatus`, and calls `operatingLineLimit(state.finance.operatingLineCents, borrowingBaseFromState(state), inWindow ? packageStatus : {complete:false}, band)`.
+3. It persists `lender_line_limit:<year>:cents` and `lender_line_spread:<year>:pts` and `lender_filed_day:<year>` in `programsState.funds`.
+4. `borrow_operating_line` (`finance.ts:377`) reads `lenderLineLimitCents` and refuses over-limit draws with `LOAN_LIMIT_EXCEEDED`. `operatingLineRateBps` (`lending-night.ts:72`) reads `lenderLineSpreadPts` and applies the spread to the rate accrued nightly.
 
-## Assessment
+## Trace: covenant → fee and default
 
-The three named authorities are real and consequential: the package writes terms that the draw and accrual paths read; the covenant check posts money and changes the rate multiplier; the lien guard blocks many outlets. The "only records" failures are narrower but material:
+1. `covenantsNight` (`lending-night.ts:196`) calls `checkLenderCovenants` only when the farm has lender exposure (debt > 0 or any `lender_doc:` marker), passing `computeNav(checked).total`.
+2. `covenantInputsFromState` (`lender.ts:1116`) computes working capital, D/NAV, current ratio, capex (from both `capex_cents` fund and ledger debit entries in `equipment`/`structures`/`land`), new-debt marker, insurance (`cropPolicyActiveFor(state, undefined)`) and collateral-sale marker.
+3. `covenantResults` (`lender.ts:509`) evaluates all seven; `checkLenderCovenants` (`lender.ts:1177`) posts the waiver fee via `postLedgerEntry` (`professional_fees` debit, `cash` credit), adds the step-up, and writes breach/waiver/cure markers.
+4. After the cure day, a breach records `COVENANT_DEFAULT_PREFIX`, applies `recordLoanDefaultConsequences` (rating + reputation hit) and emits a default notice.
 
-- `lender_filed_day` and `line_frozen` are write-only markers; nothing consumes them.
-- The package limit is not consumed by the two Night borrowing paths, so the persisted approval is not the only authority over new debt.
-- The lien gate is a per-call-site convention, and the donation outlet does not call it.
-- Lien release is authorized by a payoff marker that is not bound to the collateral's secured debt.
+## Trace: pledge → sale gate
 
-## Findings
+- `pledge_collateral` → `resolveCollateralValueCents` (state-derived) → `recordCollateralPledge` and `collateral_value:<id>` fund key.
+- `lienSaleGuard`/`lienSaleStatusForLot` (`lender.ts:912`, `:961`) reads `collateral_pledge:` and `lien_release:` markers and returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool` = `pay_off_lien` (no payoff yet) or `release_lien` (payoff posted).
+- Verified consumers: `sell_spot`, `sell_direct`, `sell_product`, `settle_elevator`, `sell_machine`, `sell_structure`, `sell_land`, `sell_forage`, `sell_fish`, `sell_bulk_lot`, `sell_perennial_fruit`, `sell_specialty_contract`, machinery auction, energy export, donation, co-op delivery, `dispose_residue_failed_lot`. Exceptions: `settle_negotiated_sale` and `trade_with_neighbour` (action `sell`) — see stage 9.
 
-- LEND-01, LEND-02, LEND-04, LEND-05, LEND-06 (High); LEND-08 (Medium).
+## Notes
+
+- Credit notices alone are not the point: every notice here has a persisted marker/listener that changes an actual limit, rate, sale gate or ledger balance.
+- `get_lender_status` also publishes `persistedLineLimitCents`, `persistedSpreadPts`, and `recorded.*` so the caller can distinguish persisted terms from a fresh hypothetical calculation.

@@ -1,93 +1,83 @@
-# Stage 6 - Action
+# 06 — Action
 
-**Verdict:** WORKS-WITH-GAPS
+## Scope
 
-**Question:** can the agent take the enabling action before the deadline and
-settle it in state?
+Can the agent take the enabling action before the deadline and settle it in
+state?
 
-## What works
+## What the docs promise
 
-For most named families the hint names a registered mutation that really settles:
+- `lat.md/tools.md#Tool contracts and perception` — `noticeEnablingTool`
+  normalises every alert/notice/opportunity hint so a text-only agent never
+  follows a phantom tool; `validateRegisteredToolReference` rejects unknown ids.
+- `lat.md/finance.md#Obligations, tax, and bankruptcy` — obligation settlement
+  is idempotent and state-backed; `get_upcoming_obligations` names loan,
+  covenant, option, futures and contract deadlines with enabling tools.
 
-| Deadline family | Enabling tool | Mutation |
-|---|---|---|
-| contract delivery | `schedule_delivery` | books a delivery slot |
-| specialty delivery | `settle_specialty_contract` | settles the contract |
-| option expiry | `settle_option` | closes the position |
-| futures expiry | `close_position` | closes the position |
-| RMA sales closing (global) | `enroll_insurance` | enrolls/renews, refused after the closing day (`registry/insurance.ts:329`) |
-| RMA acreage report (global) | `file_acreage_report` | records the filing |
-| RMA Dec 10 | `report_crop_loss` | files the claim notice, gated by documents (`registry/insurance.ts:601-617`) |
-| lease notice | `give_lease_notice` | writes the renewal-authoritative marker (`registry/leases.ts:1979-1990`) |
-| non-crop renewal | `enroll_non_crop_policy` | renews/re-enrolls |
-| compliance filings | `file_report` | records the filed day (`registry/compliance.ts:551-628`) |
-| labour filings | `file_labour_compliance` | files |
-| payroll | `pay_payroll` | pays wages once |
-| estimated tax / tax return | `pay_estimated_tax` / `file_tax_return` | pays/files (`registry/finance-tax.ts:47`, `160`) |
-| generator refuel | `refuel_generator` | refuels |
-| land auction | `bid_on_land_auction` | bids |
-| machine service | `schedule_maintenance` | schedules |
-| ecosystem end | `settle_ecosystem_credits` | settles |
-| organic transition | `log_certification_record` | files a record |
-| FSA election | `apply_grant` | applies |
-| CRP rental | `enroll_crp` | enrolls |
+## What the code does (source-verified)
 
-Phase gating is compatible with the 60-day lead: `give_lease_notice` and
-`report_crop_loss` are `M/A/E` (`registry/leases.ts:1964`,
-`registry/insurance.ts:418`), so even if the date lands on a night tick the agent
-has weeks of daytime rounds to act.
+- Lease notice: `src/farmbench/tools/registry/leases.ts#give_lease_notice`
+  (line 2296) records `lease_notice:<leaseId>:<day>:<yearIndex>` and a legacy key
+  in `programsState.applications` and appends a `LEASE_NOTICE_GIVEN` notice. The
+  handler returns `{timely: filedDay <= agreement.noticeDay}` and commits.
+- Insurance enrollment: `enroll_insurance` (tools/registry/insurance.ts:217)
+  creates a policy and writes `filed:insurance_sales_closing:<day>` via
+  `salesClosingMarker` (see data in the probe); it does **not** clear
+  `insurance:rma:sales_closing` from the deadline wall.
+- Compliance lease notice: `file_report(report_type='lease_notice')` (named
+  requirement, `compliance.ts` ~540) writes `filed:lease_notice:<day>` to
+  `programsState.applications`; that marker is **not** the
+  `lease_notice:<leaseId>:...` marker that `renewLeasesOnNoticeDay`
+  (`lease-engine.ts:1625`) reads, so it does not terminate the lease.
+- Premium billing: `billInsurancePremiums` (`insurance-night.ts:61`) posts the
+  farmer-paid premium automatically on `policy.premiumDueDay`; there is no
+  premium-payment tool in `TOOL_REGISTRY`.
+- There is no `renew_certification` tool; certification tool names are
+  `apply_certification`, `log_certification_record`, `get_certifications`,
+  `reinstate_certification`.
+- Contract delivery: no agent action; `settleDueForwardContracts`
+  (`marketing-contracts.ts:973`, from `market-system.ts:569`) consumes inventory
+  automatically on the delivery day.
 
-## What is broken or missing
+## Probe evidence (`--seed 1`)
 
-- **`insurance:rma:premium_due`, per-policy insurance dates, and certification
-  expiry have no tool at all** (see stage 4, defects 2 and 8). The premium is
-  auto-billed by `insuranceBillingNight`; certification cannot be renewed before
-  expiry because `apply_certification` refuses an existing non-expired
-  application (`registry/certification.ts:122-136`).
-- **The lease-notice hint is the wrong tool for auto-renewal.** `file_report`
-  satisfies the compliance row but does not write the marker that
-  `renewLeasesOnNoticeDay` reads (`lease-engine.ts:1598-1648`); `give_lease_notice`
-  does not satisfy the compliance row (`compliance.ts:201-267`). The agent must
-  discover that it needs both, and nothing tells it.
-- **Several hints are read-only where a mutation exists.** Lease renewal ->
-  `get_lease_status`; negotiation expiry -> `get_negotiation_status` (real verbs
-  `make_negotiation_offer`, `settle_negotiated_sale`, `withdraw_negotiation` exist
-  in `registry/advanced-systems.ts`); non-emergency term-loan due ->
-  `get_upcoming_obligations` while `repay_term_loan` exists
-  (`registry/finance.ts:636`); lender line/covenant -> `get_lender_status`; FSA
-  payment -> `get_fsa_payment`; safety -> `get_safety_status`; power outage ->
-  `get_power_status`. A read is a legitimate first step, but for a *deadline* row
-  the enabling hint should name the settling verb (or both).
-- **The lease-rent row points at `get_upcoming_obligations`, which is not where
-  rent is paid.** Rent settles automatically in
-  `obligations-night.ts#leaseRentNight` (393-501) on days 1/215; the tool is a
-  read. No tool pays lease rent or clears the uncovered remainder booked to
-  `accounts_payable` by `postUncoveredObligation` (342-389).
-- **No shortfall guard on some auto-billed payables.** `machineryLeaseNight`
-  posts the full lease to cash unconditionally (`obligations-night.ts:521-537`),
-  and `insuranceBillingNight` does the same for the premium share
-  (`insurance-night.ts:87-108`), unlike lease rent/property tax which seed a
-  `paymentFailureCandidate` (`obligations-night.ts:426-436`, 629-640).
-- **The Dec 10 hint assumes a policy.** `report_crop_loss` returns
-  `UNKNOWN_POLICY` without one (`registry/insurance.ts:428-433`), yet the Dec 10
-  row is emitted even on a run with no insurance (`observe-views.ts:5130-5147`).
+`probes/probe-06-action.seed1.ts` (output `probe-06-action.seed1.out`):
 
-## Fix
+- Day 130, `give_lease_notice({leaseId: 'home_place_40'})` → `ok: true`,
+  `code: "OK"`, `timely: true`, `noticeDay: 185`; state applications contain
+  `["lease_notice:home_place_40:130:0", "lease_notice:home_place_40:130"]`.
+  The deadline slice **still** contains `lease:home_place_40:notice` and
+  `lease:home_place_40:renewal` (`deadlineCleared: false`).
+- Day 10, `enroll_insurance({crop: 'corn', insuredAcres: 40})` → `ok: true`,
+  policy `POL-1` created with premium 51,400 c, `salesClosingDay: 15`,
+  `acreageReportDay: 137`, `premiumDueDay: 168`, `dec10CutoffDay: 285`, and
+  `salesClosingMarker: "filed:insurance_sales_closing:10"`. The observation
+  still lists `insurance:rma:sales_closing` (`genericSalesClosingCleared: false`)
+  and the new policy rows (`insurance:POL-1:sales_closing`,
+  `:acreage_report`, `:premium_due`) appear **without** any `enablingTool`.
+- Day 130 (post-enrollment) enabling-tool coverage: 20 deadlines; four rows have
+  no `enablingTool` (`insurance:POL-1:sales_closing`, `:acreage_report`,
+  `:premium_due`, `insurance:rma:premium_due`); every present enabling tool
+  resolves (`unresolvedEnablingTools: []`); `premiumTools: []`.
 
-- Give every published date either a settling tool or an explicit
-  `autoSettled`/`noActionAvailable` reason with the settlement owner.
-- Add a premium-payment action (or pre-funding) and a certification renewal path
-  that works before expiry.
-- Make `give_lease_notice` write the compliance marker as well, or redirect the
-  compliance row to it.
-- Replace read-only hints with the settling verb on renewal, negotiation, term
-  loans and lender rows.
-- Seed a payment-failure candidate or an accounts-payable shortfall for
-  machinery-lease and insurance billing instead of an unconditional cash credit.
+`probes/probe-09-named-deadline-coherence.seed1.ts` (output
+`probe-09-named-deadline-coherence.seed1.out`):
 
-## Evidence chain
+- Day 130, `file_report({report_type: 'lease_notice'})` → `ok: true`,
+  `evaluation.state: "on_time"`, applications add `filed:lease_notice:130`; the
+  deadline slice loses `filing:lease_notice` but keeps
+  `lease:home_place_40:notice` (the real action). `give_lease_notice` after that
+  still leaves both domain rows unchanged.
 
-`namedDeadlines` (`observe-alerts.ts:590`) -> deadline `enablingTool`
-(validated at 596-624) -> `validateRegisteredToolReference`
-(`src/farmbench/engine/enabling-tool-integrity.ts`) -> registry admission
-(`registry.ts:1054`) -> `invokeTool` (`dispatcher.ts:944`).
+## Verdict
+
+**Partial.** The real action tools (`give_lease_notice`, `enroll_insurance`)
+work and settle in state, and every enabling tool that the slice names resolves
+in the registry. But two named deadlines have **no action** (premium-due rows,
+certification expiry) and one pair of duplicate deadlines actively misleads
+(`filing:lease_notice` → `file_report` records a filing without terminating the
+lease; `contract:delivery` → `schedule_delivery` books elevator capacity without
+delivering a contract).
+
+Findings: **F1**, **F2**, **F3**, **F6**, **F7**.
+

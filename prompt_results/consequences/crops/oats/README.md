@@ -1,115 +1,190 @@
 # Consequence audit — oats (`oats`)
 
-This audit follows `prompts/consequences/crops/05-oats.md`. It asks what follows
-neglected, delayed, mistimed, unharvested or mis-stored oats: a cool-season
-small grain seeded at 2.5 bu/ac on a 32 lb/bu basis, usable as a nurse crop and
-carrying a mould-risk storage profile.
+Scope: `oats` — the cool-season small grain quoted at 2.5 bu/ac of seed on a
+32 lb/bu basis, usable as a nurse/companion crop, and carrying a
+`storage_sensitive` mould-risk storage profile. The field, stand, grain lot,
+straw lot, ledger, NAV and buyer chain that follows neglected, delayed,
+mistimed, unharvested or mis-stored oats is the audit surface. Shared
+machines/crew, bins, weather, feed buyers and following crops are treated as
+coupling paths only. `winter_wheat` and `corn` are comparison rows, not second
+audits.
 
-## Scope
-
-- Crop audited: `oats` (catalog id, `src/farmbench/catalog/data/crops/oats.json`).
-- Comparisons: `winter_wheat` (vernalized small grain) and `corn` (56 lb/bu
-  heavy row crop) for unit handling only.
-- Coupling paths (audited only as they carry oats consequences): small-grain
-  rotation host group, shared bins, shared machines/crew, buyer standings,
-  nurse-crop companion `oats_nurse`.
-- Out of scope: other crop ids, livestock enterprises, UI-only surfaces.
+Source-first re-derivation on 2026-12-29 against the current tree, superseding
+the 2026-12-28 pass in place. Prior `prompt_results/` (including the previous
+contents of this folder) were read as **historical** leads only and are not
+current proof.
 
 ## Run identity
 
-Every evidence item in this folder is recorded under this identity unless a
-document says otherwise.
-
 | Item | Value |
 |---|---|
-| Seed | `1` |
-| Ruleset | `standard` |
-| Opening scenario | Canonical standard opening (`CANONICAL_OPENING_ID`), 40-acre field `F-001` at the default opening |
+| Seed / ruleset | `1` / `standard` (the contract's seed repeats `2` and `3` were **not executed**) |
+| Opening scenario | canonical `standard` opening via `buildStartingState`: field `F-001`, 40 acres, two realism strip zones (`buildOpeningStripZonesForField`), loam `startingSoil()`, cash `10,000,000¢`, operating line `5,000,000¢`, no opening seed inventory, empty work-order queue |
 | Observability / livestock detail | `full` / `herd` |
-| Perturbation | `baseline` |
-| Difficulty | `standard` |
-| Stance | `pragmatist` |
-| Horizon | 365 days; 730 days for year-boundary claims |
-| Realism variant | `realism_v1` for cool-site / wet-harvest seams (`climate-cool`, high-humidity aeration) |
-| Runtime probing | **Not re-probed.** No probe was authorized; no tests, lint, typecheck, `lat check`, full checks or live providers were run. |
-
-Repeat seeds `2` and `3` are declared by the prompt but are **not executed**
-here: without a probe authorization every seed-dependent claim is
-source-derived, not measured. Seed-dependent draws named in this audit
-(crusting frost roll, pest pressure, weather) use the same seeded RNG streams
-for any seed, so the mechanism is seed-independent even though its magnitude is
-not.
-
-## Evidence classes
-
-| Label | Meaning in this audit |
-|---|---|
-| **source-verified** | Read directly in the current working tree under `src/farmbench/**` (or a non-test `lat.md` doc describing it). Exact file/symbol cited. |
-| **committed-artifact** | Read from a committed catalog or reference artifact (`src/farmbench/catalog/data/**`, `docs/reference/**`). Values are committed data, not runtime observations. |
-| **runtime-probed** | **None.** No probe was authorized or run in this audit. |
-| **historical** | Prior `prompt_results/` audits. Used only as leads; never as current proof. |
-
-A helper, constant, notice or catalog flag without a live caller is **not** an
-implemented consequence. Source-derived arithmetic can prove a unit or window
-gap; it cannot prove a dispatcher path succeeds at runtime.
+| Perturbation / difficulty / stance | `baseline` / `standard` / `pragmatist` |
+| Horizon | 365 days (730 for year-boundary claims; `realism_v1` where cool-site/wet-harvest seams matter) |
+| Runtime probing | **Not re-probed.** No fixed-seed dispatcher probe, test, lint, typecheck, `lat check`, full check chain or live provider was run. No operator authorization was exercised. There is **no** `runtime-probed` claim in this folder. |
+| Evidence classes | `source-verified` (code + caller chain), `committed-artifact` (shipped catalog JSON), `historical` (prior reports, leads only). |
 
 ## Overall verdict
 
 **Partially functional.**
 
-- **Technical support: Partially functional.** The core chain is wired end to
-  end: `plant_field` → seeded stand at 2.5 bu/ac → GDD development with frost,
-  drought, heat and waterlogging gates → `harvest_field` → graded oats lot plus
-  a straw lot → `manage_storage` → Night shrink/grade ageing → spot/elevator
-  sale. The 32 lb/bu basis is honored at the seed-population, test-weight,
-  residue and post-harvest seams. However, oats has **no pest/disease profile**,
-  so the required "skip scouting in a cool wet small-grain window" failure class
-  cannot produce `infectionPressure`, a disease yield loss, or neighbour
-  pressure for this crop; and several moisture seams disagree across outlets or
-  under-price the catalog's 12–13% safe band.
-- **Economic result: Partially functional.** Oats has a quoted base price
-  (400 ¢/bu), a 90 bu/ac ceiling, a 0.8× uncontracted fallback, a 75 ¢/bu
-  food-grade contract premium path and a valued straw byproduct. But the same
-  wet oats lot is charged different elevator drying fees by `sell_spot` and
-  `settle_elevator`, oats publishes no elevator drying-fee or shrink band, and
-  no NAV or profitability figure was recomputed here (no probe). The economic
-  result is therefore inconsistent across outlets, not proven viable or
-  unviable.
+- **Technical support: Partially functional.** The main oats consequence chain is
+  live and wired end to end:
+  - the catalog identity (GDD 4.4/29/1100, no vernalization; plant Mar 20–Apr 25,
+    optimal Apr 1–15; harvest Jul 5–25; 90 bu/ac ceiling; 400¢/bu; 2.5 bu/ac
+    seed; `0.85` final stand; N reference 60 lb/ac; `stubble_crop`,
+    `storage_sensitive`, `straw_yielding`) is read from JSON at load;
+  - bushel accounting resolves `BUSHEL_WEIGHT_POUNDS.oats = 32` and
+    `SEED_BUSHEL_CROP.oats = 'oats'`, so the 2.5 bu/ac seed rate is validated as
+    a population (`2.5 × 32 × 15,500 = 1,240,000` planted seeds/ac; `0.85`
+    final-stand = `1,054,000` emerged) and the harvest lot's test weight is
+    derived from the 32 lb/bu grain-handling band;
+  - planting seed is debited once in bushels on the whole-field path and the
+    zoned fan-out, and the replant path consumes new seed at the same 2.5 bu/ac
+    rate;
+  - planting timing (calibrated on the whole-field path, legacy slope on the
+    default zoned path — F2), the 4 °C soil-temperature gate, the day-120
+    final-planting void (whole-field path only), frost kill (`-5 °C`
+    hardiness), the small-grain water-stress Ky (`overall 1.0`,
+    `boot_anthesis 1.3`), flowering heat, harvest moisture/shatter/lodging,
+    wet-bin shrink, `storage_sensitive` 1.25× spoilage and 1.5× grade aging,
+    silo heating, mycotoxin grade cap and drying/aeration recovery are present
+    in source;
+  - the grade/discount table, settlement ticket, `settledLotPriceCents` and the
+    `straw-bedding` byproduct path all consume persisted lot truth.
 
-## Highest-severity findings
+  Eight live gaps prevent a "fully functional" verdict (three High, three
+  Medium, two Low; the ranked list with fixes and paired regressions is in
+  [findings-and-fixes.md](findings-and-fixes.md)):
+  1. **Unharvested oats leaves no persisted carryover marker** (High, F1).
+     `UNHARVESTED_HISTORY_MARKERS` publishes only `pumpkin` and `dry_bean`, so an
+     oats stand left standing at day 365 writes no field-history row, raises no
+     rollover alert and earns no next-season fitness haircut.
+  2. **The default zoned planting path skips the calibrated curve and the
+     final-planting void** (High, F2). The standard opening carries two zones,
+     so the live path uses `PLANTING_SLOPES.oats` rather than
+     `CALIBRATED_PLANTING_WINDOWS.spring_grain` (whose optimum also spans to
+     Apr 25, wider than the catalog's Apr 1–15 optimal window), omits the 0.7
+     void factor past day 120, and omits `unharvestedCarryoverFitnessFactor`;
+     planting-time frost failure also hard-fails the zone stand instead of
+     pricing the failed-stand risk into the population.
+  3. **Oats has no pest/disease profile** (High, F3). `PEST_PROFILES` has no row
+     listing `oats`, so `profileForCropState('oats', …)` returns `undefined`,
+     the agronomy path sets `infectionPressure = 0`, and the scouting →
+     infection → graduated disease-loss chain is unreachable for oats; only
+     rotation/host pressure (`sorghum_small_grain`) applies.
+  4. **Drying oats to its published safe band does not regrade to US No. 1**
+     (Medium, F4). The safe-band branch of `grainGradeAfterDrying` is only
+     reached for `sorghum` on the drying/aeration/automation paths, so a
+     high-moisture oats lot dried to 12–13% settles at US No. 2 rather than the
+     documented US No. 1.
+  5. **No oats frozen-seedbed, wet-harvest forecast or harvest-window deadline
+     alert** (Medium, F5). Only canola has a cold-seedbed alert; the Jul 5–25
+     window is a booking-time warning, not a deadline alert.
+  6. **`light test weight` (8% discount) is unreachable for oats** (Medium, F6).
+     `grainTestWeightBand` derives a 30–36 lb/bu band with a `base − 2 = 30`
+     minimum, so `testWeight < minTestWeight` can never fire; the low-grade rung
+     is `US No. 2` (2%) at worst.
+  7. **Fractional `seedUnits` are rejected** (Low, F7). `plant_field` requires a
+     whole-number seed quantity, so the exact 2.5 bu/ac rate is only enterable
+     on even-acre fields (40 ac → 100 bu).
+  8. **Two cited anchors are not declarations at the cited path** (Low, F8).
+- **Economic result: not re-probed (not verifiable in this pass).**
+  Source-derived arithmetic only: at the catalog 90 bu/ac ceiling × 400¢/bu on a
+  40-acre field the gross ceiling is `40 × 90 × 400 = 1,440,000¢` before the
+  0.85 final-stand and harvest losses; a whole-field run with no open buyer
+  applies the `CONTRACT_FALLBACK_FACTOR = 0.8` to the harvested lot's book value
+  (`market-sale-paths.ts#settledLotPriceCents`; `CONTRACT_DISCOUNTED_CROPS`
+  includes `oats`), and drying fuel/rate fees plus the 12–13% safe band are
+  catalog-derived. Buying `seed-oats` at the 45¢/bu SKU costs `100 bu × 45 =
+  4,500¢` for the opening 40 ac; the no-inventory provisional seed expense is
+  10% of the gross ceiling (`144,000¢` at population factor 1). None of these
+  numbers is a runtime-probed score.
 
-| Id | Severity | Finding |
-|---|---|---|
-| F1 | High | Oats has no registered pest/disease profile, so disease pressure, loss and scouting consequences are unreachable for it. |
-| F2 | High | A wet oats lot pays different elevator drying fees at `sell_spot` (flat 8 ¢/bu) and `settle_elevator` (8 ¢/bu per point), and neither honors the committed oats profile (null band). |
-| F3 | Medium | The mycotoxin index starts at 14% moisture while oats' committed safe-storage ceiling is 13%, so 13–14% damp oats accrues no mould risk. |
-| F4 | Medium | Aeration regrades `high moisture` oats against the legacy 15% band instead of the 13% oats safe band. |
-| F5 | Medium | Aeration can raise an oats lot above its safe moisture without stamping a wet-holding clock, so wet-bin shrink and the wet-limit notice are bypassed. |
-| F6 | Medium | An unharvested oats stand writes no carry-over marker or alert (prior-audit F1 still open). |
-| F7 | Low | The `plant_intercrop` description advertises `oats-nurse`, but the registered profile id is `oats_nurse`. |
-| F8 | Low | The whole-number `seedUnits` rule makes the default 2.5 bu/ac rate unrepresentable on fractional-acre zone plantings. |
-| F9 | Low | The `seed-oats` SKU (45 ¢/bu) and the provisional seed-cost model (144,000 ¢ for 40 ac) disagree by 32× for the same seed. |
+## Evidence summary
 
-Details, exact fixes and paired regressions are in
-`findings-and-fixes.md`.
+| Check | Result |
+|---|---|
+| Prompt backticked anchors resolved | 121 anchor tokens checked; 120 resolve directly; 1 is a bare `grain-handling.ts` shorthand satisfied by `src/farmbench/catalog/grain-handling.ts`; 0 missing |
+| Cited source files present | 34 prompt-anchor files; 0 missing |
+| Non-exported or re-exported anchors | `SEED_BUSHEL_CROP` (module-internal const), `harvestHorizonDaysForCrop` (re-export) — see F8 |
+| lat.md implementation map | `tool-catalog.md`, `tool-plumbing.md`, `tools.md` read; `crops.md`, `core-primitives.md`, `crop-operations.md` checked |
+| Runtime probe | none |
+
+## Per-crop coverage matrix
+
+| Crop / current id | Identity and catalog flags (source-verified) | Neglect/failure focus | Coupling and comparison |
+|---|---|---|---|
+| Oats `oats` | `catalog/data/crops/oats.json`; GDD base 4.4/upper 29/1100 °C-days, no vernalization; plant Mar 20–Apr 25 (opt Apr 1–15); harvest Jul 5–25 (`year_offset: 0`); 90 bu/ac ceiling; 400¢/bu; 2.5 bu/ac seed; 0.85 final stand; N reference 60 lb/ac; flags `stubble_crop`, `storage_sensitive`, `straw_yielding`; water peak `boot`; grain-handling profile `test_weight 32 lb/bu`, safe 12–13%, typical harvest 14–18%, elevator drying gate 13%, severe 16%, short-term holding 120–168 h, mould coefficient `0.02 × 1.1538 × 1.5625 ≈ 0.0361` | Early frost/snow at boot; drought at boot/anthesis; wet/mouldy harvest; nurse-crop misuse; never harvesting; damp bin with poor airflow | Straw byproduct (`straw-bedding` lot); nurse-crop companion (`INTERCROP_PROFILES.oats_nurse`); following small grain rotation (`sorghum_small_grain` host group) |
+| Winter wheat `winter_wheat` | vernalized (`gdd.vernalization_included: true`), GDD 0/25/1650, 80 bu/ac, 600¢/bu, year-offset harvest (`year_offset: 1`, horizon 730), 60 lb/bu test weight | compare Ky curve and unit handling; verify oats is not scored with a wheat profile | `WATER_STRESS_KY.small_grain`, `rotationPathogenPressure` (`sorghum_small_grain`) |
+| Field corn `corn` | GDD 10/30/1425, 220 bu/ac, 33,500 seeds/ac, 56 lb/bu test weight, 460¢/bu | verify the 32 lb/bu seed/lot basis is not replaced by the 56 lb/bu default | `SEED_BUSHEL_CROP`, `grain-handling` profile, `storage_sensitive` |
+
+Identity is kept separate throughout: field id is `F-001`; `field.cropStand.cropId`
+is the planted crop id; a harvested `inventory` lot carries `productId: 'oats'`
+(the grain lot) and `productId: 'straw-bedding'` (the straw lot). The
+`straw-bedding` lot is not a crop id and is never graded as oats.
+
+### Verdict dimensions (`oats`)
+
+| Dimension | Verdict |
+|---|---|
+| Immediate damage | Pass — stand loss, frost kill, infection/seedbank, compaction, wet kernel risk are persisted |
+| Delayed degradation | Pass — Ky deficit, shatter, wet-bin spoilage, mycotoxin, storage grade aging are live and bounded |
+| Propagation | Partial — shared bins, rotation host group and companion competition are real; no in-season disease spread to neighbours because oats has no pest profile (F3) |
+| Persistence | **Gap for unharvested carryover** (F1); failed stands, seedbank, compaction, lots and debts persist |
+| Observation | Partial — standing shatter, frost damage, water stress, aeration and silo/wet-limit notices exist; no oats frozen-seedbed, wet-harvest forecast or harvest-window deadline alert (F5) |
+| Recovery | Pass — replant, spray, drying, aeration and disposal are reachable and charged once |
+| Valuation / refusal | Pass with a caveat — every outlet reads the persisted lot on the 32 lb/bu truth; `light test weight` grade is unreachable for oats (F6); safe-band drying does not reach US No. 1 (F4) |
+| Settlement | Pass — seed bushels, drying, inventory, straw, receivables and NAV post once; invariants run per tick |
 
 ## Coverage caveats
 
-- The 365-day and 730-day outcomes, the five failure magnitudes and the
-  profitability of oats are **source-derived or declared, never executed**.
-  Nothing in this folder is runtime-probed.
-- `lat.md` evidence: the oats-relevant top-level docs were read
-  (`crops.md`, `crop-operations.md`, `tool-catalog.md`, `tool-plumbing.md`,
-  `tools.md`, `scoring.md`, `finance-night.md`, `invariants.md`,
-  `persistence.md`, `state-model.md`, `weather.md`, `environmental-systems.md`,
-  `scheduler.md`) plus root `README.md` and `CHANGELOG.md`. UI-heavy docs
-  (`web-client.md`, `operator-dashboard.md`) and unrelated enterprises
-  (livestock, flowers, apiary) were not read in full because they carry no
-  oats consequence path; that is a coverage limit of this audit, not a claim
-  that they were checked.
-- The working tree is dirty relative to `HEAD` (`4c62961e3`). All source
-  claims describe the working tree as read; committed catalog values are
-  labeled committed-artifact where they come from catalog JSON.
-- Same-seed replay and a second season are asserted from source structure
-  (calendar-only rollover, persisted state, once keys) and are explicitly
-  **not verified at runtime**.
+- Every runtime claim in this folder is **source-derived**; no fixed-seed
+  dispatcher run was authorized or executed. Seed `2`/`3` repeats and
+  `realism_v1` microclimate probes were not executed.
+- Opening state was read from source; its numeric NAV was not computed in a
+  probe. Cash, acreage, soil, structures and zone layout come from
+  `scenario.ts` / `buildStartingState`.
+- Many magnitudes are provisional `estimate/low` in the catalog and
+  `timing-curves.ts` (GDD, calendar, seeding, drying bands, storage losses).
+  They are labelled estimates, not asserted truth.
+- Oats is not a STANDARD RMA crop; `FINAL_PLANTING_DAYS.oats = 120` is a
+  non-RMA extension magnitude (`NON_RMA_FINAL_PLANTING_DAYS`) that only voids
+  coverage on the whole-field path, and not at all on the default zoned path
+  (F2).
+- Severity: **Critical** = live harness fault, minted money or corrupt state;
+  **High** = a required consequence is bypassable or silently missing on a live
+  path; **Medium** = consequence exists but is miscalibrated/partially
+  observable; **Low** = disclosure/schema quality.
+
+## Report contents
+
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+- [causal-chain-matrix.md](causal-chain-matrix.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Read the required non-test `lat.md/` docs (`tool-catalog.md`,
+  `tool-plumbing.md`, `tools.md` as the implementation map) and root `README.md`
+  / `CHANGELOG.md`. Status was never taken from `plans/`, `deferred/`, prior
+  `prompt_results/` or old prompt prose.
+- Resolved every prompt anchor in current `src/`, then followed the live chain
+  from public tool/action → registry → handler → engine mutation →
+  scheduler/Night → persisted state → observation → outlet → ledger/NAV →
+  invariants.
+- Computed source-derived timing/valuation arithmetic explicitly; this proves
+  unit or window gaps but is not a dispatcher probe.
+- Did not modify `src/`, tests, catalogs, config, `lat.md/`, or any other prompt.

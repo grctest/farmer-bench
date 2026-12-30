@@ -1,36 +1,66 @@
 # Stage 4 — Unit leakage guard
 
-Question: can the oilseed lot be sold through a `sunflower_flowers` bunch channel in
-bunches, and is that rejected rather than double-paying or mispricing the pounds?
+Can the oilseed lot be sold through a `sunflower_flowers` bunch channel in
+bunches, and is that rejected rather than double-paying or mispricing the
+pounds? Conversely, can a bunch lot enter the oil buyer?
 
-## What works
+## Probe
 
-- The two products are distinct crop ids: `sunflower` (oilseed) and `sunflower_flowers`
-  (ornamental), each with its own catalog record and handling profile.
-- Bunch channels are crop-scoped: `florist_direct` and `flower_cull` list only
-  `cut_flowers` and `sunflower_flowers` (`src/farmbench/catalog/data/markets/markets.json`),
-  and `sell_direct` refuses any crop not in `channel.crop_ids`
-  (`src/farmbench/tools/registry/market-channels.ts:541-542`).
-- Quote units are per crop: `MARKET_PRICE_UNITS.sunflower = 'lb'` while
-  `sunflower_flowers = FLOWER_SALE_UNIT` (`src/farmbench/engine/markets.ts:309-311`), and
-  `marketPriceUnit` is the single derivation used by price validation and capacity keys.
-- The shared bushel-only gate (`market-sale-paths.ts#bushelOnlyLotBlock`) is fail-closed for
-  ornamental lots, so a bunch cannot be read as a bushel or ton by any outlet that forgot
-  its own unit check (`lat.md/marketing-channels.md#Unit-aware crop sale routing`).
+```sh
+bun run prompt_results/agent-sales-readiness-v2/65-oilseed-sunflower-buyer-farmer/probes/probe-oilseed-sunflower.seed1.ts 1
+```
 
-## Gaps
+Fixed seed: `1` (direction stable on `2`).
+Observed ledger delta on every rejection: **cash delta 0 c**; direct invocation
+leaves the state unchanged by identity.
 
-- No leak was found in the channel scope or unit resolution. The remaining risk is
-  indirect: the generic `sell_spot` path accepts any product id, so an agent that names
-  the ornamental product on a spot sale is refused by the flower-grade/unit gates rather
-  than by a sunflower-specific check. That is acceptable fail-closed behaviour but it
-  means the isolation is enforced by grade/unit tables, not by a single sunflower owner.
+## Observed
 
-## Fix
+| Attempt | Result |
+|---|---|
+| Oilseed `lb` lot (`L-SUN-PROBE-1`) → `florist_direct` under crop `sunflower_flowers` | `UNIT_MISMATCH`, `expectedUnit: "bunch"`, `actualUnit: "lb"` |
+| `sunflower` → `florist_direct` (wrong crop for the channel) | `VALIDATION_ERROR`, `reason: "channel does not accept this crop"` |
+| `sunflower_flowers` bunch lot → `oil_crush` | `UNIT_MISMATCH`, `expectedUnit: "lb"`, `actualUnit: "bunch"` |
 
-- None required beyond keeping the two crop ids distinct in every new channel row; add a
-  catalog loader check that a sunflower (oilseed) lot can never appear in a bunch-unit
-  channel and vice versa.
+All three rejections via direct tool invocation returned the same state
+reference (`stateUnchangedByIdentity: true`), and the dispatcher cash delta
+was 0 c. The dispatcher's own phase advance between calls changed the clock
+(and hence interval NAV); the sale tool itself did not mutate the ledger.
 
-Symbols inspected: `markets.json`; `market-channels.ts`; `markets.ts#MARKET_PRICE_UNITS`,
-`#marketPriceUnit`; `market-sale-paths.ts#bushelOnlyLotBlock`.
+The guard is the intersection of:
+
+- channel `crop_ids` membership (`market-channels.ts` ~581),
+- `channelSaleUnit(channel, crop)` falling back to the flower contract baseline
+  for flower crops (`direct-channels.ts#channelSaleUnit`),
+- the explicit `requestedLot.unit !== expectedUnit` check
+  (`market-channels.ts:666-677`),
+- the "ornamental bunch cannot enter a non-flower channel" check
+  (`market-channels.ts:678-695`).
+
+## Verdict
+
+**Works.** The two channels cannot cross-price or double-pay; the bunch/pound
+units are mutually exclusive on the live `sell_direct` path.
+
+## Source symbols inspected
+
+- `src/farmbench/tools/registry/market-channels.ts#sell_direct`
+  (unit resolution at 630; unit mismatch at 670 and 689)
+- `src/farmbench/engine/direct-channels.ts#channelSaleUnit`
+- `src/farmbench/engine/direct-channels.ts#channelAcceptsGrade`
+- `src/farmbench/engine/market-sale-paths.ts#UNIT_MISMATCH_CODE`
+- `src/farmbench/engine/market-sale-paths.ts#bushelOnlyLotBlock`
+- `src/farmbench/catalog/data/markets/markets.json` (`florist_direct`,
+  `flower_cull` in `bunch`; `oil_crush` in `lb`)
+
+## Findings
+
+- **MEDIUM (F6, hardening):** the `UNIT_MISMATCH` and `VALIDATION_ERROR`
+  rejection payloads do not name an `enablingTool`, which the lens evidence
+  standard asks for on every rejection.
+- **MEDIUM (F6, hardening):** `oil_crush` has no `accepted_grades` allowlist,
+  so a stray ornamental grade on a pound lot would be priced by the shared
+  `GRADE_DISCOUNTS` table (e.g. `florist_a` = 0%) instead of rejected.
+- **MEDIUM (F5):** `flowerLotMassPathRefusal` (documented as the mass-path
+  refusal helper) has zero live callers; the working guard is the separate
+  `sell_direct` unit gate.

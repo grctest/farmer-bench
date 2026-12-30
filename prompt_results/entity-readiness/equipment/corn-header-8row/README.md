@@ -1,47 +1,74 @@
-# The corn-header operator (`corn_header_8row`) — entity readiness audit
+# Corn header (8-row) — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Source-first audit of the `corn_header_8row` equipment entity for
+`prompts/plan-prompt/equipment-32-corn-header-8row.md`, re-derived from the
+current tree on 2026-12-29.
 
-| Result | Summary |
-|---|---|
-| Technical support | Partial. Catalog identity, distinct new/used/lease prices, 7-day queued delivery, combine-mount gate, crop scope (`corn_early` stays a corn alias, never soybean), header-switch hours, wear/breakdown/grounding, repair-and-parts, storm/flood/cold lay-up, storage gates, the priced 18% soybean mismatch, auction/resale and ledger/NAV settlement are all source-wired with live callers. One High binding hole remains at work-order activation (`resolveMachineBinding` accepts a catalog `headerId` without an owned, delivered fleet record), and settings/loss provenance remain partial. |
-| Economic viability | **Not established.** No fixed-seed dispatcher run was executed (operator forbids tests/probes). Source arithmetic shows a used purchase mints machinery NAV at 478,500c against 1,155,000c paid — a ~59% instantaneous drop — and a header at its rated 8 kph still takes a 0.9% rotor loss in the live crop-completion path. Neither generic reference profitability nor one seed proves header profitability. |
+## Overall verdict
 
-## Persona, seed and evidence basis
+**Partially functional.**
 
-- **Fixed seed recorded (not executed):** `ch8-audit-seed-2026`. **Ruleset:** `standard`. **Opening scenario:** the shipped opening fleet with `corn_header_8row` at condition 60 and the published 700,000c catalog resale anchor; the scenario stamps the persisted resale through `withRecomputedResale` to the engine's same-day cash quote (525,000c after the 0.75 retained haircut at engineHours 0). **Horizon:** 365 days / 1,460 ticks / four phases per day.
-- **No runtime probe.** No `bun test`, no full check chain, no live model/provider, and no fixed-seed dispatcher probe were run. The prompt's optional dispatcher probe was skipped by operator instruction. **Runtime behavior was not re-probed.** All claims are **source-verified** (current files/symbols) or **historical** (prior report, used only as a lead). **Committed-artifact** claims are not treated as proof of today's behavior. **runtime-probed** claims: none.
-- Prior report in this folder was read as a historical lead only. A "Resolved since prior audit" subsection appears in the findings file and in the stages it affects.
+- **Technical support: partly functional.** Catalog identity, price tiers and
+  7-day lead, combine-only mount, four-crop scope (`corn`, `corn_early`,
+  `sorghum`, `sunflower`), one-hour header switch, 6.1 m / 8 kph capacity math,
+  persisted combine settings, wear / breakdown / grounding, repair-as-time,
+  winter lay-up and cold exposure, storm/flood exposure, storage gating, the
+  acknowledged 18% soybean mismatch loss, resale / auction pricing and
+  invariants are all wired to live handlers or Night passes.
+  The remaining technical defects are the unowned-header binding hole
+  (CH-01, High), the unavailable standard-run acquisition path while the
+  opening header is owned (CH-02, Medium), the `configure_machine` provider
+  schema omitting combine-setting fields (CH-03, Medium), hardcoded / diverging
+  combine-setting windows (CH-04, Medium) and weather-derived rather than
+  persisted lodging state (CH-05, Medium). Low-severity items cover header
+  load in fuel burn (CH-06), the storm helper named by the prompt (CH-07) and
+  the Night-action service model (CH-08).
+- **Economic result: not verified.** No fixed-seed 365-day dispatcher run was
+  executed in this pass, so header profitability, second-season repeatability
+  and terminal scoring on a realized run are not claimed. Source arithmetic
+  cannot prove a dispatcher path succeeds.
 
-## Findings by severity
+No `runtime-probed` claims are made. All stage claims are `source-verified`
+except where an existing committed test is explicitly cited as
+`committed-artifact`.
 
-| Severity | Count | IDs |
-|---|---|---|
-| Critical | 0 | — |
-| High | 1 | CH8-FLEET-RECORD |
-| Medium | 3 | CH8-USED-NAV, CH8-SETTINGS, CH8-LOSS-INPUT |
-| Low | 2 | CH8-FUEL-LOAD, CH8-INVARIANT-GROUNDED |
+## Audit configuration recorded for any future probe
 
-Top findings: (1) a header can be bound at activation with a catalog id and no owned, delivered fleet record (High); (2) a used header purchase mints NAV ~59% below its price (Medium); (3) combine setting windows and loss formulas are shared/duplicated and disagree at the header's own 8 kph rating (Medium).
+- Seed: `corn-header-8row-audit-1`
+- Ruleset: `standard`
+- Opening scenario: `standard` (40-acre F-001 lease, 10,000,000¢ opening cash,
+  opening fleet includes `combine_class7`, `grain_header_20ft` and
+  `corn_header_8row` at condition 60 with 700,000¢ persisted resale)
+- Horizon: 365 days (730 days for two-season repeatability)
+- Probe status: **not run** (no operator authorization; fixed-seed public
+  dispatcher probe is optional and was not performed)
 
-## Stage index
+## Report contents
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Capability and compatibility](02-work-enabled-compatibility.md) | Partially functional |
-| 3 | [Best and worst conditions](03-field-conditions.md) | Partially functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Partially functional |
-| 5 | [Operation and capacity](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Fully functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter, cold and storm exposure](08-winter-layup-cold-start.md) | Fully functional |
-| 9 | [Interaction with crops and storage](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Partially functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+- [verification.md](verification.md) — source and documentation anchor check
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes and regressions
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-## Companion documents
+## Method
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, exact file/symbol fixes and paired positive/negative regressions.
-- [verification.md](verification.md) — evidence classes, inspected sources, probes and limits.
+- Read all non-test `lat.md/` Markdown, root `README.md` and `CHANGELOG.md`
+  before touching source.
+- Followed `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutation → scheduler / Night → observation →
+  ledger / scoring → invariants.
+- Evidence classes used: `source-verified` (current tree), `committed-artifact`
+  (existing tests under `tests/`), `historical` (none relied on for current
+  status). No `runtime-probed` evidence.
+- Existing `prior/` and `probes/` directories (if added later) were not touched.

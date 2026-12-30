@@ -1,86 +1,109 @@
-# Verification — intercrop-grazing farmer (v6 re-audit)
+# Verification
 
-## Method and constraints
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree.
+No `bun test`, no full check chain, no live model provider and no fixed-seed dispatcher probe was
+run (no operator authorization for a probe was provided).
 
-1. Read the full prompt `prompts/scenario-prompts/60-intercrop-grazing-farmer.md`.
-2. Read all non-test Markdown files directly under `lat.md/` (excluding `lat.md/tests/**` and `lat.md/.cache/**`) plus root `README.md` and `CHANGELOG.md`. Priority was given to `crops.md`, `livestock-systems.md`, `livestock.md`, `nutrient-herd-detail.md`, `environmental-systems.md`, `finance.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`, `lat.md`, `provenance-integrity.md`, `simulation.md`, `scheduler.md`, `scoring.md`, `crop-operations.md`.
-3. Re-derived reality from current source: started at `TOOL_REGISTRY`, followed `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, then handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Searched for live callers of every named helper.
-4. **No tests or test commands were run** (`bun test`, `npm test`, harnesses, CI checks). No live model provider was invoked. **No fixed-seed dispatcher probe was run** — runtime behavior was not re-probed. A single **static schema import** (`exportToolSchemas()` property names) was used; that is source inspection, not a dispatcher run. No source, test, catalog, config or `lat.md/` file was modified.
+## Run metadata
 
-## Labeled evidence inventory
+| Item | Value | Evidence |
+|---|---|---|
+| Seed | `1` (intended; not executed) | prompt requirement |
+| Ruleset | `realism_v1` | `src/farmbench/engine/run-config.ts#resolveRunConfig` |
+| Opening | `buildStartingState` — `F-001` 40 ac, `H-001` 60 layers, $100,000 cash | `src/farmbench/engine/scenario.ts` |
+| Active domains | `farm`, `livestock`, `machinery`, `storage` | `src/farmbench/engine/active-domains.ts#activeDomains` |
+| Horizon | 365 days (year 0, day 1..365) | `src/farmbench/engine/clock.ts#initialClock`, `#clockAtTick` |
 
-| Finding / claim | Label |
-|---|---|
-| All handler/engine/invariant/ledger/NAV paths cited in the stage docs | **source-verified** |
-| Schema property lists for the four intercrop tools | **source-verified** (static `exportToolSchemas()` import) |
-| Source arithmetic (feed value, manure/N, competition, seed cost) | **source-verified** |
-| `tests/unit/engine/intercropping.test.ts` behavior | **committed-artifact** only — dated evidence, not a current runtime claim |
-| `docs/reference/scripted-year-baseline.json` and seed profitability prose | **committed-artifact** only |
-| Prior report IDs M-60-1, C-60-1, F-60-01, F-60-02, L-60-1r | **historical** leads; status re-derived from current source |
-| Runtime reachability of a 365-day persona run, terminal state, actual NAV/profit | **not re-probed** → no **runtime-probed** claims in this report |
+## Design docs read first
 
-## Recorded run context
+All non-test Markdown directly under `lat.md/` was consulted; the ones with material bearing on
+this seam were read in depth: `crops.md`, `livestock-systems.md`, `livestock.md`,
+`nutrient-herd-detail.md`, `environmental-systems.md`, `finance.md`, `tool-catalog.md`,
+`tool-plumbing.md`, `tools.md`, `tool-domains.md`, `lat.md`, `provenance-integrity.md`, plus root
+`README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**`
+were not consulted.
 
-- Seed: `1` chosen as the persona seed; **not re-probed**.
-- Ruleset: `realism_v1`; livestock detail `individual`; spatial realism (1 m grid + zones); difficulty `standard`; observability `full` — all from `src/farmbench/engine/run-config.ts#resolveRunConfig`.
-- Opening scenario: `buildStartingState(catalog)` — `F-001` 40 acres / two zones, `H-001` 60 layers, cash 10,000,000¢, operating line 5,000,000¢, apiary empty (`src/farmbench/engine/scenario.ts`).
-- Active domains: `field_work`, `livestock`, markets, finance (`lat.md/tool-domains.md`).
-- Horizon: 365 days × 4 phases = 1,460 ticks; all mutating tools run in `M/A/E`.
+## Source symbol anchors
 
-## Symbol-level verification checklist
+| Anchor | File present | Symbol present | Exported | Live wiring checked |
+|---|---|---|---|---|
+| `src/farmbench/tools/registry/intercropping.ts#intercroppingToolEntries` | yes | yes | yes | imported into `TOOL_REGISTRY` (`registry.ts` line 64/161) |
+| `src/farmbench/engine/intercropping.ts#plantIntercrop` | yes | yes | yes | called by tool handler |
+| `src/farmbench/engine/intercropping.ts#grazeCoverCrop` | yes | yes | yes | called by tool handler |
+| `src/farmbench/engine/intercropping.ts#terminateIntercrop` | yes | yes | yes | called by tool handler + `applyFieldOperationCompletion` |
+| `src/farmbench/engine/intercropping.ts#coverTerminationReady` | yes | yes | yes | called by `get_intercrop_status`, `enterpriseAlerts`, `profit-opportunities` |
+| `src/farmbench/engine/intercropping.ts#INTERCROP_PROFILES` | yes | yes | yes | read by observations and terminate/grazing |
+| `src/farmbench/engine/intercropping.ts#intercropFactor` | yes | yes | yes | called by `agronomy.ts` and `get_intercrop_status` |
+| `src/farmbench/engine/intercropping.ts#intercropAlerts` | yes | yes | yes | merged in `observe-views.ts`, counted in status |
+| `src/farmbench/engine/agronomy.ts#createAgronomySystem` | yes | yes | yes | in `createStandardSystems` fixed scan 10 |
+| `src/farmbench/engine/grazing.ts#PADDOCK_REST_DAYS_REQUIRED` | yes | yes | yes | used by `grazeCoverCrop` rest gate |
+| `src/farmbench/engine/grazing.ts#RESIDUAL_MIN_CM` | yes | yes | yes | used by `grazePaddock` |
+| `src/farmbench/engine/grazing.ts#checkRotation` | yes | yes | yes | called by `grazeCoverCrop` |
+| `src/farmbench/engine/grazing.ts#grazePaddock` | yes | yes | yes | called by `grazeCoverCrop` |
+| `src/farmbench/engine/grazing.ts#restPaddockGrowth` | yes | yes | yes | called by `coverPaddockFor` |
+| `src/farmbench/engine/grazing.ts#PARASITE_DECAY_PER_REST_DAY` | yes | yes | yes | used by `decayParasiteLoad` in rest |
+| `src/farmbench/engine/housing-grazing.ts#pastureGrowthKgHa` | yes | yes | yes | called by `livestock.ts`; `paddockGrowthKgHa` mirrors it |
+| `src/farmbench/engine/housing-grazing.ts#stockingDensityAuHa` | yes | yes | yes | called by `livestock-tick.ts` and observe views |
+| `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty` | yes | yes | yes | called by `livestock-tick.ts`/observe |
+| `src/farmbench/engine/grazing.ts#manureHandlingEconomics` | yes | yes | yes | live caller in paid-manure removal (`tools/livestock/registry-livestock.ts`) |
+| `src/farmbench/engine/livestock-reserves.ts#reserveCoverageDays` | yes | yes | yes | called by `reserveQualityReport` etc. |
+| `src/farmbench/engine/livestock-reserves.ts#allocateSequentialShares` | yes | yes | yes | alias of `allocateProportionalShares`; no direct caller |
+| `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | yes | called from `livestock.ts` tick |
+| `src/farmbench/engine/soil.ts#coverCropNitrogenCredit` | yes | yes | yes | called by `applyCoverTermination` (whole-field cover branch) |
+| `src/farmbench/engine/nutrient-recommendations.ts#cerealRyeImmobilizationPenaltyLbAc` | yes | yes | yes | called only inside `cornNitrogenRecommendation`; no persisted-intercrop input |
+| `src/farmbench/engine/crop-nutrients.ts#applyCropNutrientUptake` | yes | yes | yes | called by `createAgronomySystem` for standing stands |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | public observation path |
+| `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` | yes | yes | yes | called by `buildObservation`; does **not** emit `cover_ready` (emitter is `enterpriseAlerts`) |
+| `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | yes | yes | yes | normalizes all alert hints |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | yes | used by `pay` and settlement |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | yes | adds `feedReserveValueCents` to inventory bucket |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | called by dispatcher after each call and tick |
+| `src/farmbench/engine/soil.ts#coverFractionForField` | yes | yes | yes | used by runoff/observe |
+| `src/farmbench/engine/soil.ts#nitrateLeachingKgHa` | yes | yes | yes | used by agronomy/observe |
+| `src/farmbench/engine/agronomy.ts#etWaterQualityCounterfactual` | yes | yes | yes | advisory readout |
+| `src/farmbench/engine/soil.ts#runoffForField` | yes | yes | yes | used by agronomy-field-weather/automation |
 
-### Registration / availability
-- [x] `src/farmbench/tools/registry.ts` line 63 imports `intercroppingToolEntries`; line 160 spreads it into `TOOL_REGISTRY`; `#TOOL_BY_NAME` rejects duplicates; `#providerVisibleTools` admits all four entries.
-- [x] `src/farmbench/tools/registry/intercropping.ts`: `plant_intercrop` 151 (M/A/E), `graze_cover_crop` 152 (M/A/E, `available: livestock.length>0`, `prerequisite: 'livestock'`), `terminate_intercrop` 153 (M/A/E), `get_intercrop_status` 154 (`*`, read-only). No placeholder/shadow registration.
-- [x] `#availableToolsForState` (lines 1054–1079): `graze_cover_crop` passes once any livestock exists; opening layers satisfy the domain gate but the handler requires a ruminant species.
-- [x] `TOOL_ARG_ALIASES` mirrors `field_id→fieldId`, `herd_id→herdId`, and generated `companion_id→companionId`; `#normalizeToolArgKeys` applies them before handlers.
+## Source files inspected
 
-### Handlers and engine mutations
-- [x] `engine/intercropping.ts#plantIntercrop` (157–208), `#grazeCoverCrop` (250–424), `#terminateIntercrop` (427–475), `#coverTerminationReady` (478–491), `#intercropFactor` (494–507), `#intercropAlerts` (510–562), `#pay` (135–154).
-- [x] `INTERCROP_PROFILES` (40–79); `INTERCROP_MIN_TERMINATION_AGE_DAYS=30` (88); `FORAGE_KG_PER_HEAD_DAY=25` (91); `MANURE_KG_PER_HEAD_DAY=12` (94); `MIN_COVER_FORAGE_KG_HA=800` (97); `MAX_GRAZING_RECORDS=8` (85); `RUMINANT_SPECIES` (100–105). No caller-controlled credit/forage/competition value.
-- [x] Grazing adapter: `coverPaddockFor` (211–247), year-aware elapsed rest; `grazing.ts#checkRotation` (512–535), `#grazePaddock` (256–321), `#restPaddockGrowth` (335–369), `PADDOCK_REST_DAYS_REQUIRED=21` (68), `RESIDUAL_MIN_CM=8` (70), `RESIDUAL_AFTER_GRAZE_CM=10` (72), `PARASITE_DECAY_PER_REST_DAY=0.95` (101).
+- `src/farmbench/engine/intercropping.ts` (full)
+- `src/farmbench/tools/registry/intercropping.ts` (full)
+- `src/farmbench/tools/registry.ts` (registry, schema, availability)
+- `src/farmbench/tools/registry-types.ts` (arg normalization)
+- `src/farmbench/tools/input-schema-fallbacks.ts` (generated schema/keys)
+- `src/farmbench/tools/registry/observability.ts` (`get_field_status`)
+- `src/farmbench/tools/registry/foundation.ts` (`get_herd_status`)
+- `src/farmbench/engine/grazing.ts` (grazePaddock, checkRotation, restPaddockGrowth, manureHandlingEconomics)
+- `src/farmbench/engine/housing-grazing.ts` (growth/stocking)
+- `src/farmbench/engine/livestock-reserves.ts`, `livestock-tick.ts`, `livestock.ts`, `livestock-tick-helpers.ts`
+- `src/farmbench/engine/agronomy.ts`, `crop-operations.ts`, `crop-nutrients.ts`, `soil.ts`, `nutrient-recommendations.ts`, `phenology.ts`, `yield.ts`
+- `src/farmbench/engine/observe.ts`, `observe-views.ts`, `observe-alerts.ts`
+- `src/farmbench/engine/ledger.ts`, `scoring.ts`, `state/invariants-extra.ts`, `manure-storage.ts`
+- `src/farmbench/engine/active-domains.ts`, `run-config.ts`, `scenario.ts`, `clock.ts`, `profit-opportunities.ts`
+- `src/farmbench/runner/dispatcher.ts`, `tool-validation.ts`
+- Unit tests read only for intent: `tests/unit/engine/intercropping.test.ts` (not evidence of current runtime).
 
-### Scheduler / Night callers
-- [x] `engine/agronomy.ts#createAgronomySystem` line 1846 applies `intercropFactor`; line 1433 applies `applyCropNutrientUptake`.
-- [x] `engine/livestock-tick.ts#advanceHerdForTick` line 1650 accrues `manureKgPerHead` and calls `updateLivestock`; `#finalizeHerdTick` lines 679–700 posts consumed feed value.
-- [x] `engine/livestock.ts#updateLivestock` lines 244–268, 285–293, 327–335 draws feed reserve and value.
-- [x] No scheduler work order is created by any intercrop tool (direct mutations only).
+## Commands / checks performed
 
-### Helper live-call checks (prompt-specific)
-- [x] `manureHandlingEconomics` — live caller `src/farmbench/tools/livestock/registry-livestock.ts#removeManureLivestock` line 3169. Treated as settlement.
-- [x] `pastureGrowthKgHa` — live caller `src/farmbench/engine/livestock.ts` line 476.
-- [x] `stockingDensityAuHa`, `overstockingConditionPenalty` — live callers `src/farmbench/engine/livestock-tick.ts` lines 1323/1335 and `src/farmbench/engine/observe-views.ts` lines 956/965.
-- [x] `reserveCoverageDays` — live in `livestock-reserves.ts` lines 361, 364, 373, 374, 382; `reserveQualityReport` agent-facing.
-- [x] `allocateSequentialShares` — deprecated alias (line 575) with no live caller under that name; the live authority is `allocateProportionalShares` (line 540, called line 706). Not credited as an implemented loop under the alias.
-- [x] `coverCropNitrogenCredit` — live in `src/farmbench/engine/crop-operations.ts` line 1490 (standard cover termination), **not** in companion termination.
-- [x] `cerealRyeImmobilizationPenaltyLbAc` — live only in `nutrient-recommendations.ts#cornNitrogenRecommendation` line 654 (advisory guidance), not settlement.
-- [x] `etWaterQualityCounterfactual` — live via `agronomy.ts#etWaterQualityFactor` line 190; `coverFractionForField`, `nitrateLeachingKgHa`, `runoffForField` — live in `agronomy-field-weather.ts` (300/356) and `tools/registry/observability.ts` (2536/2552/2698). These remediation symbols are wired; they do not themselves validate runtime success.
+- `rg` enumeration and raw reads of the anchors above (source-verified).
+- Node one-liners to read `animals.json` feed/water/manure rates and `input-schema-fallbacks.json`
+  generated tool keys (source-verified; no state mutation).
+- No `bun test`, no `bun run check`, no provider run and no dispatcher probe were executed.
 
-### Observation / ledger / NAV / invariants
-- [x] `src/farmbench/engine/observe.ts#buildObservation`; `observe-views.ts` line 5053 merges `intercropAlerts`; `observe-alerts.ts#fieldDecisionProjection` lines 2020–2027 and `#salesAlertEnablingTool` lines 4618–4620; `#finalizeAlert` line 4574; `#noticeEnablingTool`.
-- [x] `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`; intercrop `pay()` recomputes cash from the ledger.
-- [x] `src/farmbench/engine/scoring.ts#collectRawSums` lines 771–779 (feed value in NAV), `#environmentalQualityBreakdown` (soil N), `#computeNav`/`#scoreFarmRun`.
-- [x] `src/farmbench/engine/state/invariants.ts` + `invariants-extra.ts` lines 548–565 (intercrop validity + grazing cap); nightly invariant cadence from `src/farmbench/engine/tick.ts#runTick` / `facade.ts#endPhase` (`lat.md/simulation.md`).
+## Runtime claims explicitly NOT made
 
-### Adversarial / boundary checks requested by the prompt
-- [x] Caller-trusted values: companion id closed set; cost/credit/forage all engine-derived; no caller price admitted by handlers.
-- [x] Units: `acresToHectares` converts field acres before feed/manure totals; `FORAGE_KG_PER_HEAD_DAY`/`MANURE_KG_PER_HEAD_DAY` documented as kg/ha per head-day; no acres-vs-hectares mismatch in the handler arithmetic.
-- [x] Integer days/head: days validated integer 1–30; `herd.head` safe-integer ≥1.
-- [x] Duplicate/notice ids: grazing record id `GRAZE-<field>-<year>-<day>-<n>` is unique per field; no invariant enforces it globally.
-- [x] Fractional reserve quantities: allowed (kg rounded to 2 decimals); `feedReserveValueCents` integer via `Math.round`.
-- [x] Rest/termination year math: absolute-day arithmetic in all four call sites; no local `day-of-year` comparison.
-- [x] Partial mutation on rejection: all guards precede ledger and field writes in plant/graze/terminate; no rollback needed.
-- [x] Ledger/NAV durability: balanced postings; state survives nightly invariant gate — **not runtime-tested**.
-- [x] Recovery after overgrazing/early termination: overgrazed ceiling degrades and recovers via `restPaddockGrowth`; early termination and insufficient forage are refused with named enabling tools.
+- No claim that the dispatcher path succeeds end-to-end at seed 1.
+- No claim that a 365-day run reaches terminal state without harness faults.
+- No claim of persona profitability — the nominal positive source arithmetic is attributed to
+  F-60-01 and is not economic evidence.
+- The only arithmetic conclusions drawn are source-verified impossibilities/magnitudes
+  (e.g. `rainMm: 0` implies `paddockGrowthKgHa` = 0; `feedReserveValueCents` is in the NAV inventory
+  bucket), not runtime-success claims.
 
-## Resolved since prior audit (re-verified)
+## Summary
 
-- **M-60-1 resolved**: `field:*:cover_ready` with `requires terminate_intercrop`; `salesAlertEnablingTool` maps it; `intercropAlerts` published in observation.
-- **C-60-1 resolved**: `terminate_intercrop` terminates a standing companion directly.
-- **F-60-01 still open** (Critical), **F-60-02 still open** (Low), **L-60-1r / F-60-05 still open** (Low).
+- Anchors checked: 35; missing: 0; unexported: 0.
+- `allocateSequentialShares` has no direct caller (alias only) — Low documentation drift.
+- Prior report emitter note (`fieldDecisionProjection`) corrected: cover_ready lives in
+  `enterpriseAlerts`.
+- Reliability of conclusions: all material claims are `source-verified`; no runtime evidence.
 
-## Limitations
-
-- No fixed-seed dispatcher probe, no provider run, no test command: **all runtime-success claims are withheld**. The overall verdict rests on source-derived implementation and defect evidence only.
-- Schema findings were obtained by importing `exportToolSchemas()` and printing property keys. This reflects current source generation; a future schema regeneration without source change would not alter it.
-- Economic viability is **not verifiable**: generic reference-year profitability (seed 3 profitable, seed 1/2 unprofitable) does not establish this persona, and source arithmetic in stage 7 demonstrates a defect that would corrupt any such verdict.

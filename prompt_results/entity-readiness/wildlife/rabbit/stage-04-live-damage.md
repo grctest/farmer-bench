@@ -1,44 +1,68 @@
 # Stage 4 — Live damage path
 
-**Verdict: Partially functional.** Damage genuinely reaches persisted stand quality and the lot; however `get_wildlife_status` publishes an exact hidden-pressure-derived `fieldDamageFactor` (RAB-02, High).
+## Scope
 
-## Evidence matrix
+Verify `wildlifeFieldFactor` returns exactly 1 when the optional `WildlifeFieldState`
+seam is absent; when present it applies seeded pressure × per-animal-day damage reduced
+by active control efficacy, capped at `MAX_WILDLIFE_DAMAGE_SHARE = 0.18`, and feeds
+`agronomy.ts#fieldPestQuality` as an optional trailing factor; and that the damage
+reaches persisted yield/lot quality.
 
-| Gate | Claim | Exact symbol / source | Class | Verdict |
-|---|---|---|---|---|
-| Exposed | `wildlifeFieldFactor` is the damage authority | `wildlife.ts#wildlifeFieldFactor` (500–530) | source-verified | pass |
-| Reachable | Absent seam or unplanted field ⇒ exactly 1 | `wildlifeFieldFactor` lines 510–512 (`wildlife === undefined || daysPlanted < 0 → 1`) | source-verified | pass |
-| Executed | Seeded pressure × 0.035 × remaining, capped 0.18, rounded 3 dp | lines 515–529; `wildlifeDamageRemainingForSpecies` (410–429), `controlEfficacy` (271–291) | source-verified | pass |
-| Executed | Strict mode requires an active control | lines 513–514, 525 (`requireControl && remaining >= 1 → continue`) | source-verified | pass |
-| Effective | Feeds `fieldPestQuality` as optional trailing factor | `agronomy.ts#fieldPestQuality` wildlifeFactor param (1034), `withWildlife` (1062–1063), applied in both branches (1086–1088, 1101–1107) | source-verified | pass |
-| Effective | Call site passes it on the live agronomy tick | `agronomy.ts:1742` `wildlifeFieldFactor(field, context.completedClock, seed)` | source-verified | pass |
-| Settled | Reaches persisted stand telemetry, daily quality, cumulative quality and the lot | `agronomy.ts:2033` `pestQuality: pestQ` → `phenology.ts:781–827` (`dailyQuality`, `cumulativeQuality`) → `crop-valuation.ts:55` and `crop-completion-harvest.ts:678` | source-verified (path) | pass |
-| Observable | Observation noise path never publishes hidden truth | `wildlifeObservation` (231–269); `observe-alerts.ts:3959–3968` publishes fresh noisy reading, `settlementInput:false` | source-verified | pass |
-| Observable | **Status tool publishes exact hidden-derived damage factor** | `tools/registry/wildlife.ts:219` `fieldDamageFactor: wildlifeFieldFactor(field, state.clock, seed)` | source-verified | **fail — RAB-02** |
+## Evidence
 
-## Source-derived damage detail (not runtime-probed)
+| Claim | Source symbol | Evidence class |
+|---|---|---|
+| Seam-absent returns exactly 1 | `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` lines 601–603 (`if (wildlife === undefined || daysPlanted < 0) return 1`) | source-verified |
+| Per-species vulnerability + pressure + threshold | `wildlifeFieldFactor` lines 607–620 | source-verified |
+| Control suppression by best single efficacy | `src/farmbench/engine/wildlife.ts#wildlifeDamageRemainingForSpecies` (line 501) | source-verified |
+| Cap 0.18 and 3-dp factor | `wildlifeFieldFactor` lines 621–623 | source-verified |
+| Passed as trailing factor to `fieldPestQuality` | `src/farmbench/engine/agronomy.ts` line 1700 (whole field) and line 2196 (zoned) | source-verified |
+| `fieldPestQuality` multiplies quality | `src/farmbench/engine/agronomy.ts#fieldPestQuality` (line 970); `withWildlife` line 1011 | source-verified |
+| Reaches settled yield | `agronomy.ts` telemetry `pestQuality` line 1988 → `withStandTelemetry` (`crop-zones.ts` line 1949) → `advanceCropDay` (`phenology.ts` line 781) → `dailyQualityProduct` (line 887) → `cumulativeQuality` (line 867) → `biologicalYield` (`crop-zones.ts` line 1290, `yield.ts` line 33) | source-verified |
+| Zoned parity path | `agronomy.ts` lines 2157–2272 (`zonePest`, `zonePest * zoneBlight`) | source-verified |
+| Strict policy requires a control | `wildlifeFieldFactor` lines 604–605, 616–617 | source-verified |
 
-- For rabbit at pressure `p` on day `d ∈ [1,90]` with a planted stand, one tick's damage = `p × 0.035 × remaining` (before the 0.18 aggregate cap across all species). `remaining` = best active targeting control's `1 − efficacy` (min over controls, `wildlifeDamageRemainingForSpecies` 415–428). At install `repellent` efficacy 0.38 ⇒ remaining 0.62; at day 30 efficacy 0.11 ⇒ remaining 0.89; after ~day 42 efficacy 0 ⇒ remaining 1.
-- The 0.18 cap is **per call** (`Math.min(MAX_WILDLIFE_DAMAGE_SHARE, damage)`, line 528), not a seasonal bound: the nightly `fieldPestQuality` factor compounds into `dailyQuality` and `cumulativeQuality`, so a sustained season can exceed 18% cumulative loss. This is a design caveat, not a code defect; it is the reason the payback proxy in stage 3 is also imprecise.
-- With no control and a seam present, standard mode still applies the floor-gated damage (`requireControl` false unless `strictDamageGate`); scouting alone therefore activates real damage, as the tool description discloses.
+## Trace
 
-## Complete trace
+- **Invocation point**: `createAgronomySystem` (`agronomy.ts` line 1205) runs every
+  phase (M/A/E/N) via `runTick` (`tick.ts`), passes `wildlifeFieldFactor(field,
+  context.completedClock, seed)` at line 1700, and the same inside the zoned grid loop
+  at line 2196.
+- **Engine mutation**: `fieldPestQuality` returns a 0..1 multiplier; `withStandTelemetry`
+  stores `pestQuality` in `cropStand`; the Night tick folds tick mean into
+  `qualityHistory`, `dailyQuality` and `cumulativeQuality`.
+- **Persisted state**: `cropStand.cumulativeQuality`, `cropStand.qualityHistory`,
+  `cropStand.biologicalYieldPerAcre` (recomputed on harvested stand) and the harvested
+  lot's quantity/grade at `crop-completion-harvest.ts` / `crop-completion.ts`
+  (`biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)`).
+- **Scheduler / Night caller**: agronomy system in the canonical 16-system order
+  (`tick.ts#CANONICAL_SYSTEM_ORDER`); Night carries the per-day quality record.
+- **Observation/alert**: only the noisy `wildlifeObservation.pressure` is published as
+  advisory (`settlementInput: false`); `fieldFactor` leaks hidden truth (RAB-01).
+- **Ledger/NAV**: none directly — the loss shows up only through yield/lot value at
+  harvest settlement (no separate damage expense).
+- **Invariants**: `fieldPestQuality` throws for a wildlife factor outside [0,1]
+  (line 999–1005); cap keeps the factor in [0.82, 1].
 
-- **Public tool/action + schema:** `get_wildlife_status` (`field_work`, `*`, read-only) `data.fieldDamageFactor` is a number 0–1; schema generated from common keys; `scout_wildlife` description states "Scouting activates the wildlife damage model for this field".
-- **Registration/availability:** order 91.3, read-only, all phases; no state prerequisite.
-- **Handler:** status computes `wildlifeFieldFactor(field, state.clock, seed)` (tool 219).
-- **Engine mutation:** the damage factor is applied in `createAgronomySystem`'s per-field tick (`agronomy.ts:1691–1755`), stored via `withStandTelemetry` (2081), and folded at Night by `phenology.ts#advanceStand` → `dailyQualityProduct` (781–827).
-- **Scheduler/Night caller:** agronomy system runs inside `runTick` (`tick.ts#runTick`, 83–119), which advances the clock, runs all systems, asserts summary invariants and (default) `assertStateInvariants`. No separate wildlife Night system exists; damage is derived from persisted seam + clock each tick.
-- **Persisted state + invariants:** `cropStand.dailyQuality`, `cumulativeQuality`, `biologicalYieldPerAcre`, `qualityHistory`; `assertStateInvariants` validates field/stand bounds; quality values are clamped 0–1 in `dailyQualityProduct` (`phenology.ts:840–844`).
-- **Observation/alert:** `observe-alerts.ts:3931–3969` (advisory, `settlementInput:false`), `observe-views.ts:5041–5045` (alerts advisory).
-- **Ledger/NAV settlement:** damage reduces `biologicalYield`/grade and therefore lot value; the sale outlet uses the engine quote (`crops.md` "Engine-authoritative settlement", `markets.ts#spotQuoteForLot`), so a caller cannot relabel a damaged lot to recover value. Scoring reads NAV via `scoring.ts#computeNav` (1032).
-- **Exact source symbols:** `wildlifeFieldFactor`, `wildlifeDamageRemainingForSpecies`, `controlEfficacy`, `fieldPestQuality`, `withStandTelemetry`, `dailyQualityProduct`, `advanceStand`, `crop-valuation.ts#biologicalYield`, `observe-alerts.ts` wildlife observation slice.
+## Determinism and scope checks
+
+- Absent seam preserves bit-identical standard runs (early return 1 before any draw).
+- Rabbit contributes `pressure × 0.035` whenever the stand is planted and the day is
+  in 0–90; when the stand crop is not in the rabbit host list, `wildlifePressure`
+  returns 0 for rabbit.
+- The 0.18 cap is **per tick**; because rabbit's per-day contribution is at most
+  0.035 it never reaches that cap alone, while repeated daily factors compound in
+  `qualityHistory`. This is the discrepancy behind RAB-03.
+
+## Gate result
+
+- **Effective** — Pass (source): damage reaches persisted quality and harvest yield,
+  not just scouting.
+- **Observable** — Partial: noisy pressure is honest, but the exact `fieldFactor` is
+  published to the agent (RAB-01).
 
 ## Findings
 
-- **RAB-02 (High)** — exact `fieldDamageFactor` published; hidden pressure also used for status/install recommendations on a stale sighting (see stage 6).
-
-## Resolved since prior audit
-
-- **Resolved (WLD-*-08):** an all-zero scout on an unseamed field returns unchanged state (`recordWildlifeObservation` 796–803; `scout_wildlife` 78–93). Verified — it neither creates the seam nor charges.
-- The historical report's "damage reaches lot quality (path) / not re-probed" is upgraded to **source-verified path** by tracing `fieldPestQuality` → `pestQuality` telemetry → `dailyQuality`/`cumulativeQuality` → `biologicalYield`/lot. Runtime success is still **not re-probed**.
+- RAB-01 (High): `observe-alerts.ts` line 4678 publishes the exact
+  `wildlifeFieldFactor` result as `fieldFactor`/`fieldDamageFactor`.
+- RAB-03 (Medium): per-tick cap vs compounded season path mismatch.

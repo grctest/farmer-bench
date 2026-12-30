@@ -1,31 +1,40 @@
-# Gate 5 — Observable and recoverable
+# Task assignment, review and delegation.
 
-**Gate:** observations, status tools, alerts, deadlines and opportunities disclose state, prerequisites and the next enabling tool; rejection codes are specific and non-destructive; retry and recovery paths work.
+## Scope
 
-## Evidence matrix
+Verify `TASK_KIND_SPECS` includes each mapped operation with `machine_operator` as the required specialty, that a work order binds machine plus operator through `SPECIALTY_FOR_OPERATION`, and that `operatorQualifiedForOperation` is re-checked at execution. Check `reliabilityScoreFor` affects dependability, that `ORG_OWNER_ID` governs who may delegate, and that a rejected order rolls back without consuming fuel or engine hours or minting crop work.
 
-| Check | Evidence (file / symbol) | Class |
-|---|---|---|
-| Machine hours/condition/service/fuel observable | `tools/registry/machinery.ts` (`get_machine_status` description ~643; publishes `condition`, `engineHours`, `hoursUntilService` ~697, `fuelReserveL` ~736); `tools/registry/machinery-logistics.ts#...` (~579) | source-verified |
-| Operator qualification observable | `observe.ts#CrewReadinessObservation.qualifiedOperations` built in `observe-views.ts:4744–4746` by calling `operatorQualifiedForOperation` for every operation; `specialty`, `fatigue`, `skill`, `noShowProb` published | source-verified |
-| Capacity constraint explainable | `capacity.ts#capacityTruthView` with `governingConstraintForWorkOrder` kinds implement/tractor/crop-scope/fuel-buffer/crew/machine | source-verified |
-| Specific, non-destructive refusals | `COLD_START_REFUSED`, `MACHINE_LAID_UP`, `FUEL_EMPTY`, `DUE_SERVICE`, `MACHINE_OUT_OF_SERVICE`, `IMPLEMENT_INCOMPATIBLE`, `OPERA...` with `enablingTool`; `tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` registers them | source-verified |
-| Paused-work recovery visible | `observe.ts#buildObservation` emits `paused_operator` alert naming `repair_machine` + `activate_work_order`; `scheduler/carry-over.ts#autoResumeDecision` and `resume_work_order` rebind a qualified operator | source-verified |
-| Rejection leaves state unchanged | `registry-work-order-activation.ts` returns original state on failed verdict (~938); `labor-system` duty blocker emits `DUTY_UNAVAILABLE` with enabling tool (`workforce.ts:720–738`) | source-verified |
-| Enabling-tool hints resolve | `engine/enabling-tool-aliases.ts#resolveEnablingTool`, `observe-alerts.ts#noticeEnablingTool`, `enabling-tool-integrity.ts#validateRegisteredToolReferenceStrict` | source-verified |
+## Gate assessment — Observable and recoverable
 
-## Complete trace
+| Stage | Observation / recovery surface | Evidence class | Result |
+|---|---|---|---|
+| 1 | `manage_workforce action=status` shows specialty + minSkill | source-verified | Pass |
+| 2 | `workOrderGateView` shows `operatorQualified`, `operatorFatigue`, `machineHoursUntilService`, `machineServiceDue` | source-verified | Pass |
+| 3 | Refusal codes `SPECIALTY_REQUIRED` / `INSUFFICIENT_SKILL` / `NOT_CERTIFIED` name enabling tool | source-verified | Pass |
+| 4 | `get_action_capacity`, `choreHoursReserved`, `ownerHoursStatusForState` | source-verified | Pass |
+| 5 | `get_task_queue`, `get_org_chart`, `verify_task` release | source-verified | Pass |
+| 6 | `PAYROLL_NOW` notice; payroll penalty quote | source-verified | Pass |
+| 7 | PPE status, injury notices, `WORKER_COMP_CLAIM` | source-verified | Pass |
+| 8 | `get_worker_performance` publishing score and next action | source-verified | Pass |
+| 9 | Condition alerts (`observe-alerts.ts`), `SERVICE_DUE` notice, `schedule_maintenance` | source-verified | Pass |
+| 10 | `COLD_START_REFUSED`/`FUEL_EMPTY`/`MACHINE_LAID_UP` name `refuel`/`unlay_machine`; `manage_work_windows` read | source-verified | Pass |
+| 11 | `COMBINE_SETTINGS_LOSS`, `COMBINE_UNCALIBRATED` notices; `calibrate_equipment` hint | source-verified | Pass |
+| 12 | `CAPACITY_SHORTFALL` notice names `hire_contractor`; `CONTRACTOR_UNAVAILABLE` carries `nextAvailableWeek` | source-verified | Pass |
+| 13 | Rejection is non-destructive; retry and recovery paths exist | source-verified | Pass |
 
-- **Public tool/action + schema:** `get_observation`, `get_action_capacity`, `get_upkeep`, `get_machine_status`, `get_worker_performance`, `get_hire_market`, `get_work_orders`, `resume_work_order`, `activate_work_order`, `refuel`, `repair_machine`, `manage_work_windows`.
-- **Registration / availability:** read tools phase `*`; scheduler lifecycle verbs registered in `registry/scheduler.ts` (activate 12, pause 13, cancel 14, resume 45).
-- **Handler:** read handlers project engine helpers; mutation handlers return actionable `code` + `enablingTool` in `data`.
-- **Engine mutation:** none on read; recovery mutations resume orders, refuel, repair, unlay.
-- **Scheduler/Night caller:** `carry-over.ts#autoResumeDecision` on Night resume; `runScheduler` re-validates before resuming.
-- **Persisted state/invariants:** notices use stable ids via `uniqueNoticeId`; observation slices bounded (`MAX_OBSERVED_OPPORTUNITIES`, notice cap).
-- **Observation/alert:** `buildObservation` projects work orders, notices, deadlines, opportunities; `get_profit_levers` lists `hire_contractor` lever.
-- **Ledger/NAV:** none for reads; recovery actions post through the normal handler→ledger paths.
-- **Exact source symbols:** `buildObservation`, `CrewReadinessObservation`, `capacityTruthView`, `workWindowAlerts`, `autoResumeDecision`, `noticeEnablingTool`, `get_machine_status`.
+## Trace
 
-## Assessment
+- Every refusal path returns a structured code plus an enabling tool
+  (e.g. `repair_machine`, `schedule_maintenance`, `refuel`, `unlay_machine`,
+  `manage_workforce`, `hire_contractor`).
+- Recovery is reachable: repair resumes paused orders
+  (`machinery-system.ts` `resumeWorkOrder`), maintenance clears `DUE_SERVICE`,
+  refuel clears `FUEL_EMPTY`, `unlay_machine` clears `MACHINE_LAID_UP`.
+- A no-show pauses the order with `operator_no_show` and names
+  `delegate_work_order` + `resume_work_order`.
 
-**Pass.** The operator, machine and work-order states are disclosed with specific enabling tools, and guard refusals are non-destructive with retry paths. Caveat: the smoke/lightning gate is not disclosed at fresh dispatch (MO-07) — the agent sees the work-window read but the scheduler does not consult it on that path.
+## Status
+
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Outcome: observable and recoverable

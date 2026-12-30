@@ -1,0 +1,91 @@
+{
+  "seed": "1",
+  "define": {
+    "code": "OK",
+    "zoneCount": 2,
+    "headlandAcres": 0
+  },
+  "managementZones": {
+    "fields": [
+      {
+        "fieldId": "F-001",
+        "fieldAcres": 40,
+        "zoneCount": 2,
+        "source": "zones",
+        "zones": [
+          {
+            "id": "Z-01",
+            "acres": 28,
+            "source": "zones",
+            "yieldPotentialPct": 110,
+            "soilClass": "B",
+            "cropId": null,
+            "prescriptions": []
+          },
+          {
+            "id": "Z-02",
+            "acres": 12,
+            "source": "zones",
+            "yieldPotentialPct": 90,
+            "soilClass": "B",
+            "cropId": null,
+            "prescriptions": []
+          }
+        ]
+      }
+    ],
+    "zones": [
+      {
+        "fieldId": "F-001",
+        "zoneId": "Z-01",
+        "acres": 28,
+        "sharePct": 70,
+        "yieldPotentialPct": 110,
+        "soilClass": "B",
+        "cropId": null,
+        "source": "zones",
+        "prescriptions": []
+      },
+      {
+        "fieldId": "F-001",
+        "zoneId": "Z-02",
+        "acres": 12,
+        "sharePct": 30,
+        "yieldPotentialPct": 90,
+        "soilClass": "B",
+        "cropId": null,
+        "source": "zones",
+        "prescriptions": []
+      }
+    ],
+    "total": 2,
+    "nextCursor": null
+  },
+  "gridStrips": {
+    "zones": {
+      "Z-01": [
+        {
+          "startRow": 0,
+          "startCol": 0,
+          "rows": 566,
+          "cols": 200,
+          "coveredCells": 113200
+        }
+      ],
+      "Z-02": [
+        {
+          "startRow": 566,
+          "startCol": 0,
+          "rows": 243,
+          "cols": 200,
+          "coveredCells": 48600
+        }
+      ]
+    },
+    "headlandRows": 0
+  },
+  "qDayByZone": {
+    "Z-01": 0.974833,
+    "Z-02": 0.974833
+  }
+}

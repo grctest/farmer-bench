@@ -1,68 +1,70 @@
-# Stage 3 — Release
+# 03 Release
 
-**Verdict: Partially functional.** The field release path pays, records, caps and discloses
-correctly, and the under-cover path is wired to the same paid seam. Three source defects block
-"fully functional": a lot-backed release keeps the lot's book value and leaves a zero-quantity
-lot that shadows later releases (BI-01), under-cover release is gated to corn/soybean guilds and
-is therefore dead for typical greenhouse crops (BI-02), and a release after `close_period`
-becomes a harness fault (BI-03). Not runtime-probed.
+## Scope
 
-Context (recorded, not run): seed `'1'`, ruleset `realism_v1`, opening `standard`, horizon 365
-days / 1,460 ticks.
+Trace `release_beneficials` and `manage_greenhouse action=beneficials`: schema aliases, phase locks, cash posting, bounded dated records, duplicate IDs, and the under-cover prerequisite.
+
+## Stage verdict
+
+**Partially functional (source-verified)** — both release paths are registered, reachable, validated and write the expected persisted records; the lot-backed variant double-charges and fails to write down inventory value (BI-01), and the under-cover variant is refused for most protected crops (BI-02).
+
+## Gate summary
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | Pass | One registration each in `fieldWorkToolEntries` (order 24.6) and `greenhouseToolEntries` (order 110.1); neither is a placeholder. |
+| Reachable | Pass | Both are M/A/E, unconditionally admitted for the opening state (`availableToolsForState` confirmed read-only), no prerequisite domain. |
+| Executed | Pass | `invokeToolCore` → validation → normalization → handler → `releaseBeneficials` (shared seam). |
+| Effective | Partial | Cash, dated field record, cap, lot decrement and greenhouse counter are written; lot write-down is missing (BI-01). |
+| Observable and recoverable | Pass | Rejections are specific, non-destructive; observation/eligibility expose the next step. |
+| Settled and durable | Partial | Ledger and finance agree (invariant verified); inventory NAV is overstated on lot release (BI-01). |
+| Repeatable and economical | Partial | Second-day/second-season release works; same-day duplicate refused; ids can recycle after prune (BI-06). |
+
+## Schema and alias parity
+
+| Surface | Provider schema | Dispatch validation schema | Handler reads | Notes | Evidence class |
+|---|---|---|---|---|---|
+| `release_beneficials` | Generated from `fallbackInputSchema` + required `allOf`: `(fieldId|field_id)` and `(beneficialId|beneficial_id)`. Legal keys come from `TOOL_ARG_KEYS_BY_NAME` + `COMMON_TOOL_ARG_KEYS`; `lotId`/`lot_id` are in the dispatch surface. | Broad per-domain `validationInputSchema`; `validateToolArgs` → `unsupportedToolArgs` | `fieldId`/`field_id`, `beneficialId`/`beneficial_id`, `lotId`/`lot_id` | `field_id`→`fieldId`, `beneficial_id`→`beneficialId`, `lot_id`→`lotId` are mirrored by `TOOL_ARG_ALIASES`/`normalizeToolArgKeys`. The `beneficial` singular alias is **not** read here; a call that uses only `beneficial` fails required-alternative validation. | source-verified |
+| `manage_greenhouse` | Generated; no required alternatives; keys include `action`, `verb`, `fieldId`/`field_id`, `beneficialId`/`beneficial_id`, `beneficial`, `lotId`/`lot_id`, `mode`, `setpointC`, `targetHumidityPct`. | Broad per-domain validation | `action`/`verb`; `fieldId`/`field_id`; `beneficialId`/`beneficial`/`beneficial_id`; `lotId`/`lot_id` | The `beneficial` alias is read here (greenhouse-only). Invalid id returns `VALIDATION_ERROR` with `{ fieldId, requested }`; `release_beneficials` returns `UNKNOWN_PRODUCT`. | source-verified |
+
+Provider schema inspection note: generated mutation schemas for both tools carry the broad `COMMON_TOOL_ARG_KEYS` surface (396 properties for `release_beneficials`), not just the six handler keys; that is the existing schema-migration design, not a missing argument.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Verdict |
-| --- | --- | --- | --- |
-| Exposed — one entry | `release_beneficials` (order 24.6, `field_work`, phase `M/A/E`, `field-work.ts:1721-1797`); `manage_greenhouse action=beneficials` (`greenhouse.ts:127-214`). `TOOL_BY_NAME` throws on duplicates (`registry.ts:908-917`). | source-verified | Pass |
-| Schema aliases | field path reads `fieldId/field_id`, `beneficialId/beneficial_id`, `lotId/lot_id`; greenhouse path adds `beneficial` alias (`greenhouse.ts:136-141`). `beneficial` is correctly greenhouse-only: field-work fallback keys omit it. | source-verified | Pass |
-| Invalid-ID fallback | empty call fails `VALIDATION_ERROR` at named paths (`REQUIRED_TOOL_ARGS.release_beneficials:563-566`); unknown id → `UNKNOWN_PRODUCT` (`field-work.ts:1738`). | source-verified | Pass |
-| Reachable — no hidden state gate | no `available`/`prerequisite` on either entry; phase `M/A/E`; cash ≥ per-acre cost; compatible crop; under cover requires `manage_greenhouse action=enable` first (`ENABLING_TOOL_REQUIRED`, `greenhouse.ts:157-168`). | source-verified | Pass |
-| Executed — dispatcher → handler → engine | `invokeTool` (`dispatcher.ts`) → `releaseBeneficials` (`beneficials.ts:129-217`) / `releaseGreenhouseBeneficials` (`greenhouse-climate.ts:612-642`). | source-verified | Pass |
-| Cash posting | one balanced `crop_protection` debit / `cash` credit for `field.acres × profile.costCentsPerAcre` (`beneficials.ts:168-197`); finance cash re-derived from ledger (`:211-214`). | source-verified | Pass |
-| Bounded dated record | `untilDay = min(365, day + persistenceDays − 1)`, `releasedYearIndex`, globally unique id via `uniqueBeneficialReleaseId` (`beneficials.ts:175-184`). | source-verified | Pass |
-| Duplicate + cap | same-day duplicate → nested `DUPLICATE_RELEASE` (`field-work.ts:1745-1759`, `greenhouse.ts:169-181`); active-before cap = 6 (`beneficials.ts:148-154`, `greenhouse.ts:182-191`). | source-verified | Pass |
-| Under-cover prerequisite | greenhouse climate must exist or `ENABLING_TOOL_REQUIRED` with `requiredAction: 'enable'` (`greenhouse.ts:157-168`). | source-verified | Pass |
-| Lot book value / shadow lot | `consumeBeneficialLot` keeps `valueCents` and the zero-quantity lot (`beneficials.ts:219-229`, `:156-167`); NAV sums `lot.valueCents` (`scoring.ts:771-775`). | source-verified | **Fail (BI-01)** |
-| Greenhouse crop fit | `beneficialTargetsCrop` gate rejects tomato/cucumber/etc. `INCOMPATIBLE_BENEFICIAL` (`greenhouse.ts:150-156`, `beneficials.ts:315-322`). | source-verified | **Fail (BI-02)** |
-| Guard path after close | `releaseBeneficials` has no `ledger.closed` check; `postLedgerEntry` throws plain `TypeError` (`ledger.ts:162-167`) → `HARNESS_ERROR` (`tool-codes.ts:1017-1030`, `dispatcher.ts:1558-1568`). | source-verified | **Fail (BI-03)** |
+| Element | Public tool / action & schema | Registration / availability predicate | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Source symbol | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|---|
+| Field release | `release_beneficials` (M/A/E; required `fieldId`+`beneficialId`) | `fieldWorkToolEntries` order 24.6; `availableToolsForState` admits it at M/A/E; `isToolAvailableInPhase` | `field-work.ts` handler | `releaseBeneficials` | synchronous; no scheduler/order needed | `field.beneficials`: `{ id, beneficialId, releasedYearIndex, releasedDay, untilDay, consumedLotId? }`; `untilDay = min(365, day + persistenceDays - 1)`; active list capped at 6 before append | handler result `costCents`, `releaseId`, `lotId`, `provenanceId`, `suppression`; `beneficialExpiryAlerts` later | `postLedgerEntry`: debit `crop_protection`, credit `cash`; `finance.cashCents = accountBalanceCents(ledger,'cash')` | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/engine/beneficials.ts#releaseBeneficials` | source-verified |
+| Under-cover release | `manage_greenhouse action=beneficials` | `greenhouseToolEntries` order 110.1 | `greenhouse.ts` handler | `releaseBeneficials` then `releaseGreenhouseBeneficials` | synchronous | `field.beneficials` plus `field.greenhouseClimate.beneficialReleaseRecords[]` and `beneficialReleases` count | handler result `{ fieldId, beneficialId, costCents }`; greenhouse status/observation | same ledger posting as the field release | `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`, `src/farmbench/engine/greenhouse-climate.ts#releaseGreenhouseBeneficials` | source-verified |
+| Phase lock | both | `isToolAvailableInPhase`; `invokeToolCore` rejects night mutations with `PHASE_NOT_ALLOWED` | dispatcher | — | — | — | rejection envelope with `enablingTool: 'advance_one_day'` | — | `src/farmbench/runner/dispatcher.ts#invokeToolCore`, `src/farmbench/tools/registry-types.ts#isToolAvailableInPhase` | source-verified |
+| Under-cover prerequisite | `manage_greenhouse action=beneficials` | must have `field.greenhouseClimate`; enabling path `manage_greenhouse action=enable` requires `field.protectedStructure` | `greenhouse.ts` handler; `enableGreenhouseClimate` | none on refusal | — | `field.protectedStructure` required; `field.greenhouseClimate` seam | `ENABLING_TOOL_REQUIRED` with `enablingTool: 'manage_greenhouse'`, `requiredAction: 'enable'`; `PREREQUISITE` from enable when no structure | — | `src/farmbench/engine/greenhouse-climate.ts#enableGreenhouseClimate` | source-verified |
+| Duplicate / same-day | both | handler guard `beneficialReleasedToday` (tool-level only) | `field-work.ts`; `greenhouse.ts` | none (refused before `releaseBeneficials` in the field tool; before payment in greenhouse) | — | compares `releasedYearIndex` and `releasedDay` | `PRECONDITION_FAILED` with `code: 'DUPLICATE_RELEASE'` | no ledger move | `src/farmbench/engine/beneficials.ts#beneficialReleasedToday` | source-verified |
+| Cap | both | active releases only, max 6 | handler / engine | `RECORD_CAP_EXCEEDED` before charge | — | `assertCropAnimalCareState` rechecks active count ≤ 6 | rejection code | no ledger move | `src/farmbench/engine/beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD`, `src/farmbench/engine/state/invariants-extra.ts#assertCropAnimalCareState` | source-verified |
+| Unique id | both | `uniqueBeneficialReleaseId` across all fields | engine | creates `BEN-###` | — | invariant: globally unique across persisted releases | `releaseId` | — | `src/farmbench/core/ids.ts#uniqueBeneficialReleaseId`, `src/farmbench/engine/beneficials.ts#releaseBeneficials` | source-verified |
+| Crop gate | both | `beneficialTargetsCrop` | engine (field) / handler (greenhouse) | refuses before charge | — | none | `INCOMPATIBLE_BENEFICIAL` | no ledger move | `src/farmbench/engine/beneficials.ts#beneficialTargetsCrop` | source-verified |
+| Cash gate | both | `state.finance.cashCents >= costCents` | engine | refuses before ledger | — | — | `INSUFFICIENT_FUNDS` | no ledger move | `src/farmbench/engine/beneficials.ts#releaseBeneficials` | source-verified |
+| Lot consumption | both (`lotId`) | lot must match `beneficial:<id>` and quantity ≥ 1 | engine `consumeBeneficialLot` | decrements `quantity` by 1 | — | `assertHistoryAndGradedLots`: beneficial lot quantity ≥ 0; `valueCents` is unchanged | result `lotId`; `activeBeneficialReleaseView.consumedLotId` | full cash charge still posted; `scoring.ts#collectRawSums` sums `lot.valueCents` (stale) | `src/farmbench/engine/beneficials.ts#consumeBeneficialLot`, `src/farmbench/engine/scoring.ts#collectRawSums` | source-verified |
+| Bounded pruned history | engine | `active` filter retains only currently active records and appends the new one | engine | drops inactive records | — | no total-length cap needed because pruning bounds it | `activeBeneficialReleaseView` sees only active | — | `src/farmbench/engine/beneficials.ts#isActiveBeneficialRelease` | source-verified |
 
-## Complete trace
+## Trace
 
-| Trace element | Reading |
-| --- | --- |
-| Tool / exact schema | `release_beneficials`: `field_work`, `M/A/E`, required alternatives `fieldId/field_id`, `beneficialId/field_id`… precisely `beneficialId/beneficial_id`; optional `lotId/lot_id`. `manage_greenhouse`: `field_work`, `M/A/E`, action branch `beneficials`, aliases `beneficialId/beneficial/beneficial_id`, `fieldId/field_id`, `lotId/lot_id` (handler reads them, dispatch validation admits them via the broad key set). |
-| Registration / availability predicate | `fieldWorkToolEntries` (`field-work.ts`), `greenhouseToolEntries` (`greenhouse.ts:40-285`); folded into `TOOL_REGISTRY` (`registry.ts:844`), admitted by `providerVisibleTools` (`:968`) and `availableToolsForState` (`:1054`). Both are provider-visible, not placeholders. |
-| Handler | `release_beneficials.invoke` (`:1730-1797`) → `releaseBeneficials`; `manage_greenhouse invoke` `beneficials` case (`:127-214`) → `releaseBeneficials` then `releaseGreenhouseBeneficials`. |
-| Engine mutation | `releaseBeneficials`: field record `[...active, release]`, inventory lot decrement, ledger posting, cash re-derivation (`:198-216`). `releaseGreenhouseBeneficials`: dated records + counter, `costCents: 0` (`greenhouse-climate.ts:625-642`). |
-| Scheduler / Night caller | none at release time; `advanceGreenhouseNight` (`greenhouse-climate.ts:426-514`, called from `labor-system.ts:544`) recomputes the under-cover counter from dated records each night. |
-| Persisted state / invariants | `FieldState.beneficials` + `GreenhouseClimateState.beneficialReleases/beneficialReleaseRecords` (`state/field-state.ts:64-65`); active-cap, unique ids, date bounds (`invariants-extra.ts:485-513`, `:1157-1168`). |
-| Observation / alert | release result includes `costCents`, `priceBasis: 'per_acre'`, `acres`, `releaseId`, `lotId`, `provenanceId`, and a `suppression` figure from `cropRelevantBeneficialSuppression` (`field-work.ts:1771-1795`); greenhouse result includes `costCents` and `beneficialId` (`greenhouse.ts:207-213`). |
-| Ledger / NAV settlement | one posting at release; no `inventory` credit / expense for a consumed lot (BI-01); NAV inventory doubles the retained lot value (`scoring.ts:771-775`). |
-| Exact source symbols | `src/farmbench/engine/beneficials.ts#releaseBeneficials`, `#consumeBeneficialLot`, `#isActiveBeneficialRelease`, `#beneficialReleasedToday`, `#uniqueBeneficialReleaseId` (re-export via `core/ids.ts`), `src/farmbench/engine/greenhouse-climate.ts#releaseGreenhouseBeneficials`, `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries`, `src/farmbench/engine/ledger.ts#postLedgerEntry`. |
+1. **Registration.** `fieldWorkToolEntries` defines `release_beneficials` at order 24.6 (M/A/E); `greenhouseToolEntries` defines `manage_greenhouse` at order 110.1 (M/A/E). `TOOL_REGISTRY` spreads them once; `exportToolSchemas` exports both through the provider-visible filter; neither name is in `PLACEHOLDER_TOOL_NAMES`.
+2. **Validation and normalization.** `invokeToolCore` checks phase, then shape, then calls `validateToolArgs` (which normalizes and enforces `validationInputSchema` via Ajv, then the ignored-arg policy). `normalizeToolArgKeys` mirrors snake keys to camelCase. Required alternatives are enforced for `release_beneficials`; an empty native call fails `VALIDATION_ERROR`, not a handler `UNKNOWN_*`.
+3. **Field handler.** Validates `beneficialId` via `isBeneficialId` (invalid → `UNKNOWN_PRODUCT`), pre-checks same-day duplicate, delegates to `releaseBeneficials`, then returns cost/price basis/acres/release id/lot id/provenance/suppression.
+4. **Engine mutation.** `releaseBeneficials` verifies field, profile, active crop, `beneficialTargetsCrop`, active cap, lot match/quantity, and cash. Cost is `max(1, round(acres * costCentsPerAcre))`. It posts one balanced ledger entry (debit `crop_protection`, credit `cash`), updates `finance.cashCents`, decrements the matching lot quantity (if any), creates a record with `releasedYearIndex`/`releasedDay` and a clipped `untilDay`, and writes `[...active, release]` to the field. All failure paths return the input state unchanged.
+5. **Under-cover path.** `manage_greenhouse action=beneficials` repeats the field/crop gate, requires the climate seam (`ENABLING_TOOL_REQUIRED` with `requiredAction: 'enable'`), the same-day check, the active greenhouse cap, then calls `releaseBeneficials` and, only on success, `releaseGreenhouseBeneficials` to append a dated greenhouse record. If the latter fails, the handler returns the original state (charge and field record are not persisted).
+6. **Night.** Nothing is scheduled for field releases; `advanceGreenhouseNight` (called from `createLaborSystem`/`runNightDomainPasses`) recomputes the greenhouse reliable count from the dated records each night.
+7. **Invariants.** The invariant hub calls `assertHistoryAndGradedLots` and `assertCropAnimalCareState` (release cap and global id uniqueness, `untilDay` bounds) and the ledger/cash agreement check (`accountBalanceCents(ledger,'cash') === finance.cashCents`).
 
-## What source proves
+## Findings linked
 
-- Payment is engine-derived, not caller-controlled: `costCents = max(1, round(acres × costCentsPerAcre))`
-  (`beneficials.ts:168-171`), so a caller cannot name its own price.
-- The cap counts active records only, so a retired six-release season does not lock the next
-  season (`beneficials.ts:149-154`, `invariants-extra.ts:488-493`).
-- The under-cover path is *paid*: it calls `releaseBeneficials` first and only then bumps the
-  free greenhouse counter (`greenhouse.ts:193-213`). The counter itself is `costCents: 0` and is
-  not a purchase of an insect guild — it reduces a humidity-driven disease factor
-  (`greenhouse-climate.ts:214`), which is why BI-02 is about crop fit, not about the counter being
-  inert.
-- Cash and lot consumption are non-atomic in the returned state only in the sense that the lot's
-  value is untouched; the invariant hub does not check ledger-`inventory` vs lot agreement.
+- BI-01 (Medium): lot-backed release charges cash and consumes the lot without writing down `lot.valueCents`; NAV is left at the pre-consumption book value.
+- BI-02 (Medium): under-cover release is dead for typical greenhouse crops because no beneficial targets a published pest guild of those crops.
+- BI-04 (Medium): the greenhouse release is priced on whole-field acres and its disease effect is applied field-wide, not by `protectedCoverShare`.
+- BI-06 (Low): pruned release records let `uniquePrefixedId` recycle `BEN-###` ids on a later cycle.
+- BI-05 (Low): greenhouse release records use absolute ordinals and survive year rollover.
 
-## Negative / guard checks
+## Status
 
-- Unknown field → `UNKNOWN_FIELD`; no crop → `NO_ACTIVE_CROP`; incompatible →
-  `INCOMPATIBLE_BENEFICIAL`; cap → `RECORD_CAP_EXCEEDED`; named lot missing or empty →
-  `INSUFFICIENT_INVENTORY`; cash short → `INSUFFICIENT_FUNDS`; same-day repeat → nested
-  `DUPLICATE_RELEASE`. All are registered in `tool-codes.ts`.
-- A closed ledger is the one rejection that degrades to a harness fault (BI-03).
+- Evidence class: `source-verified`; no runtime probe.
+- Outcome: both release paths are wired; economy and under-cover coverage are partial.
 
-## Findings touching this stage
-
-BI-01 (Medium), BI-02 (Medium), BI-03 (High), BI-06 (Low).

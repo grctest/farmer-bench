@@ -1,35 +1,57 @@
 # Stage 6 — Reputation and standing
 
-**Stage verdict: Partially functional.** All named reputation multipliers and default recording are state-derived and caller-proof; the futures maintenance floor reads persisted standing. However, it reads the processor key rather than a broker key, and no futures outcome writes that standing (FUT-07).
+**Stage verdict: Partially functional (source-verified).**
+**Evidence class: `source-verified`.**
 
-Persona: seed `1`, standard ruleset/scenario, 365-day horizon. All claims **source-verified**; runtime not re-probed.
+Persisted standing reaches the futures instrument through one term: the
+maintenance-floor standing factor in `futuresMaintenanceFloorCents`. A low score
+widens the floor (earlier call), a high score narrows it. Nothing on the futures
+path writes reputation: a forced margin liquidation or an uncovered loss is not
+remembered as a default in the counterparty graph.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence class |
+| Claim | Evidence class | Exact source |
 |---|---|---|
-| `COUNTERPARTY` keys published and persisted | Pass | source-verified |
-| `reputationPriceMultiplier` / `reputationTermsMultiplier` / `reputationServiceFeeMultiplier` state-derived, no caller score | Pass | source-verified |
-| `recordDefaultReputation` persists a remembered default | Pass | source-verified |
-| Futures floor uses persisted score, not caller label | Pass | source-verified |
-| Documented counterparty identity matches code (broker) | **Fail (FUT-07)** | source-verified |
-| Futures activity builds/damages the driving standing | **Fail (FUT-07)** | source-verified |
+| Counterparty key table exists and includes a processor key | source-verified | `src/farmbench/engine/reputation.ts#COUNTERPARTY` (`processor: 'processor'`) |
+| Reputation read defaults to 50 and is persisted | source-verified | `reputation.ts#DEFAULT_REPUTATION_SCORE`, `#getReputationScore` |
+| Standing scales the futures maintenance floor | source-verified | `market-system.ts#futuresMaintenanceFloorCents` → `getReputationScore(state, COUNTERPARTY.processor)`; factor `(1 + (50 − score)/500)` |
+| A caller cannot supply the standing | source-verified | no standing/reputation argument on any futures tool |
+| Price/terms/service-fee multipliers exist and are live elsewhere | source-verified | `reputation.ts#reputationPriceMultiplier`, `#reputationTermsMultiplier`, `#reputationServiceFeeMultiplier`; `market-system.ts#counterpartySalePriceCents`, `options.ts#standingPriceFactor` |
+| Default recording exists | source-verified | `reputation.ts#recordDefaultReputation` |
+| Default recording is used by forward/credit paths | source-verified | `marketing-contracts.ts` (buyer default), `credit.ts` (loan default) |
+| No futures liquidation/expiry path calls `recordDefaultReputation` or `adjustReputation` | source-verified | `market-system.ts#enforceFuturesMaintenance` writes only ledger + notices; no reputation write |
+| Living counterparty vocabulary has no dedicated broker key | source-verified | `COUNTERPARTY` contains no `broker` key; futures use `processor` as the proxy |
 
-## Complete trace
+## End-to-end trace
 
-| Element | Current source reality |
-|---|---|
-| Public tool / action / exact schema | `get_reputation` / `get_buyer_standing` read standing; `get_futures_positions` publishes the resulting `maintenanceFloorCents`; `deposit_futures_margin` and `close_position` are the actions that respond to a call. No tool accepts a score, multiplier or standing label for futures. |
-| Registration / availability | Single registry entries; reputation tools are read-only and phase-available; no shadow aliases for futures standing. |
-| Handler / engine mutation | `reputation.ts#COUNTERPARTY` (lines 16–40) publishes keys (`elevator`, `elevatorStaff`, `processor`, `landlord`, … — no broker key); `#reputationPriceMultiplier` (103–106) = `0.95 + score/1000`, neutral 50 → 1.0; `#reputationTermsMultiplier` (109–111) = `0.9 + score/500`; `#reputationServiceFeeMultiplier` (119–121) = `2 - priceMultiplier`; `#getReputationScore` (150–155) reads `state.reputation.counterparties[key]` with a neutral fallback; `#recordDefaultReputation` (262–274) writes `adjustReputation(... -25/-30, 'forward contract defaulted')` — a persisted hit on a forward default. |
-| Scheduler / Night caller | Option premium widening via `options.ts#standingPriceFactor` and the futures floor via `market-system.ts#futuresMaintenanceFloorCents` are read at mark time and Night enforcement; no Night pass rewrites a futures-driven standing. |
-| Persisted state / invariants | `CounterpartyReputationState` carries `score`, `defaults`, `violations`, `lastUpdate*`, `lastReason`; `recordViolationReputation` uses absolute-day marks to dedupe; the floor is recomputed from the ledger-derived mark and persisted score. |
-| Observation / alert | `get_futures_positions` reports the standing-aware floor (FUT-01 resolved); persona observation reports `marginCallRisk`, floor, equity and shortfall; `noticeEnablingTool` resolves `deposit_futures_margin`. |
-| Ledger / NAV | Reputation changes no ledger posting and no NAV value (`reputation.ts` header, lines 1–4); it changes terms only. A futures liquidation posts a balanced settlement, not a reputation hit. |
-| Exact symbols | `reputation.ts#COUNTERPARTY:16`, `#reputationPriceMultiplier:103`, `#reputationTermsMultiplier:109`, `#reputationServiceFeeMultiplier:119`, `#getReputationScore:150`, `#recordDefaultReputation:262`; `market-system.ts#futuresMaintenanceFloorCents:1231`, line 1237; `options.ts#standingPriceFactor:125`. |
+| Layer | Exact symbol | Behavior | Evidence |
+|---|---|---|---|
+| Persisted input | `state.reputation.counterparties[COUNTERPARTY.processor]` | Score 0..100, default 50 | source-verified |
+| Terms derived | `futuresMaintenanceFloorCents` | `round(notional × 0.06 × standingFactor)` | source-verified |
+| Consumers | `enforceFuturesMaintenance`, `depositFuturesMargin`, `get_futures_positions`, `observe-views.ts#buildSalesObservationSlices` | Same floor for call, cure, readout and desk | source-verified |
+| Price path | `counterpartySalePriceCents` (non-futures sale) | Uses `reputationPriceMultiplier`; futures use the engine exchange quote (no buyer multiplier) | source-verified |
+| Reputation write | (none on futures) | A forced liquidation does not adjust any counterparty score | source-verified |
+| Observation | `get_reputation` (community tools) and the futures readout | The floor discloses the effect; no default is disclosed because none is recorded | source-verified |
 
-## Reality vs intent
+## What is remembered
 
-- `lat.md/finance.md` line 85 and `lat.md/events-markets.md` line 23 describe standing reaching market terms, with `standingPriceFactor` neutral at 50 and spanning ±10%, and a low-standing broker widening the futures floor. `futuresMaintenanceFloorCents` does exactly that from a persisted score: `standingFactor = round((1 + (50 - score)/500) × 1000)/1000`, floored with `_MAINTENANCE_MARGIN_RATE`. No caller value participates.
-- A remembered default is implemented for forward contracts (`recordDefaultReputation`) and for lender keys (`LENDER_REPUTATION_KEY`), but a futures liquidation is handled purely as a balanced payable — no default hit. The design docs do not require a futures-side hit, so this is folded into FUT-07 rather than opened separately.
-- The mismatch is the identity: the code reads `COUNTERPARTY.processor`, which is built by processor livestock/custom-work paths, while docs say "broker" and no futures path writes it. Small economic effect (±10% of the 6% floor), so Low. See [findings-and-fixes.md](findings-and-fixes.md).
+- A margin call is remembered as an open `marginCallDeadlineDay` on the
+  position and a `MARGIN_CALL` notice.
+- A forced liquidation is remembered as a `MARGIN_LIQUIDATION` notice, a ledger
+  posting and an `accounts_payable` balance for any shortfall.
+- A futures default is **not** written to `state.reputation`, so a later year's
+  maintenance floor and any borrower/buyer terms do not reflect it.
+
+## Stage findings
+
+- **FUT-09 (Medium):** a forced liquidation or an uncovered futures loss records
+  no reputation/default consequence. The prompt requires "a default is
+  remembered": the notice and liability are persisted, but standing is unchanged
+  and `recordDefaultReputation` is never reached from futures.
+
+No defect was found in the terms calculation itself: the standing factor is
+read from persisted state, defaults to neutral 50, is bounded, and cannot be
+supplied by the caller. The use of `COUNTERPARTY.processor` as the broker key
+is a modelling shortcut (no broker key exists); it is noted in FUT-09's fix
+rather than as a separate finding.

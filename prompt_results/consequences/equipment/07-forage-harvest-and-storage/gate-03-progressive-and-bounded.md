@@ -1,37 +1,33 @@
-# Gate 3 - Progressive and bounded
+# Gate 3 — Progressive and bounded
 
-**Gate question:** do wither, rain loss, heating/rot, feed decline, wear, fuel and debt worsen under explicit clamps and integer quantities?
+**Verdict: Partial.** Wither/rain, rot, combustion, feed decline, wear, fuel and debt all progress with explicit clamps and integer quantities. The high-moisture bale heating seam is unreachable through the live bale path (F8).
 
-**Verdict: Supported.**
+## Progressive chains
 
-Run identity: seed 1, ruleset `realism_v1`, standard opening, observability full, perturbation baseline, difficulty standard, stance pragmatist, 365 days (730 multi-season). Runtime not re-probed.
+| Chain | Step | Bound / clamp (source) | Persisted integer quantity | Source symbol | Evidence |
+|---|---|---|---|---|---|
+| Windrow curing | Night: moisture shrinks 12–90%, rain adds +9 moisture and a `-6` quality hit; >30% moisture adds `-1` quality | `Math.min(90, Math.max(12, …))`; quality floor `Math.max(35, …)` | `forage.fields[].moisturePct/qualityPct/rainHits` | `engine/forage.ts#cureWindrowDay` | source-verified |
+| Delay pricing | `foragePriceFactor`: 1.08 early, `-1.5%/day`, floor 0.75; rain ×0.85 | clamp 0.75..1.08 | lot `foragePriceFactor`, `valueCentsPerKg` | `engine/harvest.ts#foragePriceFactor` | source-verified |
+| Storage rot | Night: `dailyLossRate = monthlyLossPct × moistureMultiplier / 100 / 30`, `lossKg = floor(trackedKg × rate)` | `Math.min(floor(trackedKg), floor(trackedKg × rate))`; monthly 0.5/4/1.5/2.5%; moisture multiplier 1.6 above 22% (dead path) | `inventory.quantity`, lot `quantityKg`; ledger `losses` debit / `inventory` credit | `engine/forage.ts#advanceForageNight` | source-verified |
+| Quality decline | Night: `-1` when roll < `dailyLossRate`, `-2` when heating | `Math.max(30, …)` | lot `qualityPct` | `engine/forage.ts#advanceForageNight` | source-verified |
+| Combustion | Night: risk = lapse of `combustionRiskPct/100`; loss share `min(0.2, 0.02 + risk/400)` | `FORAGE_COMBUSTION_MAX_LOSS_SHARE = 0.2`; burn `min(remaining, held, lot qty × share)` | `inventory.quantity`, lot `quantityKg`; ledger post; `FORAGE_COMBUSTION` notice | `engine/forage.ts#advanceForageNight` | source-verified |
+| Wear / weather | Every tick `applyMachineWear` with `weatherWearMultiplier` | Condition clamped ≥0; grounding threshold; breakdown probability via `breakdownHazard` | `machinery.machines[].condition`, `engineHours`, `outOfService` | `engine/machinery.ts#applyMachineWear`, `#breakdownHazard` | source-verified |
+| Fuel / reserve | `machineFuelBurnL`, `fuelBurnAgainstReserve` keeps `FUEL_TANK_RESERVE_L = 5` L; dry pauses work | burn clamped, tank ≥5 L reserved | `machinery.machines[].fuelTankL` | `engine/machinery.ts#machineFuelBurnL`, `#fuelBurnAgainstReserve` | source-verified |
+| Fuel debt | Refuel / input orders post ledger; `machineryLedgerDebtPoints` increases breakdown uplift | debt points bounded by ledger | `ledger`, `finance.debtCents` | `engine/machinery-system.ts#machineryNeglectUpliftWithLedger` | source-verified |
+| Mulch residue | `residueKgHa × 0.6` then saturated ×0.8, frozen ×0.75, stony ×0.85 | bounded product | `field.residueKgHa` | `engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified |
+| Roll crust | wet: `yieldPotentialPerAcre ×0.97`; fit: `×1.025`; crust accumulator | `CRUST_MIN_PRIOR_SURVIVAL_SHARE`, `CRUST_MAX_RECOVERY_RATIO` | `field.cropStand.crust*` | `engine/crop-operations.ts#applyFieldOperationCompletion` | source-verified |
+| Feed cover | `forageCoverDays = availableForageKg / Σ head × dailyForageAllowanceKgPerHead` | integer kg; rounds 1 decimal | `forage` + inventory | `engine/forage.ts#forageCoverDays`, `#availableForageKg` | source-verified |
 
-## Consequence record
+## Unbounded-claim check
+- No monthly/per-Night loss is negative or can increase quantity.
+- All percentage additions subtract in integer kg or integer 0.01 quality steps (`Math.round(...*100)/100`).
+- `gain`/`mint` paths are absent except the paid emergency feed purchase, which is once per crop year via the `FORAGE-EMERGENCY-FEED-<year>` notice key.
 
-| Process | Public tool/action + schema | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery | Buyer/disposal gate | Ledger/NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Windrow drying/rewetting | `manage_forage` mow/rake/bale | Windrow exists | `advanceCuring` | Moisture `clamp(12,90, moisture - drying + 9*rained)`; quality floor 35, -6 per rain day, -1 when >30% | Labor Night pass | Windrow moisture/quality/rainHits | Status band + advice; rain alert | Bale/salvage | Rain price factor | Lot value | `forage.ts#cureWindrowDay` | source-verified |
-| Delay price decay | Bale | Windrow | `foragePriceFactor` | 1.08 at day 0, -0.015/day, floor 0.75; x0.85 if rained | Completion | Lot `foragePriceFactor` | Status price factors | Bale sooner | Sale price | Lot value | `harvest.ts#foragePriceFactor` | source-verified |
-| Storage rot | Night | Live lot | `advanceForageNight` | Daily loss `floor(trackedKg * monthlyLoss/100/30 * moistureMult)`; moisture >22 lifts x1.6; quality -1 on a loss roll, floor 30 | Labor Night pass | Lot kg/quality | Status lots; quality drives sale | Sell/move (move unavailable) | Sale quote | Inventory value; **no ledger post** (F-07-06) | `forage.ts:795-906` | source-verified |
-| Stored-quality aging | Night | `storageQuality` with stored day | `advanceStoredCropQuality` | `targetLoss = clamp(1-(1-monthly)^(elapsed/30),0,0.95)`; grade to US No.2/sample at 5%/12%; forage owned by forage pass for quantity | Agronomy Night pass | `storageLossPct`, grade | Sale/gate reads | Sell | Sale quote | NAV via lot value | `crop-quality.ts:1376-1408` | source-verified |
-| Combustion | Night | `combustionRiskPct > 0` | `advanceForageNight` | Per Night `burnedKg <= floor(lot.kg * min(0.2, 0.02+risk/400))`, also capped by held kg; balanced loss posting | Labor Night pass | Lot kg, ledger | `FORAGE_COMBUSTION` notice | Sell/test | Sale gate | `losses`/`inventory` | `forage.ts:827-890` | source-verified |
-| Machine wear | Active order | Bound unit | `applyMachineWear` | `wearPoints = min(5, hours*wearFactor*0.1*weather*(1+overload))`; engine hours accrue | Machinery tick | Condition, hours, resale | Service due | Repair/service | Resale | NAV resale | `machinery.ts#applyMachineWear` | source-verified |
-| Weather wear | Active order | Field soil/weather | `weatherWearMultiplier` | x2.5 mud, x1.6 frozen, x1.5 forced traffic | Machinery tick | `mudWorkHours`, `weatherWearDeltaPct` | Notice | Plan window | Resale | NAV | `machinery.ts#weatherWearMultiplier` | source-verified |
-| Breakdown | Active order | Bound unit | `breakdownHazard` + `machineBreakdownProbability` | `min(0.25, 0.01+0.15*conditionFactor*hoursFactor)`; neglect and cold uplift cap 0.6 | Machinery tick | outOfService, repair quote | Pause + notices | Repair | None | Repair ledger | `machinery.ts#breakdownHazard`; `machinery-system.ts:423-437` | source-verified |
-| Fuel burn | Active order | Power unit with tank | `machineFuelBurnL`, `fuelBurnAgainstReserve` | `hours*rate*(1+uplifts)`, 2-dp; reserve floor 5 L; dry stalls order | Machinery tick | Tank litres | Low reserve alert | Refuel | None | Diesel inventory/cash | `machinery.ts#machineFuelBurnL`, `#fuelBurnAgainstReserve` | source-verified |
-| Cold exposure | Night | Unstored machine in fuel regime or winter-eligible implement | `applyMachineColdExposure` | `min(8, severity*(4+risk*16))`, damped by exposure count, cap 6 nights/machine-year | Machinery Night pass | Condition, cold stamps | `MACHINE_COLD_EXPOSURE` | Lay up | Resale | NAV | `machinery.ts#machineColdExposureLossPct`; `machinery-system.ts:2572-2677` | source-verified |
-| Drought wither | Night | Pasture acres > 0 and drought event/regime | `witherGrazedForage` | `round(standing*(1-0.02)*1000)/1000` per day | Labor Night pass | Field `forageKgHa` | Field status | Graze elsewhere | None | Pasture value | `forage.ts#DROUGHT_WITHER_SHARE_PER_DAY` | source-verified |
-| Deferred upkeep debt | Night | Neglected asset | `applyUpkeepDeferredAccrual` | Time-weighted points x 100c/point-week; asset haircut to 30% | Finance Night pass | Debt, haircut | Upkeep alerts | `complete_upkeep` | Resale | NAV/ledger | `upkeep.ts` (per `lat.md/machinery-labor.md`) | committed-artifact |
+## Detailed dead path (F8)
+`advanceForageNight` sets `heating = lot.moisturePct >= WET_BALING_SEVERE_MOISTURE_PCT` (22%), sets `unsaleable = heating && qualityPct < 60`, and `baleForage` rejects anything `>= 22%` with `WET_BALING_COMBUSTION_RISK`. The 1.6× spoilage modifier and the "heating" `-2` quality step are thereby unreachable from `manage_forage`. The 18–22% combustion-risk path (nightly roll, bounded `FORAGE_COMBUSTION_MAX_LOSS_SHARE`) is live and is the only heating consequence.
 
-Every quantity above is integer kg/cents or a bounded multiplier; every risk is a probability with a published cap. No path is unbounded.
-
-## Per-asset decisions
-
-- **Baler:** wear, breakdown, rot and combustion are progressive and bounded. A wet bale can lose up to 20% of its current mass per Night; storage rot is bounded by monthly bands and a 30 quality floor.
-- **Forage cutter:** windrow quality is bounded at 35; mower calibration loss is capped at 8 (%); price factor floor 0.75 x rain 0.85.
-- **Roller:** per-pass yield legs are +2.5%/-3% with single-use stamps, so repeated passes cannot double-dip.
-- **Mulcher:** residue incorporation is bounded 0.6 base with conditions down to ~0.38 and compaction +0.05/+0.03.
-
-## Notes
-
-Spoilage shrink is progressive but its ledger settlement is missing (F-07-06), which is a gate-9 defect, not a gate-3 defect.
+## Per-asset note
+- **Baler**: progressive combustion/rot chains live; heating flag dead.
+- **Cutter**: progressive windrow curing and rain loss live.
+- **Roller**: progressive crust accumulation live, one roll leg per stand.
+- **Mulcher**: progressive residue/compaction live; `mulcherCalibrationLossPct` is never applied (F4).

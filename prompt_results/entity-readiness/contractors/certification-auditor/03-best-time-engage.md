@@ -1,55 +1,30 @@
-# Stage 3 - Best time to engage
+# 3. Best time to engage
 
-Audit context: seed `farmbench-audit-certification-auditor-02`; ruleset
-`realism_v1`; opening `standard`; horizon 365 days / 1,460 ticks. No runtime
-probe (not re-probed).
+**Stage verdict: PASS (source-verified) — transition lead time is real and cannot be fast-tracked; the eligibility readout exposes program terms.**
 
-## Gate
+`organic` needs 3 years (1,095 days) and cannot finish in a 365-day run; the other five programs are transition-free. The clock-derived status (`startedAt + transition_years × 365`) cannot be advanced by records, sales or caller arguments.
 
-The transition years are the key lead time: organic needs 3 years while the
-other five are 0. A program must not be fast-trackable past its transition,
-`certificationAuditFires` must follow the published audit probability, and the
-agent must be able to see eligibility before enrolling.
+## Trace
+
+| Element | Finding | Source symbol | Evidence |
+|---|---|---|---|
+| Transition arithmetic | `certificationOrdinal(clock) = yearIndex × 365 + day`; status becomes `certified` when clock ordinal ≥ `startedAt + transition_years × 365`; records never move the boundary | `src/farmbench/engine/certifications.ts#certificationOrdinal`, `#certificationStatus` | source-verified |
+| Unreachable program guard | `certificationUnreachableThisRun` = `transition_years × 365 > 365 − clock.day`; `apply_certification` returns `CONFIRM_REQUIRED` (with `feeCents`) unless `confirm: true`, and even then pays no premium this run | `certifications.ts#certificationUnreachableThisRun`; `registry/certification.ts#apply_certification` | source-verified |
+| Activation note | Honest sentence: certified on application, after transition, or carryover-only | `certifications.ts#certificationActivationNote` | source-verified |
+| Audit probability | `certificationAuditFires` draws once per application-year on the `events` stream with the year index in the coordinate (not the day), returns `draw < audit_probability_pct/100` | `certifications.ts#certificationAuditFires` | source-verified |
+| Eligibility readout | `get_certifications.availablePrograms`: id, name, category, transitionYears, premiumPct, premiumCarryoverOnly, feeCentsPerAcre, auditProbabilityPct, annualRecordRequirement, eligibleCrops, eligibleProducts, reachableThisRun; `certificationActivationNote` also published in observation cards | `registry/certification.ts#get_certifications`; `observe-views.ts`; `observe.ts` | source-verified |
+| Observation parity | `buildObservation.credentials.availablePrograms` mirrors the same fields | `observe-views.ts:2380-2404` | source-verified |
+| Readiness preview | Not published before applying; `FIELD_PRACTICE_INELIGIBLE` is only returned by the handler | `certifications.ts#certificationPracticeReady` | source-verified → CA-07 |
+| Multi-year carryover | `certifiedAt` is pre-computed and persisted; `certificationStatusFromState` uses it for readers without the catalog, so an `organic` application started in year 0 reaches `certified` in year 3 on the exact day | `certifications.ts#createCertificationApplication`, `#certificationStatusFromState` | source-verified |
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
-|---|---|---|
-| Transition is clock-enforced | `src/farmbench/engine/certifications.ts:99-104` `certificationStatus`: `transitionEnd = startOrdinal + transition_years * 365`; only `now >= transitionEnd` is certified | source-verified |
-| No fast-track | `certifiedAt` is computed once at enrollment (`certifications.ts:867-882`) and only preserved by reinstatement (`:990-1008`); no tool writes it, and status is recomputed from `startedAt`/`certifiedAt` | source-verified |
-| Multi-year program refused by default | `src/farmbench/tools/registry/certification.ts:159-179`: `certificationUnreachableThisRun` (:187-192) returns `CONFIRM_REQUIRED` unless `confirm: true`; the fee is still charged on confirmation | source-verified |
-| Transition horizon rule | `365 - clock.day` remaining days; at day 1 a 1-year transition (365) is already unreachable, so every non-zero transition is carryover-only in a 365-day run | source-verified |
-| Audit draw follows the published percentage | `certifications.ts:630-649` compares one uniform draw to `audit_probability_pct / 100`; the draw is deterministic per seed/day/year/application | source-verified |
-| Audit period is not the published one | The Night caller audits at most once per application-year (`certifications.ts:651-657` marker, `:776-783`), the sale path draws again per sale day (`:1159-1168`), and `get_certifications` publishes a per-day schedule (`registry/certification.ts:42-74`) | source-verified (CERT-02) |
-| Eligibility before enrolling | `get_certifications` `availablePrograms` (`registry/certification.ts:409-432`) publishes terms and `reachableThisRun`, but **not** `certificationPracticeReady`; the gate only runs inside `apply_certification` (`:180-187`) and returns `FIELD_PRACTICE_INELIGIBLE` afterwards. Only the grass-fed observation card exposes `eligibility` (`src/farmbench/engine/observe-views.ts:1202,1238`) | source-verified (CERT-15) |
-| Expected records before enrolling | apply returns `expectedRecords` from `certificationExpectedRecords` (`certifications.ts:337-352`); get_certifications also publishes it per application (`registry/certification.ts:463-467`) | source-verified |
-| Expected records vs completeness | `certificationExpectedRecords` counts elapsed 365-day periods, while `certificationRecordsComplete` requires records for every calendar year from the start year (`certifications.ts:615-623`); a late-year enrollment shows expected = annual but needs 2 x annual | source-verified (CERT-14) |
-
-## Full trace
-
-| Trace element | Value | Evidence class |
-|---|---|---|
-| Public tool/action | `get_certifications` (read), `apply_certification` (enroll) | source-verified |
-| Exact schema | get: generated read schema (no arguments required). apply: certification aliases, acres (number > 0), confirm, answers, notes | source-verified |
-| Registration / availability predicate | `get_certifications` phase `*`; `apply_certification` phase `M/A/E`; no state predicate | source-verified |
-| Handler | `src/farmbench/tools/registry/certification.ts:83-253` (apply), `:393-507` (get) | source-verified |
-| Engine mutation | `certifications.ts#certificationUnreachableThisRun` (:187-192), `#certificationStatus` (:79-105), `#certificationDaysRemaining` (:143-155), `#certificationAuditFires` (:630-649) | source-verified |
-| Scheduler/Night caller | Night audit marker in `auditCertificationsNight`; the per-day schedule is a read-only computation | source-verified |
-| Persisted state and invariants | `startedAt`, `certifiedAt`, `acres`, `feeCents`; `assertCertifications` bounds the application fields | source-verified |
-| Observation / alert | `daysRemaining`, `unreachableThisRun`, `reachableThisRun`, `premiumCarryoverOnly`, `expectedRecords`, `auditSchedule`; `transition_completion` deadline for organic_transitional (`observe-alerts.ts:1044-1060`) | source-verified |
-| Ledger / NAV settlement | Enrollment fee `marketing`/`cash` (`registry/certification.ts:198-214`); NAV +fee once certified (`scoring.ts:861-870`) | source-verified |
-| Exact source symbols | `certifications.ts#certificationStatus`, `#certificationUnreachableThisRun`, `#certificationExpectedRecords`, `#certificationAuditFires`; `registry/certification.ts#certificationToolEntries` | source-verified |
-| Evidence class | source-verified | - |
-
-## Assessment
-
-**Partial.** The lead-time mechanic is real and cannot be fast-tracked: a
-3-year organic application stays `applying` for 1,095 days, and enrolling in it
-inside a 365-day run costs the fee for no in-year premium (documented, and
-refused unless confirmed). The two weaknesses are discovery and periodicity:
-an agent cannot see welfare/organic/pollinator/local-CSA practice eligibility
-before enrolling and only learns it from a rejection (CERT-15), and the
-published audit schedule lists every per-day draw even though the Night audit
-runs once per application-year, so the risk an agent plans around is not the
-risk the engine applies (CERT-02). `expectedRecords` also understates what
-completeness will demand after a late-year enrollment (CERT-14).
+| Gate | Result | Evidence class | Notes |
+|---|---|---|---|
+| Exposed | PASS | source-verified | `get_certifications`, `apply_certification` |
+| Reachable | PASS | source-verified | Available in M/A/E from the opening state |
+| Executed | PASS (source-read) | source-verified | Transition guard, confirm gate, practice gate all wired |
+| Effective | PASS | source-verified | Transition cannot be fast-tracked; audit probability is seed-derived |
+| Observable | PASS | source-verified | Terms + reachability visible before enrolling; practice readiness missing (CA-07) |
+| Settled/durable | PASS | source-verified | `certifiedAt` persists across ticks/years |
+| Repeatable/economical | NOT VERIFIED | — | No runtime probe; `organic` is carryover-only in 365 days |

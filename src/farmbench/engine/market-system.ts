@@ -29,6 +29,7 @@ import {
   commercialDryingFeeCents,
   commercialScheduleFromFeeBand,
   grainNightShrinkLoss,
+  lotIsStagedOutdoor,
 } from './drying.ts';
 import {
   deliveryDaysLate,
@@ -40,7 +41,14 @@ import {
 import { eventSeverityMagnitude, isEventActive } from './events.ts';
 import { EVENT_MAGNITUDE_CEILING, eventMagnitude } from './events-breadth.ts';
 import { isFlowerLot } from './flower-contract.ts';
-import { lotGradeHoldQuarantineBlock } from './food-safety.ts';
+import {
+  lotBinTemperatureC,
+  lotGradeHoldQuarantineBlock,
+  PROVISIONAL_GRAIN_TEMPERATURE_C,
+} from './food-safety.ts';
+
+export { PROVISIONAL_GRAIN_TEMPERATURE_C };
+
 import {
   failedStorageSpoilageFactor,
   postFlowerCoolerOperatingCost,
@@ -91,8 +99,8 @@ import type { FarmState, OptionsPositionState } from './state/types.ts';
 import {
   advanceWetHoldingClocks,
   binMixingSpreadPct,
-  expireAerationEquilibria,
   binPrepSpoilageMultiplier,
+  expireAerationEquilibria,
   isRootWeightUnit,
   SILO_HEATING_LOSS_RATE_PER_DAY,
   siloHeatingLossBu,
@@ -106,6 +114,7 @@ import {
   finishedGoodSaleGate,
   gradedLotSettlementBlock,
 } from './value-added-processing.ts';
+import { weatherForStateRead } from './weather.ts';
 
 declare module './markets.ts' {
   interface FuturesPosition {
@@ -176,6 +185,7 @@ export function postMarketRealizedLoss(
       { accountId: 'losses', direction: 'debit', amountCents },
       { accountId: creditAccountId, direction: 'credit', amountCents },
     ],
+    `market-realized-loss:${category}:${clock.yearIndex}:${clock.day}:${creditAccountId}`,
   );
   return {
     ...state,
@@ -545,7 +555,16 @@ export function createMarketSystem(
       );
       const window = phaseWindow(clock.phase);
       const elapsedHours = (window.endHour - window.startHour + 24) % 24;
-      const wetHolding = advanceWetHoldingClocks(next.inventory, elapsedHours);
+      const phaseWeather = weatherForStateRead({
+        seed,
+        climate: next.climate,
+        yearIndex: clock.yearIndex,
+        day: clock.day,
+      });
+      const wetHolding = advanceWetHoldingClocks(next.inventory, elapsedHours, {
+        stagedOutdoor: (lot) => lotIsStagedOutdoor(lot, next.structures),
+        precipMm: phaseWeather?.precipMm ?? 0,
+      });
       if (wetHolding.inventory !== next.inventory) {
         next = { ...next, inventory: [...wetHolding.inventory] };
       }
@@ -578,6 +597,15 @@ export function createMarketSystem(
         next = markOptionsToMarket(next, clock);
         next = postOptionMarginCalls(next, clock);
         const currentOrdinal = clock.yearIndex * 365 + clock.day;
+        const nightWeather = weatherForStateRead({
+          seed,
+          climate: next.climate,
+          yearIndex: clock.yearIndex,
+          day: clock.day,
+        });
+        const nightRainMm = nightWeather?.precipMm ?? 0;
+        const nightRelativeHumidityPct =
+          nightWeather?.relativeHumidityPct ?? 55;
         let storageLossCents = 0;
         let heatingLossCents = 0;
         // T4: prep-gated Night shrink. A fresh prep record (swept/baited in the freshness window) cuts spoilage in every ruleset, including `standard`; absent, stale or partial prices as unprepped.
@@ -624,6 +652,9 @@ export function createMarketSystem(
           const grainLot = lot.unit === 'bu';
           const rootLot = isRootWeightUnit(lot.unit);
           const oilseedLot = isOilseedWeightLot(lot);
+          if (lot.lastNightStorageOrdinal === currentOrdinal) {
+            return lot;
+          }
           // Single writer for root-lot decay: the agronomy Night pass owns storability-based
           // shrink and regrading via `advanceStoredCropQuality`. Skipping root weight units avoids
           // a second shrink and duplicate `storage` debit; roots without a storage record stay unchanged, grain/oilseed keep this path.
@@ -661,14 +692,8 @@ export function createMarketSystem(
               : (binHandlingClasses.get(lot.storageStructureId) ?? []),
           );
           // Staged outdoors: harvested grain with a recorded moisture that
-          // sits unstored through the Night waits out a staging delay and
-          // degrades via open-air exposure. Unstored lots without moisture
-          // data keep the legacy skip (nothing staged to price).
-          const stagedOutdoor =
-            !stored ||
-            structure === undefined ||
-            (structure.capacityUnit !== lot.unit &&
-              !(oilseedLot && structure.capacityUnit === 'bu'));
+          // sits outside a compatible bushel structure through the Night.
+          const stagedOutdoor = lotIsStagedOutdoor(lot, next.structures);
           // A harvest-stamped clock also emits the heating notice before the
           // lot is binned; shrink still follows the correct staged/bin path.
           const wetBin = lot.wetHoldingLimitHours !== undefined;
@@ -677,18 +702,28 @@ export function createMarketSystem(
             typeof lot.moisturePct === 'number' &&
             siloHeatingRisk(
               lot.moisturePct,
-              lot.grainTemperatureC ?? PROVISIONAL_GRAIN_TEMPERATURE_C,
+              lotBinTemperatureC(lot),
               lot.wetHoldingHours ?? 0,
               lot.storageQuality?.handlingClass === 'oilseed',
             );
           // One canonical shrink formula: the drying module owns wet/open-air/
           // bin decay plus the bin-mixing share and root weight conversions.
-          const { loss } = grainNightShrinkLoss({
+          const {
+            loss,
+            remainderBu: storageLossRemainderBu,
+            wetHoursPriced,
+          } = grainNightShrinkLoss({
             lot,
             prepMultiplier,
             moistureSpreadPct: spreadPct,
             stagedOutdoor,
             storageSensitive: isStorageSensitiveCrop(lot.productId),
+            ...(lot.stagedExposure === undefined
+              ? {}
+              : { stageState: lot.stagedExposure }),
+            rainMm: nightRainMm,
+            relativeHumidityPct: nightRelativeHumidityPct,
+            lossCarryBu: lot.storageLossRemainderBu ?? 0,
           });
           // Heating is a real one-night bushel loss, not just a notice: it is
           // priced through the shared helper and flows into value and grade
@@ -706,7 +741,7 @@ export function createMarketSystem(
           const lotHeatingLossCents = Math.round(
             heatingLossBu * unitValueCents,
           );
-          if (heating) {
+          if (heating && heatingLossBu > 0) {
             heatingLossCents += lotHeatingLossCents;
             siloHeatingNotices.push({
               id: `NOTICE-SILO-HEATING-${clock.yearIndex}-${clock.day}-${lot.id}`,
@@ -755,11 +790,43 @@ export function createMarketSystem(
                     ),
                   ),
                 };
+          const priorStage = lot.stagedExposure;
+          const nextStagedExposure = stagedOutdoor
+            ? {
+                sinceYearIndex: priorStage?.sinceYearIndex ?? clock.yearIndex,
+                sinceDay: priorStage?.sinceDay ?? clock.day,
+                nightsPriced: (priorStage?.nightsPriced ?? 0) + 1,
+                covered: priorStage?.covered ?? false,
+                verminControlled: priorStage?.verminControlled ?? false,
+                ...(priorStage?.coveredYearIndex === undefined
+                  ? {}
+                  : { coveredYearIndex: priorStage.coveredYearIndex }),
+                ...(priorStage?.coveredDay === undefined
+                  ? {}
+                  : { coveredDay: priorStage.coveredDay }),
+                ...(priorStage?.verminControlledYearIndex === undefined
+                  ? {}
+                  : {
+                      verminControlledYearIndex:
+                        priorStage.verminControlledYearIndex,
+                    }),
+                ...(priorStage?.verminControlledDay === undefined
+                  ? {}
+                  : { verminControlledDay: priorStage.verminControlledDay }),
+                ...(priorStage?.inCart === true ? { inCart: true } : {}),
+              }
+            : undefined;
           return {
             ...lot,
             quantity,
             valueCents,
             grade,
+            storageLossRemainderBu,
+            lastNightStorageOrdinal: currentOrdinal,
+            lastWetHoursPriced: wetHoursPriced ?? 0,
+            ...(nextStagedExposure === undefined
+              ? {}
+              : { stagedExposure: nextStagedExposure }),
             ...(nextStorageQuality === undefined
               ? {}
               : { storageQuality: nextStorageQuality }),
@@ -1013,13 +1080,6 @@ export function createMarketSystem(
 // @lat: [[events-markets#Markets and risks#Contracts and futures]]
 /** Published per-bushel cash penalty for a missed delivery window. */
 export const DELIVERY_MISS_PENALTY_CENTS_PER_BU = 8;
-
-/**
- * Grain temperature assumed when a lot has recorded none. Purpose: the silo
- * heating Night pass and the sale-side storage readout must score the same
- * lot at the same temperature. Owner: market-system.
- */
-export const PROVISIONAL_GRAIN_TEMPERATURE_C = 25;
 
 /** Funds key recording unpenalized missed bushels for a buyer. */
 export function deliveryMissKey(buyer: string): string {

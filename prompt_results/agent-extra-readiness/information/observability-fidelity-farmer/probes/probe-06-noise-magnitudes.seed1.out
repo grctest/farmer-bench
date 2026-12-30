@@ -1,0 +1,21 @@
+{
+  "healthPctInput": 100,
+  "healthPctRange": [
+    -199.74,
+    399.74
+  ],
+  "extremeSeed": "noise-unit-seed-670",
+  "soilTempInputC": 20,
+  "soilTempRangeC": [
+    0.02,
+    39.98
+  ],
+  "expectedHealthBand": [
+    97,
+    103
+  ],
+  "expectedSoilTempBandC": [
+    19,
+    21
+  ]
+}

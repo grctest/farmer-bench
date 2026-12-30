@@ -1,0 +1,71 @@
+{
+  "warm": {
+    "initial": {
+      "version": 0,
+      "entries": 0,
+      "hits": 0,
+      "misses": 0,
+      "bumps": 0,
+      "lastBumpReason": null,
+      "staleEntries": 0
+    },
+    "firstValue": 120,
+    "afterFirst": {
+      "hits": 0,
+      "misses": 1,
+      "entries": 1
+    },
+    "secondValue": 120,
+    "afterSecond": {
+      "hits": 1,
+      "misses": 1,
+      "entries": 1
+    }
+  },
+  "rasterChangeWithoutBump": {
+    "staleCachedValue": 120,
+    "freshZoneMean": 160,
+    "masked": true
+  },
+  "dirtyBump": {
+    "versionBefore": 0,
+    "bumpVersion": 1,
+    "versionAfter": 1,
+    "afterBump": {
+      "entries": 0,
+      "staleEntries": 1,
+      "bumps": 1
+    },
+    "staleRecord": {
+      "value": 120,
+      "version": 0
+    },
+    "recomputedValue": 160,
+    "afterRecompute": {
+      "hits": 2,
+      "misses": 2,
+      "entries": 1
+    }
+  },
+  "fieldRollup": {
+    "viaCache": 20,
+    "manual": 20,
+    "equal": true
+  },
+  "qualityPathIndependentOfCache": {
+    "qDayRollup": {
+      "byZone": {
+        "Z-01": 0.2,
+        "Z-02": 1
+      },
+      "field": 0.28
+    },
+    "afterCachePoison": {
+      "byZone": {
+        "Z-01": 0.2,
+        "Z-02": 1
+      },
+      "field": 0.28
+    }
+  }
+}

@@ -1,67 +1,39 @@
-# Stage 11 - Ledger, NAV and settlement (domestic well)
+# Stage 11 — Ledger, NAV and settlement
 
-**Verdict: Partially functional** [source-verified]. Every water action that spends money posts one balanced, integer-cent ledger pair and mirrors cash; a denied irrigation posts nothing; the Night burst is posted once per field-year with a cost marker that makes the repair tool idempotent. The weak part is the asset side: the right is carried in NAV at a flat 1,000 cents/acre regardless of source, annual limit, remaining years or use, there is no sale outlet, and the `land` ledger asset is not reconciled to that NAV.
+## Scope
 
-Persona record: seed `3`, ruleset `standard`, opening `home_place_40`, 365-day horizon. Runtime **not re-probed**.
+Verify `advanceWaterOpsNight`, `applyIrrigateCompletion`, `irrigate_field`, `winterise_irrigation`, `manage_water_ops` and the power/fuel posting charge integer litres and cents once; that a denied irrigation posts no cash; and that the right/source contributes correctly to NAV or obligations.
 
-## Evidence matrix
+## Trace matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | pass | The spending tools are `buy_water_right`, `irrigate_field` (at completion), `winterise_irrigation`, `manage_water_ops`, `repair_burst_pipe`, `test_well`, `servicePivot`, `install_trough_heater`. |
-| Reachable | pass | Cash gates return `INSUFFICIENT_FUNDS` with `borrow_operating_line`; the domestic purchase fits opening cash. |
-| Executed | pass | Each success path calls `postLedgerEntry` and updates `finance.cashCents` (or derives cash from the ledger). |
-| Effective | partial | Cash moves once and the water state changes; the NAV contribution does not reflect what was bought (DW-14). |
-| Observable | pass | Responses publish `costCents`; ledger postings and `NavBreakdown.waterRights` are readable. |
-| Settled | partial | Postings are single and balanced, but the right's carrying value is flat per acre and has no sale outlet; only terminal forced-liquidation settlement realizes it. |
-| Repeatable | partial | Burst repair is idempotent via `burstCostPosted`; winterisation is once per crop year; irrigation posts per order. The term off-by-one (DW-06) keeps the right valued and usable an extra season. |
-
-## Trace
-
-| Seam | Detail |
-|---|---|
-| Tool/schema | `buy_water_right` (104); `irrigate_field` (15.1) and its aliases; `winterise_irrigation` (15.15); `manage_water_ops` (105.1); `repair_burst_pipe` (59.98); `test_well` (105). |
-| Registration/availability predicate | All admitted; `M/A/E`; no state predicates. |
-| Handler | `tools/registry/water.ts#waterToolEntries`; `tools/registry/water-operations.ts#waterOpsToolEntries`; `tools/registry/field-work.ts#fieldWorkToolEntries`; `tools/registry/infrastructure.ts#infrastructureToolEntries`. |
-| Engine mutation | `engine/water-rights.ts#acquireWaterRight`, `#applyIrrigateCompletion`, `#applyWinteriseCompletion`; `engine/water-operations.ts#armFrostProtection`, `#servicePivot`, `#installTroughHeater`, `#checkStockWater`, `#advanceWaterOpsNight`; `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`. |
-| Scheduler/Night caller | `applyIrrigateCompletion` and `applyWinteriseCompletion` from `engine/crop-completion.ts`; burst posting from `engine/agronomy-charges.ts#settleAgronomyCharges`; frost resolution from `labor-system.ts#runNightDomainPasses` -> `advanceWaterOpsNight`. |
-| Persisted state/invariants | Ledger postings, `finance.cashCents`, `water.rights[].usedMl`, `water.irrigationEvents`, `field.burstUntilDay`, `burstCostPosted`, `winterisedYearIndex/Day`, `extendedSystems.waterOps`. Invariants: balanced ledger, `assertWater`, cash/ledger summary checks. |
-| Observation | Tool responses (`costCents`, `settledFrom`, `chargePosted`), ledger reads, `NavBreakdown` (`waterRights` bucket plus `basisLabels`). |
-| Ledger/NAV settlement | Posting table below. NAV: `waterRightCapitalCents` = `sum(round(right.acres x 1,000))` for rights not past `expiresYearIndex`; holding basis 1.0, forced basis 0.7. |
-| Exact source symbols | `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`, `#applyWinteriseCompletion`, `#WINTERISATION_COST_CENTS`, `#BURST_PIPE_REPAIR_COST_CENTS`, `#FROST_PROTECTION_COST_CENTS`; `src/farmbench/engine/water-operations.ts#pay`, `#armFrostProtection`, `#servicePivot`, `#PIVOT_SERVICE_COST_CENTS`, `#TROUGH_HEATER_COST_CENTS`, `#STOCK_WATER_ICE_BREAKING_CENTS`; `src/farmbench/engine/ledger.ts#postLedgerEntry`, `#CHART_OF_ACCOUNTS`; `src/farmbench/engine/scoring.ts#waterRightCapitalCents`, `#WATER_RIGHT_RESIDUAL_CENTS_PER_ACRE`, `#FORCED_LIQUIDATION_HAIRCUTS`, `#computeDetailedNav`, `#reconcileNavBreakdown`. |
-| Evidence class | source-verified. |
-
-## Posting table (source-verified)
-
-| Action | Debit | Credit | Amount |
+| Path | Posting | Once/integer guard | Class |
 |---|---|---|---|
-| buy_water_right | `land` (asset) | `cash` | `annual_limit x 2,500 x years + max_flow x 100 x years + acres x 1,000` |
-| irrigate completion | `utilities` | `cash` | `round(kWh x tariff)`, kWh = `ML x (kWh/ML / efficiency)` |
-| winterise_irrigation | `utilities` | `cash` | 6,000 once per crop year |
-| manage_water_ops frost | `crop_protection` | `cash` | 18,000 per arm |
-| manage_water_ops pivot | `repairs` | `cash` | 6,000 |
-| trough heater | `repairs` | `cash` | 3,500 |
-| stock-water ice breaking | `utilities` | `cash` | 600, only when the trough is frozen and cash allows; the freeze notice is always emitted |
-| Night burst | `repairs` | `cash` | 65,000 once per field-year via `postOnceKeyedLedgerEntry` |
-| repair_burst_pipe | `repairs` | `cash` | 65,000 only if Night did not already post (`burstCostPosted !== true`); otherwise clears the stamp for free |
-| test_well | `professional_fees` | `cash` | 25,000 |
+| `buy_water_right` | `postLedgerEntry`: debit `land`, credit `cash`, `costCents` (integer, `Math.round`) | single call after funds/drought/capacity gates; state unchanged on refusal | source-verified |
+| `irrigate_field` (order) / `schedule_irrigation` | no posting at order time; rejection returns the original state | `assertIrrigationOrderGates` short-circuits before creating/persisting a work order | source-verified |
+| `applyIrrigateCompletion` | `postLedgerEntry`: debit `utilities`, credit `cash`, `costCents = round(energyKwh × tariff)`; `finance.cashCents -= costCents` | returns before the ledger when `appliedMm ≤ 1e-9`; `irrigationEnergyCostCents` asserts `Number.isSafeInteger` | source-verified |
+| `winterise_irrigation` | `postLedgerEntry`: debit `utilities`, credit `cash`, 6,000¢; `cashCents = accountBalanceCents` | `ALREADY_CONTAINED` on winterised or pending order; refusal on insufficient funds | source-verified |
+| `repair_burst_pipe` | `postLedgerEntry`: debit `repairs`, credit `cash`, 65,000¢ | skipped when `burstCostPosted` (Night already paid); `burstIrrigationRepairOnceKey` in `settleAgronomyCharges` makes the Night posting idempotent | source-verified |
+| `test_well` | debit `professional_fees`, credit `cash`, `WELL_TEST_COST_CENTS` (25,000) | single posting; +5 condition capped at 100 | source-verified |
+| `inspect_pivot service` / `manage_water_ops action:pivot` | `servicePivot` → `PIVOT_SERVICE_COST_CENTS = 6_000` | via `pay` + ledger | source-verified |
+| `manage_water_ops action:frost` | 18,000¢ via `armFrostProtection` (`applyPlaybookAssetEffect`/`pay`), bounded `MAX_FROST_ARMS_PER_NIGHT = 4` | one posting per arm; eligibility gate before charge | source-verified |
+| `proposed` no-op guard | `createIrrigateWorkOrder` uses `maybeActivateCropWorkOrder(..., {requireRunnable:true})`, so an irrigation order can never be booked as a charged `proposed` no-op | source-verified |
+| Ledger integrity | `src/farmbench/engine/ledger.ts#postLedgerEntry` validates every entry, requires `debits === credits`, refuses postings after a closed watermark; `accountBalanceCents` derives cash from postings | source-verified |
+| NAV — water rights | `src/farmbench/engine/scoring.ts#waterRightCapitalCents` = `Σ round(right.acres × 1_000)` for non-expired rights, exposed as the `waterRights` bucket (`basis`, `optIn:false`) inside `navAssetTotalCents`; an expired right (`expiresYearIndex < yearIndex`) contributes 0 | source-verified |
+| NAV — obligations | no water-specific obligation is created; the burst repair is an immediate expense, not a liability | source-verified |
+| Year-boundary durability | right expiry is computed against `state.clock.yearIndex` in NAV and in `ensureFieldWater`; `assertWater` re-validates on every tick; ledger postings carry tick watermarks | source-verified |
 
-Denied irrigation (`PIPE_BURST_ACTIVE`, `NO_WATER_RIGHT`, `WATER_RIGHT_EXPIRED`, or zero deliverable depth) returns before the ledger; the capacity-clamp path still posts for the delivered depth. Volumes are stored as floating ML (`volumeMl`), not integer litres, while cents are integers and validated safe.
+Representative amounts (source-derived): purchase 117,500¢ (40 ac, 1 yr) → `waterRights` NAV contribution 40,000¢; irrigation 1 mm over 40 ac = 5¢; winterise 6,000¢; burst repair 65,000¢; frost night 18,000¢; well test 25,000¢.
 
-## NAV arithmetic (source-verified)
+## Gate verdicts
 
-For a 1-year `domestic_well` right on 40 ac:
-
-- Purchase: cash -117,500; `land` ledger +117,500.
-- Holding NAV: `waterRights` +40,000 (40 x 1,000).
-- Forced NAV: +28,000 (0.7 haircut).
-- Net NAV move on purchase day: **-77,500** (holding), before any yield gain.
-- Energy for a full 25 ML year: ~831 cents.
-
-So the purchase is an immediate NAV loss of $775; only yield/quality gains can recover it. The `land` ledger balance is never reconciled to the $400 NAV mark, and no outlet can sell the right - the residual is realizable only through terminal settlement on the forced basis.
+- **Exposed** — pass.
+- **Reachable** — pass.
+- **Executed** — pass. Every tool posts through the single `postLedgerEntry` choke point and mutates `finance.cashCents` consistently.
+- **Effective** — pass. Credits/debits are balanced and cash is drawn down; a denied irrigation posts nothing.
+- **Settled and durable** — **pass with caveats**: NAV counts held rights (`acres × 1,000`), expired rights are excluded, and the right persists across ticks. Caveats: (a) the free implicit right from DW-01 is capitalised into NAV for free (see Stage 12); (b) `waterRightCapitalCents` ignores the purchase price, so a 1-year `domestic_well` buys 117,500¢ of expense into 40,000¢ of NAV.
+- **Repeatable** — see Stage 12 (DW-03 breaks the annual reset).
 
 ## Findings
 
-- **DW-14 (Low)** - flat per-acre NAV with no sale outlet. See [findings-and-fixes.md](findings-and-fixes.md#dw-14).
-- **DW-06 (Medium)** - expiry off-by-one keeps NAV and usability an extra year. See [findings-and-fixes.md](findings-and-fixes.md#dw-06).
-- **DW-09 (Medium)** - test_well posts $250 for no durable improvement. See [findings-and-fixes.md](findings-and-fixes.md#dw-09).
+- **DW-01 (High)** — a right that was never purchased (implicit well) enters the `waterRights` NAV bucket at 40,000¢.
+- **DW-03 (High)** — inherited annual-limit reset bug (Stage 12).

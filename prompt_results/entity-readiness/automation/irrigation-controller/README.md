@@ -1,38 +1,64 @@
-# irrigation controller (`irrigation_controller`) - entity readiness audit
+# Irrigation controller (`irrigation_controller`) — FarmBench entity readiness audit
 
-**Overall verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed).
+Audit of the single `irrigation_controller` automation asset (1,200,000¢ capital, 90,000¢/yr maintenance, 2 kW, 0.5 h/day saved, 40-acre minimum, `irrigation_timer` rule) against `prompts/plan-prompt/automation-05-irrigation-controller.md`.
 
-| Result | Summary |
-|---|---|
-| Technical support | **Partially functional.** The profile, purchase gate, `irrigation_timer` binding, live +2 uniformity/night tuning, separate `needs_activation` irrigate work order, condition wear, service, power gate, observation, NAV and resale are all source-wired. But the irrigate work order the rule creates is not settled by the water-right/energy authority on zoned fields (the opening default), and several provider-schema gaps make advertised controls inexpressible (`set_automation.assetId`, `buy_automation.linkedId`, `report_grid_outage.days`, `inspect_pivot`'s mutating args). |
-| Economic viability | **Not viable within the 365-day horizon on source arithmetic.** 1,200,000c capital + 90,000c/yr maintenance + 450c/night residual-labour charge against at most 0.25 net saved h/day of capacity and a bounded pivot-uniformity repair. No seeded run establishes entity profitability. |
+- Re-derived from the current source tree on **2026-12-28**.
+- Evidence classes: **source-verified** (source read), **committed-artifact** (repository files/tests), **historical** (prior report IDs noted only where still relevant). **No runtime probe** was executed; runtime success is not claimed.
+- Audit persona for source arithmetic: fixed seed `farmbench`, ruleset `realism_v1`, opening scenario `home_place_40` (field `F-001`, 40 acres, home-yard parcel; opening cash 10,000,000¢; no pivot machine in the starting fleet; `pivotUniformityPct` absent), horizon 730 days (two 365-day seasons).
 
-One automation asset: `irrigation_controller` (1,200,000c capital, 90,000c/yr maintenance, 2 kW, 0.5 h/day saved, 0.25 h/day still required, 40-acre minimum, rule `irrigation_timer`). Herds, fields, water rights, pivots and power are in scope only as the controller serves them.
+## Overall verdict
 
-Reasoning basis for every document: fixed seed `entity-irrigation-1`, ruleset `realism_v1`, opening scenario `standard`, horizon 365 days / 1,460 ticks. No dispatcher probe was authorised, so no path is claimed to succeed at runtime.
+**Partially functional** — source-verified: the controller is a real, profile-derived, bounded, scale-gated capital asset with live Night tuning, condition/service, power gating, observation, NAV and resale. However, the default opening farm cannot buy it until an undisclosed `inspect_pivot` uniformity reading is recorded, the `irrigation_timer` water path needs an owned 12,000,000¢ pivot machine that is not in the opening fleet, and several rule/schema/observation details are loose.
+
+- **Technical support:** Partially functional (source-verified). The core tuning loop is live; the end-to-end field-water loop requires an activation step (`activate_work_order`) and a separately purchased pivot machine.
+- **Economic result:** Not established. Source arithmetic gives 1,200,000¢ capital + 90,000¢/yr maintenance + 164,250¢/yr residual labour = 254,250¢/yr cash upkeep, against a one-off uniformity improvement (capped at 100) and a 0.25 net h/day capacity saving. No fixed-seed 365/730-day run was probed, and grid electricity for the 2 kW draw is not billed.
 
 ## Stage index
 
-| # | Stage document | Stage verdict |
+| Stage | Document | Stage result (source-verified) |
 |---|---|---|
-| 1 | [Identity and profile](01-identity-profile.md) | Fully functional |
-| 2 | [Purchase and scale gate](02-purchase-scale-gate.md) | Partially functional |
-| 3 | [Rule setup and enabling tools](03-rule-setup-enabling.md) | Partially functional |
-| 4 | [Night execution and the advisory trap](04-night-execution.md) | Fully functional (with a caveat) |
-| 5 | [Effect on persisted state](05-persisted-effect.md) | Partially functional |
-| 6 | [Condition decay and service](06-condition-service.md) | Fully functional |
-| 7 | [Power and load](07-power-load.md) | Partially functional |
-| 8 | [Interaction with the enterprise it serves](08-enterprise-interaction.md) | Fully functional (with a caveat) |
-| 9 | [Observation and alerts](09-observation-alerts.md) | Fully functional |
-| 10 | [NAV, resale and repeatability](10-nav-resale.md) | Fully functional (with a caveat) |
-| 11 | [Failure modes and recovery](11-failure-recovery.md) | Partially functional |
-| 12 | [Profit, invariants and repeatability](12-profit-repeatability.md) | Not verifiable |
+| 1 | [01-identity-profile.md](01-identity-profile.md) | Functional |
+| 2 | [02-purchase-scale-gate.md](02-purchase-scale-gate.md) | Partially functional — hidden pivot prereq (IC-01) |
+| 3 | [03-rule-setup-enabling.md](03-rule-setup-enabling.md) | Partially functional — missing fieldId validation (IC-02), silent binding mismatch (IC-03) |
+| 4 | [04-night-execution.md](04-night-execution.md) | Partially functional — rule executes without controller (documented, IC-04) |
+| 5 | [05-persisted-effect.md](05-persisted-effect.md) | Functional tuning; water needs activation + pivot (IC-10) |
+| 6 | [06-condition-service.md](06-condition-service.md) | Functional wear/service; 0% asset cannot be resold (IC-12) |
+| 7 | [07-power-load.md](07-power-load.md) | Functional gating; power-unavailable notice lacks structured tool (IC-07) |
+| 8 | [08-enterprise-interaction.md](08-enterprise-interaction.md) | Partially functional — separate pivot capex (IC-10) |
+| 9 | [09-observation-alerts.md](09-observation-alerts.md) | Functional; status tool omits last execution (IC-05) |
+| 10 | [10-nav-resale.md](10-nav-resale.md) | Functional |
+| 11 | [11-failure-recovery.md](11-failure-recovery.md) | Functional with friction |
+| 12 | [12-profit-repeatability.md](12-profit-repeatability.md) | Economic viability not established; persistence source-verified |
 
-## Finding counts
+## Findings
 
-High 2 - Medium 6 - Low 5 (13 total). Full detail in [findings-and-fixes.md](findings-and-fixes.md).
+See [findings-and-fixes.md](findings-and-fixes.md) for every finding with an exact file/symbol fix and positive/negative regression scenarios. Summary:
 
-## Companion documents
+- **High:** IC-01 (scale gate keys on `pivotUniformityPct` missing from the opening state and points to the wrong enabling tool).
+- **Medium:** IC-02 (`irrigation_timer` accepted with no `fieldId`), IC-03 (mismatched field/asset binding silently disables tuning), IC-05 (status tool omits last execution), IC-06 (missing required-argument alternatives), IC-09 (annual cash upkeep vs. benefit arithmetic), IC-10 (separate 12M pivot machine and 10M opening cash for water dispatch).
+- **Low:** IC-04 (documented rule-without-controller divergence), IC-07 (power-unavailable notice lacks structured enabling tool), IC-08 (`lat.md/providers.md` stale mapping), IC-11 (grid 2 kW load unbilled), IC-12 (worn-out asset cannot be sold), IC-13 (mid-year annual maintenance charged on first Night).
+- **High (economic):** IC-14 (`servicePivot` at 6,000¢ dominates the controller's +2/night tuning; the rule water path runs without the controller).
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact symbol fixes and paired regression scenarios.
-- [verification.md](verification.md) - evidence classes, inspected sources, probes and limits.
+## Prior findings explicitly re-checked
+
+- **I-F1** (`autoIrrigationTuning` unreachable) — **resolved** in current source: `applyAutomationEffect` case `irrigation_controller` calls `autoIrrigationTuning` and the Night loop reaches it via `executeAutomationAsset`.
+- **A-F1 / A-F2 / A-F3** — **resolved**: provider schema admits the handler arguments (`set_automation` includes `assetId` and rule fields; `buy_automation`, `service_automation`, `sell_automation` expose their inputs); worn-out alerts carry `service_automation`; `sell_automation` exists.
+- **I-F2** — re-checked: the Night irrigation branch does pass `rule.assetId` to `assetForRule` (automation.ts:590-593), so the reported `assetId` drop is **resolved for execution**; a mismatched `linkedId`/`fieldId` still silently disables tuning (IC-03).
+
+## Report contents
+
+- [README.md](README.md) (this index)
+- [01-identity-profile.md](01-identity-profile.md)
+- [02-purchase-scale-gate.md](02-purchase-scale-gate.md)
+- [03-rule-setup-enabling.md](03-rule-setup-enabling.md)
+- [04-night-execution.md](04-night-execution.md)
+- [05-persisted-effect.md](05-persisted-effect.md)
+- [06-condition-service.md](06-condition-service.md)
+- [07-power-load.md](07-power-load.md)
+- [08-enterprise-interaction.md](08-enterprise-interaction.md)
+- [09-observation-alerts.md](09-observation-alerts.md)
+- [10-nav-resale.md](10-nav-resale.md)
+- [11-failure-recovery.md](11-failure-recovery.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)

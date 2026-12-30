@@ -1,0 +1,222 @@
+{
+  "seed": "1",
+  "dryDayTick": {
+    "water190": [
+      {
+        "mode": "free",
+        "day": 100,
+        "waterBefore": 190,
+        "waterAfter": 188.325,
+        "deltaMm": -1.675,
+        "trafficableAfter": true,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 12,
+          "infrastructureServiceFactor": 1,
+          "outletControl": null,
+          "outletBlocked": false,
+          "outletSetDay": null,
+          "retentionPct": 0,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      },
+      {
+        "mode": "controlled",
+        "day": 100,
+        "waterBefore": 190,
+        "waterAfter": 186.375,
+        "deltaMm": -3.625,
+        "trafficableAfter": true,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 7.800000000000001,
+          "infrastructureServiceFactor": 1,
+          "outletControl": "controlled",
+          "outletBlocked": false,
+          "outletSetDay": 1,
+          "retentionPct": 60,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      },
+      {
+        "mode": "blocked",
+        "day": 100,
+        "waterBefore": 190,
+        "waterAfter": 188.325,
+        "deltaMm": -1.675,
+        "trafficableAfter": true,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 3,
+          "infrastructureServiceFactor": 1,
+          "outletControl": null,
+          "outletBlocked": true,
+          "outletSetDay": null,
+          "retentionPct": 0,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      }
+    ],
+    "water199": [
+      {
+        "mode": "free",
+        "day": 100,
+        "waterBefore": 199,
+        "waterAfter": 197.325,
+        "deltaMm": -1.675,
+        "trafficableAfter": true,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 12,
+          "infrastructureServiceFactor": 1,
+          "outletControl": null,
+          "outletBlocked": false,
+          "outletSetDay": null,
+          "retentionPct": 0,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      },
+      {
+        "mode": "controlled",
+        "day": 100,
+        "waterBefore": 199,
+        "waterAfter": 195.375,
+        "deltaMm": -3.625,
+        "trafficableAfter": true,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 7.800000000000001,
+          "infrastructureServiceFactor": 1,
+          "outletControl": "controlled",
+          "outletBlocked": false,
+          "outletSetDay": 1,
+          "retentionPct": 60,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      },
+      {
+        "mode": "blocked",
+        "day": 100,
+        "waterBefore": 199,
+        "waterAfter": 197.325,
+        "deltaMm": -1.675,
+        "trafficableAfter": false,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 3,
+          "infrastructureServiceFactor": 1,
+          "outletControl": null,
+          "outletBlocked": true,
+          "outletSetDay": null,
+          "retentionPct": 0,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      }
+    ]
+  },
+  "rainDayTick": {
+    "water196": [
+      {
+        "mode": "free",
+        "day": 45,
+        "waterBefore": 196,
+        "waterAfter": 199.2375,
+        "deltaMm": 3.2375,
+        "trafficableAfter": true,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 12,
+          "infrastructureServiceFactor": 1,
+          "outletControl": null,
+          "outletBlocked": false,
+          "outletSetDay": null,
+          "retentionPct": 0,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      },
+      {
+        "mode": "controlled",
+        "day": 45,
+        "waterBefore": 196,
+        "waterAfter": 200,
+        "deltaMm": 4,
+        "trafficableAfter": true,
+        "readout": {
+          "fieldId": "F-001",
+          "tileInstalled": true,
+          "tileBlowout": false,
+          "tileConditionPct": 100,
+          "effectiveDrainageMmPerDay": 7.800000000000001,
+          "infrastructureServiceFactor": 1,
+          "outletControl": "controlled",
+          "outletBlocked": false,
+          "outletSetDay": 1,
+          "retentionPct": 60,
+          "waterwayConditionPct": 100,
+          "blowoutProbability": 0,
+          "enablingTool": "manage_water_ops"
+        },
+        "tickCode": "OK"
+      }
+    ]
+  },
+  "pureHelpers": {
+    "effective": {
+      "free": 12,
+      "controlled": 7.800000000000001,
+      "blocked": 1.9500000000000002
+    },
+    "at190": {
+      "retentionFactor": 0.6,
+      "freeDrainedMm": 0,
+      "controlledDrainedMm": 1.9500000000000002,
+      "blockedDrainedMm": 0.48750000000000004
+    },
+    "at205InvalidState": {
+      "freeDrainedMm": 3,
+      "controlledDrainedMm": 1.9500000000000002
+    }
+  }
+}

@@ -1,49 +1,36 @@
-# Zones, grid truth, coverage, and zone commits
+# Zones, grid truth, coverage and zone commits
 
-Docs: `lat.md/spatial-realism.md#Field zones`, `#Grid truth`, `#Grid snapshots`; `lat.md/spatial-internals.md#Coverage masks`, `#Cell kernels`; `lat.md/scheduler.md#Coverage and zones`, `#Coverage encoding and zone commits`.
+Covers prompt sections 2 and 3.
 
-Source: `src/farmbench/engine/spatial/grid-tick.ts`, `spatial/layers.ts`, `field-zones.ts`, `scheduler/work-orders.ts`, `scheduler/zone-commit.ts`, `tools/registry/observability.ts`, `tools/registry/grid.ts`.
+## Zones and grid truth observability
 
-## Runtime-probed (seed 1, `play` CLI)
+| Capability | Evidence | Result |
+|---|---|---|
+| Starting field carries 2 zones (`Z-01`, `Z-02`), 1 m `gridRef` (`widthCells 200`, `heightCells 809`, `chunkCells 64`) | `runtime-probed` | reachable |
+| `gridTickEnabled(state)` true for the opening realism state | `runtime-probed`, [grid-tick.ts](../../../src/farmbench/engine/spatial/grid-tick.ts#L612) | reachable |
+| `get_zone_detail(fieldId, zoneId)` returns zone soil/stand/prescription/progress/grid/cells pagination | `runtime-probed` (code `OK`), [observability.ts](../../../src/farmbench/tools/registry/observability.ts#L1268) | reachable |
+| `get_grid_status` returns `grids` + `liveGrid` geometry, checksum, zone strips and persisted snapshot layers | `runtime-probed` (code `OK`), [grid.ts](../../../src/farmbench/tools/registry/grid.ts#L139) | reachable (note: it lives in `tools/registry/grid.ts`, not `registry/observability.ts` as the prompt lists) |
+| Grid geometry single-sourced in `gridGeometryFor`/`createGridRef` | [grid.ts](../../../src/farmbench/engine/spatial/grid.ts), `test-verified` | pass |
+| Sharded/parallel Night close bit-identical | `tests/unit/parallel-determinism.test.ts` (0/1/2/4/8 workers), `test-verified` | pass |
 
-### Zones
+Design references: [spatial-realism.md](../../../lat.md/spatial-realism.md), [spatial-internals.md](../../../lat.md/spatial-internals.md), [tool-plumbing.md](../../../lat.md/tool-plumbing.md#get-grid-status-entry).
 
-`get_management_zones {}` returned two zones on `F-001` (40 acres): `Z-01` 20 acres, yield potential 113%, soil class B; `Z-02` 20 acres, 87%, B - source `"zones"`, 50% share each, no crop.
+## Work-order coverage masks and caps
 
-### Grid status
+- `coverageGridForOrder` synthesizes a square grid from `order.acres` at `coverage.cellM` (default 10), returning `null` above `WORK_ORDER_MASK_CELL_CAP = 100,000` cells: [work-orders.ts](../../../src/farmbench/engine/scheduler/work-orders.ts#L966).
+- `encodeMaskRuns` emits merged row runs; over `WORK_ORDER_MASK_RUN_CAP = 512` the order falls back to legacy permille bands with `WORK_ORDER_MASK_FALLBACK_NOTE`: [work-orders.ts](../../../src/farmbench/engine/scheduler/work-orders.ts#L1130), [work-orders.ts](../../../src/farmbench/engine/scheduler/work-orders.ts#L1319).
+- `assertCoverageInvariants` bounds run count/area, checks integer rectangles, sorted/non-overlap and lexicographic order: [work-orders.ts](../../../src/farmbench/engine/scheduler/work-orders.ts#L1491).
+- Zone progress is acres-exact (`doneAcres`), zone column slices cannot overlap (`coverageColumnSlices`), and a zoned order completes when every zone reaches 100% even with headland: [work-orders.ts](../../../src/farmbench/engine/scheduler/work-orders.ts#L1182).
+- Reachability limit (finding F5): a 1 m cell mask is only built when `acres × 4046.86 / cellM² ≤ 100,000`, i.e. **fields up to ~24.7 acres**. The 40-acre starting field at `cellM:1` returns `null` and uses permille bands (`maskDetail: 'cell-cap'`), while the default work-order coverage resolution is 10 m (`planForZoneRequest` fallback), so 1 m order masks are not reachable on normal fields without splitting below the cap. `runtime-probed` via `coverageGridForOrder` for 20/24.7/25/40 acres.
 
-- At opening (before any tick), `get_grid_status {}` returned geometry only: `cellM 1, widthCells 200, heightCells 809, chunkCells 64`, `liveGrid: null`, `snapshotLayers: []`, `total: 1`. A `null` live summary (not an error) is the documented behavior when the world has no entry yet (`grid.ts#liveGridSummary`).
-- After advancing one phase, the same call returned a live summary:
-  - `cellM 1`, `checksum "6764c273"`, `liveChecksum "b657016d"`, whole-field moisture mean 139.31 mm, `zoneMoistureMm {Z-01: 139.30, Z-02: 139.32}`.
-  - `lod`: ladder `[1,5,10]`, `degraded: false`, `estMB 17.9`, `cells 161800`, `chunks 52`, `fieldQDay 1`, `qDayByZone {}`.
-  - `strips.zones`: `Z-01` 405 rows x 200 cols (81,000 cells), `Z-02` 404 x 200 (80,800 cells), `headlandRows: 0`.
-  - `cache`: scope `world-2`, version 1, bumps 1.
-- The two checksums differ mid-day by design: `checksum` is the archive checksum refreshed at Night close, `liveChecksum` hashes live bytes immediately (`lat.md/spatial-realism.md#Grid truth`). An agent comparing them mid-day should not read that as corruption.
+## Zone commits
 
-### Zone detail
+- `zoneFactor(legacyFactor, fraction) = legacyFactor ** fraction`; committing zones in any order composes to the legacy whole-field multiplier: [zone-commit.ts](../../../src/farmbench/engine/scheduler/zone-commit.ts#L34).
+- `applyZoneCompletion` is idempotent via `committedZones` (re-commit returns identical state/order), and applies proportional effects only for `ZONE_COMMITTABLE_OPS` (`till`, `mulch`, `roll`, `weed`, `stone_pick`, `bale_straw`): [zone-commit.ts](../../../src/farmbench/engine/scheduler/zone-commit.ts#L57).
+- `applyProportionalFieldEffect` normalizes by the sum of zone acres so headland does not break composition; `stone_pick`/`bale_straw` apply only on the final zone: [zone-commit.ts](../../../src/farmbench/engine/scheduler/zone-commit.ts#L90).
+- D/E-gated ops record `ZONE_COMPLETE` and delegate to `applyZoneDECommit`; the scheduler skips the legacy whole-field completion on zoned fields to avoid double application: [scheduler/index.ts](../../../src/farmbench/engine/scheduler/index.ts#L1155), [scheduler/index.ts](../../../src/farmbench/engine/scheduler/index.ts#L2660).
+- Verified by `tests/unit/engine/work-orders-zones.test.ts` (zoneFactor composition, per-zone till residue, D/E no-side-effect, mask/run caps, scheduler zone completion) and `tests/unit/engine/zone-commit-grid-delta.test.ts` (half-field fertilizer/spray raster deltas), all 59 targeted tests passed.
 
-- `get_zone_detail {zoneId:'Z-01'}` returned the zone record plus `cells: [{cellIdx:0..24, zoneId:'Z-01'}]`, `cellsTotal: 161800`, `nextCursor: 25`.
-- `get_zone_detail {zoneId:'Z-99'}` returned `ZONE_NOT_FOUND`.
+## Status
 
-`cellsTotal` is the whole field's cell count, and every cell row is labelled with the requested zone id regardless of its actual position (`tools/registry/observability.ts`, the inline `get_zone_detail` handler: `totalCells = gridRef.widthCells * gridRef.heightCells`, then `Array.from({length: totalCells}, (_, cellIndex) => ({cellIdx: cellIndex, zoneId}))`). Z-01 physically covers rows 0..404; the query labels rows 405..808 as Z-01 too. This is finding R6-1.
-
-Also in that handler: when `fieldId` is omitted it scans all fields and returns the first field that has the requested zone id. Zone ids are field-local (`Z-01` on every field), so on a multi-field farm the same query silently answers for field 1 only. This is finding R6-2.
-
-## Source-verified
-
-- 1..6 zones per field (`FIELD_ZONES_MAX`), yield potential clamped 0..200, zone acres may exceed field acres by at most `ZONE_ACRES_TOLERANCE = 0.01`; `createFieldZones` is the single atomic writer for `zones`, `zoneSoils` and `zoneHistories` (`field-zones.ts`, `lat.md/spatial-realism.md#Field zones`).
-- `zoneStripsForField` maps acres to full-width row strips with largest-remainder rounding; the remainder stays headland (runtime result above: 405 + 404 rows, 0 headland).
-- Grid: 18 SoA layers plus weights/accumulators; by default only N/P/K, moisture and compaction are read/written, and `q_day` closes at Night from running-day accumulators (`lat.md/spatial-realism.md#Grid truth`). Night is a real fourth kernel slice.
-- Coverage masks: `WORK_ORDER_MASK_CELL_CAP = 100_000`, `WORK_ORDER_MASK_RUN_CAP = 512`, `MAX_COVERAGE_COLS = floor(sqrt(100_000)) = 316` (`work-orders.ts:896-907`).
-- `coverageGridForOrder` synthesizes a square grid from `order.acres` at the order's `cellM` and returns `null` once `grid.cells > 100_000` (`work-orders.ts:942-978`). At 1 m a 40-acre order is 161,874 cells, so the opening field always takes the documented permille fallback rather than the true cell-mask path. At 5 m the same field is 6,475 cells and the mask path is used. This is recorded as R6-3 (Info).
-- `assertCoverageInvariants` accepts both legacy permille bands and true mask runs, checks lexicographic order and rejects same-row/cross-row overlaps (`lat.md/spatial-internals.md#Coverage masks`).
-- `zoneFactor(legacyFactor, fraction) = legacyFactor ** fraction` (`zone-commit.ts:34-37`). Runtime probe: for legacy factors 0.5, 0.6, 0.8, 0.9 and 1.2 and zone fractions 0.2/0.3/0.5, the product over zones equalled the legacy factor to 12 decimals in every case. `zoneFactor(0, 0.5) = 0`; a non-positive legacy factor is returned unchanged.
-- `applyZoneCompletion` checks the idempotent commit bit first and returns the identical state reference on a re-commit; proportional effects apply only to `ZONE_COMMITTABLE_OPS` (till, mulch, roll, weed, stone_pick, bale_straw), with stone_pick/bale_straw acting only on the final zone (`zone-commit.ts:57-212`).
-
-## Verdict
-
-- zone writes: **guarded** (atomic writer)
-- grid truth: **guarded** (live 1 m raster, zone strips, LOD not degraded, rollup cache scoped)
-- zone commits: **guarded** (composition probed exactly)
-- zone observability: **not trustworthy** (R6-1, R6-2)
-- coverage cell-mask path: **unreachable at 1 m on normal fields** (R6-3, documented fallback)
+- Outcome: **pass with findings** — zones/grid/commits are reachable and exact; F5 records the 1 m cell-mask cap reachability limit.

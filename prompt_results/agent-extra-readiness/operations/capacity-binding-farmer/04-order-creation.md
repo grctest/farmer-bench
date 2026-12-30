@@ -1,39 +1,67 @@
-# Stage 4 — Order creation: is `createPlantingWorkOrder` seed-neutral?
+# 04 Order creation
 
-**Verdict: WORKS.** Creation registers intent and validates seed availability without deducting
-it.
+**Question:** does `createPlantingWorkOrder` register intent without consuming seed?
 
-## Works
+**Contracts:** `lat.md/scheduler.md#Work orders` ("Planting orders carry seed requirements into dispatch... consumes matching seed and posts its expense exactly once when a queued order first binds"), `lat.md/tool-domains.md#Work-order tools`.
 
-`src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder` (`:661`):
+## What works
 
-- validates field, crop, variety, booking, trafficability and frost (`:671-1567`);
-- builds `plantEffect` with `seedSettlementRequired`, `seedInventoryRequired`, `seedExpenseCents`
-  and `seedFrostGated` metadata but **no seed consumption** (`:1568-1590`);
-- calls `createOperationWorkOrder(state, 'plant', ..., plantEffect, catalog)` to persist a
-  `proposed` order (`:1591-1597`); on any rejection returns the **original** `state` (`:1600`);
-- checks seed availability with `requireSeedInventoryForPlantOrder` (`:1613-1617`) — a gate
-  only. `input-market.ts#requireSeedInventoryForPlantOrder` (`:1421-1483`) returns
-  `INSUFFICIENT_INVENTORY` with `enablingTool: order_input` without mutating state.
-- For the zoned path the same fields are stamped at `:2124-2127` before activation at `:2183`.
+- `createPlantingWorkOrder`
+  (`src/farmbench/tools/registry-work-order-planting.ts:668`) validates the
+  request (field, crop, seed rate, frost, plant-back, rotation, seed inventory)
+  and builds a `WorkOrderState` via `createOperationWorkOrder`. It does **not**
+  touch inventory or the ledger while building the proposal.
+- Seed only leaves inventory after the order is bound:
+  - the handler checks `isBoundWorkOrder(result)` (status `active`/`reserved`,
+    `registry-work-order-planting.ts:110`) before calling
+    `consumeSeedInventoryForPlantOrder` (~1731) and
+    `postPlantingSeedExpense` (~1775);
+  - a `QUEUED` order therefore keeps its seed (`seedInventoryRequired: true`,
+    `seedSettlementRequired: true` in `WorkOrderEffectData`, with
+    `seedSettled` unset).
+- Creation is one transaction: if the inventory gate fails
+  (`requireSeedInventoryForPlantOrder`, ~1676 and ~2241), the function returns
+  the original state and no work order is persisted.
+- Both the legacy whole-field path and the zoned path
+  (`registry-work-order-planting.ts` ~2185-2320) share the same gate and
+  settlement order.
 
-**Live caller chain:** `registry/field-work.ts#fieldWorkToolEntries` `:363` →
-`createPlantingWorkOrder`; `registry/crop-animal-expansion.ts:949` → same. `lat.md/scheduler.md#Work orders`
-documents that both planting paths persist settlement terms in `WorkOrderEffectData`.
+## Evidence from the seed-1 probe
 
-## Broken / missing for an AI agent
+`probes/probe-binding-seed.seed1.ts`:
 
-- None in the creation step itself. One caveat: `seedInventoryRequired` is true only when a catalog
-  is supplied **or** `seedInventoryConsumed !== null` (`:1572-1574`); a catalog-less direct caller
-  can create an order that later fails seed settlement in the scheduler. Model/dispatcher runs
-  always supply the catalog, so this is a library-only edge, not a public-tool defect.
-- The agent sees the gate result but the work-order observation
-  (`observe.ts#WorkOrderObservation`, `:1949-1972`) omits `effectData`/`seedSettled`; agent must
-  use `get_work_orders` (which returns raw orders, `registry/observe.ts:447-470`) to watch seed
-  status.
+- Scenario A (`plant_field` on a free farm, no implement configured):
+  `code: QUEUED`, `workOrderStatus: queued`, seed before/after 3600 → 3600;
+  `seedUntouchedByQueue: true`.
+- Scenario C (owner held by a till order): `plant_field` → `QUEUED`, seed
+  3600 → 3600 while queued.
+- Scenario B (implement configured, operator free): the same call binds
+  immediately (`status: active`) and consumes seed once (`3600 → 0`), with a
+  balancing `Crop seed expense` posting.
 
-## Fix
+## What is broken or missing
 
-No fix needed for seed-neutrality. Optionally include a `seedSettlement` readout
-(`required`/`settled`/`pending`) in `WorkOrderObservation` so an agent can perform the
-"creation vs activation" inventory check from the compact observation alone.
+- **Wrong queue reason (F2):** when the farm has free crew and machines but no
+  configured implement attachment, `plant_field` returns
+  `queuedReason: 'phase_capacity'` and `enablingTool: 'activate_work_order'`.
+  The true cause is `NO_CAPABLE_EQUIPMENT`; the advice is a no-op (see
+  [05](05-activation-gate.md)).
+- **Dropped attachment argument (F3):** the public `plant_field` description
+  says "Pass machine_id and operator to bind exactly those resources", but it
+  does not say an implement must be attached, and a caller-supplied
+  `attachmentId` is not forwarded to `activateOperationWorkOrder` (probe D →
+  `NO_CAPABLE_EQUIPMENT`).
+- **Seed order partial fill (F4):** `order_input` fills a seed order at the
+  supplier standing factor — a neutral supplier record yields the published 0.9
+  (`supplierStandingFactor = supplierScore / 100`,
+  `src/farmbench/engine/input-market.ts` ~680-696): a 3600 lb request delivered
+  3240 lb (`PARTIAL_FILL`), and `plant_field` then refused with
+  `INSUFFICIENT_INVENTORY` (`requiredQuantity: 3600, availableQuantity: 3240`),
+  registering no work order. The tool description does not warn about the
+  reputation-scaled fill.
+
+## Verdict
+
+**Works for seed neutrality; agent-facing defects in queue reason, attachment
+binding and seed fill.** `source-verified`, `runtime-probed`.
+

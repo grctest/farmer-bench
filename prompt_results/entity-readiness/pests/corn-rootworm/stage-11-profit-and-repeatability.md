@@ -1,45 +1,37 @@
 # Stage 11 — Profit, invariants and repeatability
 
-**Verdict: Not verifiable.** No fixed-seed dispatcher/daily-driver probe was authorized and none was run; a source-only audit can establish the defects above but cannot claim that a 365-day rootworm season reaches a profitable terminal state. No rootworm-specific treated-vs-untreated economics lane exists.
+## Scope
 
-## Persona / configuration for this stage
-
-Seed `3`, ruleset `realism_v1`, standard opening, 365-day / 1,460-tick horizon. Declared for reproducibility only; **runtime behaviour was not re-probed** (no dispatcher probe, no tests, no live provider).
-
-## Complete trace (static)
-
-- **Public tool/action + schema.** Full tool surface via `registry.ts#availableToolsForState`/`#providerVisibleTools`/`#exportToolSchemas`; `invokeTool` dispatch. `[S]`
-- **Registration / availability.** Duplicate names throw at construction; `enablingToolCoverageReport` validates notice/alert tool references against provider-visible names. `[S]`
-- **Handler / engine mutation.** The 365-day loop is `runTick` over the standard system set with exact order assertion (`tick.ts#runTick:83–119`, `#assertSameSystemSet`, `#validateSystemOrder`). Agronomy (pest pressure), crop completion (harvest lot), finance Night (`finance-system.ts#createFinanceSystem`) and scheduler (`scheduler/index.ts#runScheduler`) all run in that order. `[S]`
-- **Scheduler / Night.** `finance-night.md` documents the fixed ledger-posting order; `settleAgronomyCharges` and harvest completion post at Night; `terminalSettlementPosting` applies forced-liquidation payouts only (`season/attempt.ts`). `[S]`
-- **Persisted state / invariants.** `assertStateInvariants` every day-phase (`tick.ts:117`), `assertSummaryInvariants` every tick (109), `assertHarvestSummaryState` from `state/invariants.ts`, `assertNoticeStableIdReemission` under the summary gate. `state/invariants.ts:714` validates resistance; `1185` validates pest quality sums. `[S]`
-- **Observation / alert.** `buildObservation` publishes pressure, alerts and explain blocks each observation. `[S]`
-- **Ledger / NAV.** `scoreFarmRun` (`scoring.ts:1291+`) scores opening vs terminal on policy basis, always returning both holding and forced-liquidation NAV; lot `valueCents` sums into NAV (`scoring.ts:773`); `computeNav`/`forcedLiquidationNav` with `FORCED_LIQUIDATION_HAIRCUTS` for growing crops; `assertNavBreakdownReconciles`. `[S]`
-- **Exact source symbols.** `tick.ts#runTick:83–119`; `scoring.ts#scoreFarmRun:1291`, `#computeNav:1032`, `#forcedLiquidationNav`, `#reconcileNavBreakdown`; `state/invariants.ts#assertStateInvariants`; `finance-system.ts#createFinanceSystem`; `scheduler/index.ts#runScheduler`. `[S]`
-
-## Profit reconciliation (source-derived, not runtime)
-
-- Treatment cost: an insecticide spray on corn resolves `treatmentProfileForGuild(guild='insect')` → `corn_rootworm` and charges `2,600 × acres` cents once per completed order (`agronomy.ts:832–835`, `#weedCompletionCharges`). `[S]`
-- Yield/grade saved: **zero attributable to rootworm** because the insect channel never binds quality (CRW-01) and the treatment efficacy is never applied to the settled quality branch (CRW-03). The lot's pest `valueFactor` is 1 on dry corn and never uses the rootworm profile on wet corn (Stage 6). `[S]`
-- Resistance carryover: per-mode factor persists via completed work orders across the year boundary (`fieldMoaResistance`, `#priorYearSpraysByMode`), but the rootworm-specific economic consequence is absent (Stage 7). `[S]`
-- Season 2 on `corn`/`corn_early`: pressure and resistance are derived from persisted seed/field/crop history and work orders, so they are structurally repeatable, but the same profile-shadowing defects recur. `[S]`
-
-**Separate technical-support result:** partially supported — the season engine, invariants and settlement scaffolding are live; the entity's core loop is broken by CRW-01/02/03.
-
-**Separate economic result:** not established — cost is charged, benefit is not credited; no fixed-seed lens proves profitability. `[S]` for the code facts, **not verifiable** for runtime profit.
+Reconcile a fixed-seed 365-day season with `corn_rootworm` pressure through scouting, 2,600¢/acre treatment, yield/grade saved vs loss taken, and resistance carryover; repeat a second season on corn / corn_early to prove pressure and resistance state persist and `assertStateInvariants` holds. Report technical support and economics separately.
 
 ## Evidence matrix
 
-| Gate | Evidence | Class | Result |
-|---|---|---|---|
-| Fixed-seed 365-day reachability | `tick.ts#runTick`, `systems.ts#createStandardSystems` | S | Structural only; not probed |
-| Invariants survive tick/year | `tick.ts:109–118`; `state/invariants.ts` | S | Pass (static) |
-| Scoring includes lot/NAV | `scoring.ts:773, 1291+` | S | Pass |
-| Resistance/pressure persist season 2 | `agronomy.ts#fieldMoaResistance`; work-order history | S | Pass (derived) |
-| Rootworm treated-vs-untreated economics | none (no lens) | S | **Gap (CRW-06)** |
-| Runtime terminal state | none | — | Not verifiable |
+| Gate | Detail | Evidence |
+|---|---|---|
+| Persistence across tick | `cropQuality.pestQuality` / `settledPestProfileId` written each Night; `cumulativeQuality`/`qualityHistory` live on the stand; resistance is rebuilt from persisted `workOrders` | `agronomy.ts:2066, 2105-2112`; `phenology.ts:867`; `agronomy.ts:645-756` | `source-verified` |
+| Persistence across year | `priorYearSpraysByMode` carries resistance of completed sprays; `isActiveBeneficialRelease` winter-kills beneficials; `profiledForCropState` crop-gates a persisted id | `agronomy.ts:535-571`; `beneficials.ts:70-80`; `pests.ts:517-568` | `source-verified` |
+| Invariants | `runTick` calls `assertSummaryInvariants` every tick and `assertStateInvariants` on the Night/validate cadence; `assertFieldChemicalState` bounds resistance 0..1 and weed seedbank/carryover | `tick.ts:88-124`; `invariants.ts:745-768` | `source-verified` |
+| NAV | `scoreFarmRun` (`scoring.ts:1408`) folds terminal states through `computeNav`/forced liquidation; harvested lots carry the pest value factor in `valueCentsPerUnit` | `scoring.ts:1408-1450`; `crop-completion-harvest.ts:1550-1553` | `source-verified` |
+| Second season | Fresh stand resets `cumulativeQuality` (`advanceCropStandTick`); persisted `settledPestProfileId` is replaced on the next Night tick of the new corn stand; resistance from prior-year sprays still applies | `phenology.ts:867`; `agronomy.ts:645-756, 2105-2112` | `source-verified` |
+| Economics | Not runtime-probed; static arithmetic (below) | source arithmetic | `source-verified` (arithmetic only) |
 
-## Regression scenarios
+## Static economics arithmetic (source-derived, not a probe)
 
-- **Positive (to be run only with authorization):** a fixed-seed 365-day corn-rootworm attempt scouts, treats an above-threshold outbreak, harvests, and shows a positive cash/NAV delta versus an untreated control with the same seed.
-- **Negative:** the same paired run shows no rootworm-attributable delta in the current source (consistent with CRW-01/03), which would confirm the economic gap rather than a harness fault.
+Corn catalog value: `yield_ceiling 220 bu/ac × base_price 460¢/bu = 101,200¢/acre` (`src/farmbench/catalog/data/crops/corn.json`).
+
+- Advisory economic threshold: `2600 / (101200 × 0.25 × 0.75) = 0.137`. `pestTreatmentDecision` treats when pressure ≥ 0.137 and preventable loss > cost.
+- Live yield channel: `quality = max(0.75, 1 - pressure)`, `cumulativeQuality` weights pest at 0.15 (`CROP_STRESS_WEIGHTS.corn`), so yield ~ `potential × quality^0.15`. A clean spray resets quality toward 1.0 (floor 0.75 + (1 − 0.75) × sprayEfficacy, `agronomy.ts:1099-1113`).
+- Live break-even: `0.9375^0.15 − (1 − p)^0.15 = 2600 / (220 × 460) ≈ 0.0257` -> `p ≈ 0.21` (for p < 0.25); above the floor it is ~33$/acre vs 26$ cost.
+- Therefore the advisory threshold (0.137) is well below the realised break-even (~0.21) (F-03).
+
+Treatment cost is 2,600¢/acre from the profile, and the spray resets only the selected guild's pressure; the harvest value band uses the profile's 0.75 efficacy when `infectionPressure > 0` (F-02).
+
+## Verdict
+
+**Not runtime-probed.** Technical structure is present and state survives tick/phase/year boundaries with invariant enforcement. Economic viability is not established: a fixed-seed 365-day and second-season run were not executed (not authorized), and the static arithmetic shows the advisory threshold and realised loss disagree.
+
+## Findings
+
+- F-03 (Medium): threshold vs realised-loss calibration.
+- F-02 (Medium): harvest settlement coupling for insect pest value.
+- F-04, F-01: affect the economic readouts (forecast alert; zone parity).

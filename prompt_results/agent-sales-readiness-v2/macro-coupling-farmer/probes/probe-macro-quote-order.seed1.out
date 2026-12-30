@@ -1,0 +1,105 @@
+{
+  "clock": {
+    "yearIndex": 0,
+    "day": 7,
+    "phase": "morning"
+  },
+  "marketClose": {
+    "cornPrice": 475,
+    "cornBase": 460,
+    "expectedMove": 3.26
+  },
+  "quotes": [
+    {
+      "productId": "fertilizer-n",
+      "basePriceCents": 55,
+      "unitPriceCents": 56,
+      "priceIndexId": "fertilizer",
+      "commodityMovePct": 3.26,
+      "betaCommodity": 0.35,
+      "betaEnergy": 0.25,
+      "energyMovePct": 0,
+      "supplierStandingPriceMultiplier": 1,
+      "priceShockApplied": false
+    },
+    {
+      "productId": "diesel",
+      "basePriceCents": 120,
+      "unitPriceCents": 150,
+      "priceIndexId": "diesel",
+      "commodityMovePct": 3.26,
+      "betaCommodity": 0.1,
+      "betaEnergy": 0.6,
+      "energyMovePct": 0,
+      "supplierStandingPriceMultiplier": 1,
+      "priceShockApplied": true
+    },
+    {
+      "productId": "herbicide-broadleaf",
+      "basePriceCents": 1850,
+      "unitPriceCents": 1862,
+      "priceIndexId": "chemical",
+      "commodityMovePct": 3.26,
+      "betaCommodity": 0.2,
+      "betaEnergy": 0.15,
+      "energyMovePct": 0,
+      "supplierStandingPriceMultiplier": 1,
+      "priceShockApplied": false
+    }
+  ],
+  "orders": {
+    "fertilizer": {
+      "code": "PARTIAL_FILL",
+      "unitPriceCents": 56,
+      "commodityMovePct": 3.26,
+      "betaCommodity": 0.35,
+      "betaEnergy": 0.25,
+      "energyMovePct": 0,
+      "costCents": 45360,
+      "grossCostCents": 50400,
+      "discountCents": 5040,
+      "fulfilledQuantity": 900,
+      "priceShockApplied": false
+    },
+    "diesel": {
+      "code": "PARTIAL_FILL",
+      "unitPriceCents": 150,
+      "commodityMovePct": 3.26,
+      "costCents": 67650,
+      "fulfilledQuantity": 451,
+      "priceShockApplied": true
+    }
+  },
+  "cash": {
+    "before": 9852768,
+    "afterOrders": 9739758,
+    "cashDelta": -113010,
+    "expectedDebit": 113010
+  },
+  "nav": {
+    "before": 22052086,
+    "afterOrders": 22052086,
+    "afterDelivery": 22052512
+  },
+  "scheduled": [],
+  "deliveredLots": {
+    "fertilizer": [
+      {
+        "id": "L-PO-000048",
+        "quantity": 900,
+        "unit": "lb",
+        "valueCents": 45360,
+        "impliedUnitCents": 50
+      }
+    ],
+    "diesel": [
+      {
+        "id": "L-PO-000049",
+        "quantity": 451,
+        "unit": "L",
+        "valueCents": 67650,
+        "impliedUnitCents": 150
+      }
+    ]
+  }
+}

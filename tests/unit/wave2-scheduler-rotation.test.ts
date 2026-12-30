@@ -202,13 +202,13 @@ describe('one grain-temperature authority for the sales readout', () => {
     } = opening;
     const lot = {
       ...lotBase,
-      moisturePct: 24,
+      moisturePct: 26,
       wetHoldingHours: 24,
     };
     const state: FarmState = { ...base, inventory: [lot] };
     const preview = elevatorDockagePreview(state, lot);
     const expectedRisk =
-      (24 - 14) *
+      (26 - 14) *
       (PROVISIONAL_GRAIN_TEMPERATURE_C - 10) *
       24 *
       MYCOTOXIN_RISK_COEFFICIENT;

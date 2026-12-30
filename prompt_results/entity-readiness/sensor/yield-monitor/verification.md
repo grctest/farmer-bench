@@ -1,62 +1,94 @@
-# Verification record: yield monitor
+# Verification
 
-## Method and constraints
+Static re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No runtime probe was run; no test suite was executed.
 
-- Source-first static audit of the current codebase at `/workspace/farmer-bench`. No `bun test`, test harness, check chain, CI, or live model/provider call was run, per operator constraint.
-- The optional fixed-seed public-dispatcher probe was **skipped** (no operator authorization). **Runtime behavior was not re-probed.** No claim in this folder is labelled `runtime-probed`.
-- Prior audit files in this folder were read only as historical leads; current findings were re-derived from source before consulting them.
-- Labels: **source-verified** for all current statements; **historical** only for prior-audit caveats; **committed-artifact** not used as proof; **runtime-probed** none.
+## Method
 
-## Evidence frame
+- Evidence classes: `source-verified` for every source claim; `committed-artifact` where a checked-in test encodes the assertion; no `runtime-probed` claims.
+- Every anchor named by `prompts/plan-prompt/sensor-04-yield-monitor.md` plus the post-remediation symbol list was checked for file presence, symbol presence, export status and identifier occurrence across `src/`.
+- The five-stage chain was traced from `TOOL_REGISTRY` through `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`, `invokeTool`, handler, engine mutation, Night, observation, ledger/scoring and invariants.
+- No `bun test`, full check chain or live model provider was run.
 
-- Fixed seed `1`, `standard` ruleset, default opening scenario, 365-day horizon (four phases/day). Recorded for reproducibility of the persona only; not executed and not used to assert profitability or runtime success.
+## Source symbol anchors
 
-## Source files and symbols inspected
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` | Evidence class |
+|---|---|---|---|---|---|
+| `src/farmbench/engine/info-sensors.ts#SENSOR_CATALOG` | yes | yes | yes | 14 | source-verified |
+| `src/farmbench/engine/info-sensors.ts#createInstalledSensor` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier` | yes | yes | yes | 7 | source-verified |
+| `src/farmbench/engine/info-sensors.ts#sensorResidualCents` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/engine/info-sensors.ts#publishedSensorNoiseMultiplier` | yes | yes | yes | 4 | source-verified |
+| `src/farmbench/engine/info-sensors.ts#duplicateActiveSensor` | yes | yes | yes | 3 | source-verified |
+| `src/farmbench/providers/prompt.ts#buildDayPrompt` | yes | yes | yes | 8 | source-verified |
+| `src/farmbench/tools/registry/info-economy.ts#infoEconomyToolEntries` | yes | yes | yes | 6 | source-verified |
+| `src/farmbench/engine/automation-assets.ts#sellAutomationAsset` | yes | yes | yes | 3 | source-verified |
 
-| File | Symbols / lines used |
+## Source files cited
+
+- `src/farmbench/engine/automation-assets.ts` — present
+- `src/farmbench/engine/info-sensors.ts` — present
+- `src/farmbench/engine/info-subscriptions.ts` — present
+- `src/farmbench/engine/observe-alerts.ts` — present
+- `src/farmbench/engine/observe.ts` — present
+- `src/farmbench/engine/scoring.ts` — present
+- `src/farmbench/engine/sensor-irrigation.ts` — present
+- `src/farmbench/engine/strip-trials.ts` — present
+- `src/farmbench/providers/prompt.ts` — present
+- `src/farmbench/tools/registry/info-advice.ts` — present
+- `src/farmbench/tools/registry/info-economy.ts` — present
+- `src/farmbench/tools/registry/field-work.ts` — present
+- `src/farmbench/catalog/data/sensors/sensors.json` — present
+
+## lat.md references
+
+| Reference | Resolved |
 |---|---|
-| `src/farmbench/engine/info-sensors.ts` | `SENSOR_CATALOG` :34-95 (yield_monitor :60-70), `publishedSensorNoiseMultiplier` :101-105, `publishedSensorLifetimeDays` :108-112, `sensorDefinition` :126-132, `sensorAppliesToField` :135-144, `createInstalledSensor` :147-171, `activeSensors` :174-187, `duplicateActiveSensor` :189-200, `sensorNoiseMultiplier` :203-220, `sensorKindsForFocus` :222-234, `scoutingSensorMultiplier` :237-249, `weatherSensorMultiplier` :251-257, `marketSensorMultiplier` :259-265, `sensorResidualCents` :272-284 |
-| `src/farmbench/engine/info-state.ts` | `SensorKind` :17-21, `InstalledSensor` :24-39, `ScoutingFocus` :60, `ScoutingObservation` :62-71 |
-| `src/farmbench/tools/registry/info-economy.ts` | `infoEconomyToolEntries` :271, `buy_sensor` :275-425, `get_sensors` :430-465, `scout_field_visit` :628-786, `run_strip_trial` :865-1055, `get_trial_results` :1061-1091; `MAX_SENSORS` :110; price/duplicate/cap/hours logic :297-402; strip-trial noise :979-991 |
-| `src/farmbench/tools/registry/info-records.ts` | `toSensorState` :28-39 (field_sensor + yield_monitor → `SensorState.kind='yield_monitor'` :38) |
-| `src/farmbench/tools/registry/field-work.ts` | `scout_field` :699, `scoutingSensorMultiplier('pest')` :844-859 |
-| `src/farmbench/engine/scouting.ts` | `createScoutingRecord` :251-273, `scoutingObservation` :189-239, stand values :182-183 |
-| `src/farmbench/engine/strip-trials.ts` | `trialYearResult` :441-528 (hidden truth :463-464, published means/CI :514-527), plot noise :465 |
-| `src/farmbench/engine/sensor-irrigation.ts` | `moistureNoiseMultiplier` :195-236 (kind filter :198-203, `publishedSensorNoiseMultiplier` :215), `sensorIrrigationAdvice` :239-268, `recalibrateSensor` :326+, :352 |
-| `src/farmbench/engine/scoring.ts` | import :22, `sensorCapitalCents` :361-381, NAV consumers :817/853/905/964/987/1067/1099/1395 |
-| `src/farmbench/tools/registry/info-common.ts` | `payCash` :55-82 (single ledger entry + cash recompute) |
-| `src/farmbench/engine/observe.ts` | advisory basis :877-906, info projection slice :4114-4167 |
-| `src/farmbench/tools/registry/observe.ts` | `weatherSensorMultiplier` consumer :540-543 |
-| `src/farmbench/tools/registry/info-advice.ts` | weather/market sensor multipliers :547-549 |
-| `src/farmbench/tools/registry.ts` | `TOOL_REGISTRY` :844-905, `TOOL_BY_NAME` uniqueness :907-917, `isAgentAdmitted` :962-964, `providerVisibleTools` :968-970, phase index :983-999, `availableToolsForState` :1054-1088, `exportToolSchemas` :1157+, `DRY_RUN_DOMAINS` :235-247, info-economy import :58 / spread :145 |
-| `src/farmbench/tools/registry-types.ts` | `stringArgAny` :220-231, `normalizeToolArgKeys` :354-402 |
-| `src/farmbench/runner/dispatcher.ts` | `invokeTool` :944-966, idempotency cache :950-951 |
-| `src/farmbench/runner/tool-validation.ts` | `CALLER_ATTESTATION_ARG_KEYS` :77-95, `callerAttestationIgnoredArgs` :102-105, `unsupportedToolArgs` :134-160, `validateToolArgs` :252-327 |
-| `src/farmbench/catalog/data/sensors/sensors.json` | yield_monitor row :31-53 |
-| `src/farmbench/catalog/sensors.ts` / `catalog/loader.ts` / `public/catalog.ts` | `loadSensorCatalog` :9-13, bundle load :273, public export :133; no live tool reads `context.catalog.sensors` |
-| `src/farmbench/engine/automation-assets.ts` | `sellAutomationAsset` :552+ (automation assets, not sensors) |
-| `src/farmbench/providers/prompt.ts` | `buildDayPrompt` — no sensor-specific section (source-verified absence) |
-| Design docs | `lat.md/information-programs.md#Sensors and subscriptions` :21-27; `lat.md/catalog-domains.md#Water, sensors, and contracts` :37-41; `lat.md/land-water.md` :83-104; `lat.md/crops.md#Yield and harvest` :54-60; root `README.md` |
+| `lat.md/tool-catalog.md` | yes |
+| `lat.md/tool-plumbing.md` | yes |
+| `lat.md/tools.md` | yes |
+| `lat.md/land-water.md` | yes |
+| `lat.md/information-programs.md#Sensors and subscriptions` | yes |
+| `lat.md/catalog-domains.md#Water, sensors, and contracts` | yes |
+| `lat.md/crops.md#Yield and harvest` | yes |
 
-## Verification checks and outcomes
+## Registration and dispatch checks
 
-| Check | Outcome (source-verified) |
+| Check | Result | Basis |
+|---|---|---|
+| Exactly one `buy_sensor` registration | yes — `info-economy.ts:273-426`, order 79, domain `observe`, phase `*` | source-verified |
+| Exactly one `get_sensors` registration | yes — `info-economy.ts:428-465`, order 79.5, domain `observe`, phase `*` | source-verified |
+| No placeholder / shadow registration | yes — `placeholder`/`agentSafe` unset, `TOOL_BY_NAME` throws on duplicates (`registry.ts:925-934`) | source-verified |
+| Spread into `TOOL_REGISTRY` | yes — `registry.ts:146` | source-verified |
+| Provider-visible admission | yes — `isAgentAdmitted` (`registry.ts:985-987`) | source-verified |
+| Phase availability | `*` accepted in every phase (`registry-types.ts:152-163`) | source-verified |
+| State/domain availability | no `available`/`prerequisite`; not in `LIVESTOCK_ONLY_TOOLS` | source-verified |
+| Validation boundary | `validationSchemaFor('observe', true)` for the mutation; alias-expanded schema for the read | source-verified |
+| Caller-forged price rejected | no price key is read by the handler; only catalog `costCents` is debited (`info-economy.ts:367`) | source-verified |
+| Caller-forged id rejected | `sensorDefinition` throws → `UNKNOWN_ID` + available list (`:284-296`) | source-verified |
+| Duplicate guard | one active unit per sensor+field; `quantity > 1` rejected (`:339-358`) | source-verified |
+| Cap | 40 active sensors; expired excluded (`:336,360`) | source-verified |
+
+## Static arithmetic checks (source-derived)
+
+| Claim | Derivation |
 |---|---|
-| Exactly one registry entry per entity tool | `buy_sensor`, `get_sensors`, `scout_field_visit`, `run_strip_trial`, `get_trial_results` each appear once; uniqueness asserted at `registry.ts:911-914`. |
-| Exported schema admits aliases/alternatives | Generated schemas + `normalizeToolArgKeys` mirror snake_case to camelCase; `stringArgAny` reads each spelling; closed provider schemas (`additionalProperties: false`). |
-| No caller-forged price/id settled | Id via `sensorDefinition` throw → `UNKNOWN_ID`; price always `sensor.costCents * quantity`; caller price keys rejected/echoed (`tool-validation.ts`). |
-| One field-bound install, duplicates refused | Field lookup + `sensorAppliesToField` + `duplicateActiveSensor` + explicit `quantity > 1` refusal; unique id from sensor count. |
-| Noise derived from published accuracy | `publishedSensorNoiseMultiplier` / installed `noiseMultiplier` (0.6) used by scouting, strip trials, weather, and (for accepted kinds) irrigation advice. |
-| Hidden yield never leaks | `strip-trials.ts` hidden `trueYieldA/B` not published; scouting publishes noisy values + bands; `observe.ts` info slice labelled advisory, `settlementInput: false`. |
-| View reaches agent | Via `get_sensors`, `scout_field_visit`, `run_strip_trial`, `get_trial_results`, `get_scouting_history` tool results and the observation `info` slice; not via `buildDayPrompt`. |
-| One purchase expense / one NAV residual | Single `payCash` ledger pair; `scoring.ts#sensorCapitalCents` 42,000c by `sensorId`, zero at expiry; `get_sensors.residualBySensorId` agrees. |
-| Canonical yield unaffected | No sensor read in `engine/yield.ts`, `engine/harvest.ts`, `engine/crop-completion*.ts`, or harvest settlement paths. |
-| Persistence across boundaries | `infoNetwork.sensors` + `state.sensors` mirrors; expiry absolute-day; cap/duplicate use `activeSensors` so expired units are replaced, not leaked. |
-| 365-day terminal-state reachability | **Not verified** — no runtime probe/test run. Static guard paths (insufficient funds, hours, duplicates, cap) fail non-destructively. |
+| Yield monitor cost | `costCents: 420_00` = 42,000¢ (`info-sensors.ts:63`) |
+| Single-monitor noise | `noiseMultiplier: 0.6`, above the 0.15 floor (`:67`, `:219`) |
+| Strip-trial plot error | `plotError = 0.08 × trial.noiseMultiplier` (`strip-trials.ts:465`) → 0.048 with monitor vs 0.08 without |
+| CI half-width scaling | `standardError = sampleSD / sqrt(replicates)`; plot SD ∝ plotError ⇒ 80% CI half-width 0.60× baseline (`strip-trials.ts:508-528`) |
+| Monitor lifetime | `addInfoDays(installedAt, 3650)` (`info-sensors.ts:157-158`; `info-state.ts:325-334`); no expiry within a 365-day run |
+| NAV neutrality | purchase: cash −42,000, `sensorCapitalCents` +42,000 while live (`scoring.ts:389-406`) ⇒ ΔNAV 0 |
+| Opening affordability | 42,000¢ vs 10,000,000¢ opening cash (`scenario.ts:80`) |
 
-## Limits
+## What was not verified
 
-- No fixed-seed dispatcher run: cannot claim any tool path *succeeds* at runtime, cannot confirm a 365-day run reaches terminal state without harness faults, and cannot establish economic viability beyond the source-derived price/residual arithmetic.
-- No LLM/provider call: prompt-facing observability is assessed from `buildDayPrompt`/`buildObservation` source, not from a rendered prompt.
-- Source-derived arithmetic proves the strip-trial and per-pass wiring gap and the NAV-neutral residual; it does not prove runtime success.
-- Prior commit-dated artifacts are not treated as proof of current behavior.
+- No fixed-seed dispatcher probe was executed, so no claim is made that a specific `buy_sensor`/`run_strip_trial`/`get_trial_results` call returns `OK` at runtime; the success claims are source-derived.
+- No 365-day terminal-state run was made; economic viability (expected value of one more confident variety season vs 42,000¢ + 2 h) is not established.
+- Behaviour of the game dashboard rendering of the bundled catalog was not exercised; YM-05 is proven from the two data sources, not from a rendered screen.
+
+## Summary
+
+- Anchors checked: 9; missing: 0; zero-caller: 0; unexported: 0
+- `lat.md` references unresolved: 0
+- Registrations checked: 2 (`buy_sensor`, `get_sensors`); duplicates/placeholders: 0
+- Runtime probes: 0

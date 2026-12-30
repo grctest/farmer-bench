@@ -1,33 +1,60 @@
-# Hunting-lease / conservation-easement farmer — agent sales-readiness audit
+# The hunting-lease-easement farmer — sales-readiness audit
 
-- **Prompt:** `prompts/sales-prompts/67-hunting-lease-easement-farmer.md`
-- **Codebase:** `/workspace/farmer-bench` (FarmBench, `realism_v1`)
-- **Persona:** an AI agent running one 365-day season on a narrow land-enterprise revenue stream at a fixed seed (probes on seed `1`; persona lens on seed `3`).
-- **Lens:** annual conservation easements and hunting leases pay into named ledger accounts, remove acres from cropping, enforce duty days and claw back on early exit. Is land-enterprise income a real enterprise or a flat cash grant?
-- **Method:** docs first (`lat.md` non-test docs + `README.md`), then code tracing with live-caller checks, plus lightweight fixed-seed probes (no test suite was run).
+Audit of `prompts/sales-prompts/67-hunting-lease-easement-farmer.md`: annual conservation
+easements and hunting leases as a real land-income enterprise (named ledger accounts, acre
+removal, day-90/day-120 duties, early-exit clawback).
+
+Re-derived from the current `src/` and `lat.md/` tree on 2026-12-30, with fixed-seed
+dispatcher probes on `--seed 1`.
 
 ## Verdict
 
-**The cash path is real; the enterprise is not.** Enrollment and termination post genuine, balanced ledger entries into `gov_payments`/`other_income` and cash, and the NAV memo bucket is correctly excluded from NAV. But acre removal is all-or-nothing and trivially bypassed (39.99 of 40 acres pays 259,935 cents while the field stays fully croppable), duties are zero-cost acknowledgements, the payment is a one-shot upfront grant with no recurrence, and the agent-facing surface is both underspecified (provider schemas omit `kind` and `enrollmentId`) and partly undiscoverable (`terminate_land_enterprise`, `honour_land_enterprise_duty` and `get_land_enterprise_status` never reach the 200-name text-prompt list; only `enroll_land_enterprise` survives).
+**Partially ready — the loop settles but the advertised on-ramp is a dead end.**
 
-## Stage documents
+- The economic core is real: enrolment credits `gov_payments` (easement) or `other_income`
+  (hunting lease) and debits `cash` in one keyed ledger posting, sets `field.enterpriseUse`,
+  posts a notice, and a fully committed field refuses `plant_field` with
+  `enablingTool: terminate_land_enterprise`. Termination claws back 20% (`52,000c` on a
+  `260,000c` easement), clears the field, and records a replay cycle.
+- **Blocker:** on a fresh seed-1 run the farm's only field (`F-001`, parcel
+  `home_place_40`) is a *leased* parcel whose seeded lease agreement carries no `parcelId`,
+  so `enroll_land_enterprise` returns `PRECONDITION_FAILED` pointing at `create_lease`,
+  and `create_lease` returns `ALREADY_HELD`. The only working unlock is a paid `buy_land`
+  buyout of `7,344,000c` out of `10,000,000c` starting cash.
+- Duty error paths (`UNKNOWN_DUTY`, `ALREADY_RESOLVED`, `DUTY_OVERDUE`) are unregistered
+  result codes and surface to the agent as `HARNESS_ERROR`.
+- Partial enrolment pays cash for acres that are **not** removed from cropping
+  (`ACRES_EXCEED_CROPPABLE` is dead code in production).
 
-| Stage | Document | One-line result |
-|---|---|---|
-| 1 Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Status exposes 2 bands, committed acres and day-90/120 duties, but terminate/status never reach the text prompt and honour only appears after enrollment. |
-| 2 Enrollment | [stage-2-enrollment.md](stage-2-enrollment.md) | Real ledger posting into `gov_payments`/`other_income`; `enterpriseUse` only on full enrollment; partial enrollment is a paid no-op. |
-| 3 Acre removal | [stage-3-acre-removal.md](stage-3-acre-removal.md) | Full enrollment skips agronomy; the partial-acre gate exists but has no live caller. |
-| 4 Termination | [stage-4-termination.md](stage-4-termination.md) | 0.2 clawback works; a breach plus termination claws back 40% while the cycle record shows 20%; breach alert names the wrong tool. |
-| 5 Outcome | [stage-5-outcome.md](stage-5-outcome.md) | Fixed-seed probe: NAV delta equals cash delta (no double count); the persona lens prices exactly the cash grant. |
+## Evidence classes
 
-Cross-cutting, severity-ranked findings with exact file/symbol fixes: [findings-and-fixes.md](findings-and-fixes.md).
+| Class | Meaning |
+|---|---|
+| `source-verified` | read in current `src/` / `lat.md/` on this pass |
+| `runtime-probed` | executed through the real dispatcher or engine on `--seed 1` |
+| `probe-gap` | intended to run, blocked by time/harness budget, recorded as a finding |
 
-## The loop in one paragraph
+## Report contents
 
-`enroll_land_enterprise` books a prorated annual payment (conservation easement 6,500 c/ac into `gov_payments`, hunting lease 2,500 c/ac into `other_income`), records a notice and one duty, and (only when the whole field is enrolled) stamps `field.enterpriseUse`, which makes `createAgronomySystem` skip the field and `plant_field` refuse. The duty must be acknowledged with `honour_land_enterprise_duty` before its due day (120/90). A missed duty is clawed back at Night by `advanceLandEnterpriseNight` (via the events system). `terminate_land_enterprise` frees the field and claws back 20% again, with cash-first and `accounts_payable` for the remainder. `get_land_enterprise_status` publishes bands, enrollments, duties, alerts, clawback previews and per-field croppable acres.
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-enrollment.md](stage-2-enrollment.md)
+- [stage-3-acre-removal.md](stage-3-acre-removal.md)
+- [stage-4-termination.md](stage-4-termination.md)
+- [stage-5-outcome.md](stage-5-outcome.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Evidence limits
+## Probes
 
-- No full-year run was executed: the operator forbids test-suite runs for compute reasons, and a 365-day realism-grid run is not a lightweight probe. Full-year claims are therefore code-path claims, and the fixed-seed probes below are partial (enrollment/termination at day 1, a synthetic day-121 Night, and the one-day v6 persona lens).
-- Probe scripts were temporary and are not shipped; their exact observations are quoted in the stage documents.
-- The committed reference year (`docs/reference/scripted-year-baseline.json`) never enrolls a land enterprise, so it gives no land-enterprise outcome evidence.
+- `probes/probe-hunting-lease-easement.seed1.ts` +
+  `probes/probe-hunting-lease-easement.seed1.output.jsonl` — full dispatcher loop
+  (orientation → tenure gate → buyout → enrolment → acre removal → duty → clawback).
+- `probes/probe-hunting-lease-breach.ts` + `...seed1.output.jsonl` — engine-level Night
+  sweep for the missed-duty breach and the year-end expiry sweep.
+- `probes/probe-hunting-lease-partial.ts` + `...seed1.output.jsonl` — partial enrolment
+  (39 of 40 acres) followed by a 40-acre planting order.
+
+## Scope
+
+Land-enterprise revenue only. Home life and succession are out of scope, as are the unrelated
+tech trees this lens does not touch.

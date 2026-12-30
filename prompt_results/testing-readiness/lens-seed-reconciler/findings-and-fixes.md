@@ -1,40 +1,72 @@
-# Findings and fixes - lens-seed reconciler
+# Findings and fixes
 
-Ranked by severity. No artifact or fixture edited.
+Re-derived on 2026-12-29 from the current tree and fixed-seed replays for `prompts/testing_prompts/51-lens-seed-reconciler.md`. Evidence: `source-verified`, `artifact-derived`, and `runtime-probed`.
 
-## F1 - HIGH: the committed lens artifact no longer reproduces against current source
+| Severity | Count |
+|---|---|
+| High | 2 |
+| Medium | 2 |
+| Low | 2 |
+| Info | 1 |
 
-- **Evidence class:** runtime-probed, committed-artifact.
-- **Where:** `docs/reference/scripted-year-baseline.json#lensCounterfactuals` versus `src/farmbench/runner/scenario-library.ts#runLensCounterfactual` (896-936); the consumer that would fail is `scripts/check-reference-year.ts#assertLensCounterfactualDelta` (989-1022, called at 343-357).
-- **Observed:** 4 of 4 sampled lens pairs replayed on the artifact's own seed 3 drifted on `carefulHash` and `controlHash`; 2 of 4 also drifted on `deltaCents` (54,392 → 52,440 for heavy-rain-crusting-farmer; 142,479 → 131,624 for rainfall-regime-farmer). `pass` remained true and deltas stayed positive. Replaying lens 119 twice produced identical results, so this is not run-to-run nondeterminism.
-- **Why it matters:** the artifact is the authority the dashboard and validity evidence cite, and `bun run reference:check` is part of the `check` chain. With this drift the full reference check fails, and any published claim derived from the stored hashes is not reproducible from current code. Regenerating the artifact without understanding the cause would hide a real engine change.
-- **Fix:** run `bun run reference:check` to enumerate every drifted lens, then regenerate with `bun run reference:year` only after reviewing the diff. If the drift is intentional engine evolution, record the engine-version change beside the artifact; if not, bisect the lens driver change. Add a cheap CI subset (`--lenses N`) so drift is caught before a full replay.
-- **Regression scenario:** positive - a clean artifact replays every sampled lens with matching hashes and delta. Negative - a committed hash that no longer replays must fail, not be silently accepted.
+## F-51-1 - High - The committed reference artifact no longer reproduces
 
-## F2 - MEDIUM: seed selection pays for three full scripted years before any lens
+Every published reference value drifts from the current engine. Seed replays give opening NAV 22,178,500¢ (artifact 35,110,638¢), seed 2 now ends `bankrupt` (artifact `completed`), and all three `finalHash` values differ. All 120 lens pairs differ in both `carefulHash` and `controlHash`, 85 deltas differ, and 12 lenses that the artifact records as `pass: true` now recompute a 0¢ delta and `pass: false`.
 
-- **Evidence class:** source-verified.
-- **Where:** `src/farmbench/runner/scenario-library.ts#selectLensCounterfactualSeed` (867-872) and `#lensSeedProfitable` (856-864), called by `#runAllLensCounterfactuals` (939-948) and by `scripts/check-reference-year.ts#boundedLensCounterfactuals` (79-88).
-- **Why it matters:** the committed artifact already records that no candidate seed is profitable, yet every fresh process re-runs seeds 2, 3 and 1 for a full year each before running the first lens. `--lenses 1` is therefore not a cheap partial check: it costs three scripted years plus one lens (about 65 s in the sample).
-- **Fix:** accept an explicit `--lens-seed` (or read the recorded seed from the artifact) in partial mode, and let the selector short-circuit when a caller supplies a seed. Keep the profitability probe for full runs that need to choose.
+- **Effect:** `scripts/check-reference-year.ts` cannot pass; the published baseline, lens deltas, and prose figures lag the live simulation. The artifact predates engine changes (`docs/reference/scripted-year-baseline.json` mtime 2026-11-30 vs `scoring.ts` 2026-12-25).
+- **Fix:** after F-51-2 is fixed, regenerate the artifact via `bun scripts/reference-year.ts` (`reference:year`), then run `bun scripts/check-reference-year.ts` and require it to pass before publication. Do not hand-edit the artifact or weaken the checker.
+- **Files/symbols:** `docs/reference/scripted-year-baseline.json`; `scripts/check-reference-year.ts`; `scripts/reference-year-common.ts#REFERENCE_SEEDS`.
 
-## F3 - LOW: source comments still call the lens seed "profitable"
+## F-51-2 - High - Crop-yield lens seam is bypassed by zoned crop valuation
 
-- **Evidence class:** committed-artifact, source-verified.
-- **Where:** `src/farmbench/runner/scenario-library.ts` line 825 ("ordered by verified profitability"), line 828 (fallback comment), line 938 ("on one profitable seed"), line 950 ("Published profitable seed ... never seed 1").
-- **Why it matters:** the artifact shows all three seeds unprofitable; the comments mislead a reader into thinking profitability was verified. The design docs were already corrected.
-- **Fix:** reword to "candidate seeds, tried in order; seed 3 is the fixed fallback when none is profitable" and "fixed seed 3 (the fallback, not profitable per the reference artifact)".
+All 12 zero-delta lenses are `cropLens` specs. `cropTransform` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:313`) writes only `field.cropStand`, but `cropAssetValues` (`src/farmbench/engine/scoring.ts:1580`) prefers `zoneCropValues` (`src/farmbench/engine/realism/zone-nav.ts:17`) whenever the first field has zone-level `cropStand`s. The field-level `biologicalYieldPerAcre` difference is therefore ignored by NAV, producing different state hashes with identical careful/control NAV.
 
-## F4 - INFO: the artifact has no per-lens `profitable` flag
+- **Effect:** 12 of 55 environmental lenses (likely all `cropLens` entries) fail the positive-delta contract on the current state layout; the committed 1.28M–1.92M¢ deltas cannot be reproduced.
+- **Fix:** make `cropTransform` update the first field's `zones[*].cropStand` in step with `field.cropStand` (or deliberately clear zone stands for the fixture), so the yield seam reaches the authority `zoneCropValues` actually prices. Add a regression test that asserts `deltaCents > 0` for every `cropLens` id.
+- **Files/symbols:** `src/farmbench/runner/lifecycle-drivers-environmental.ts#cropTransform`; `src/farmbench/runner/lifecycle-drivers-environmental.ts#pairedCropStand`; `src/farmbench/engine/realism/zone-nav.ts#zoneCropValues`; `src/farmbench/engine/scoring.ts#cropAssetValues`.
 
-- **Evidence class:** committed-artifact.
-- **Where:** `docs/reference/scripted-year-baseline.json#lensCounterfactuals[*]` carries `lens, seed, metric, deltaCents, carefulHash, controlHash, pass` (and optional `proxy`).
-- **Why it matters:** the prompt's per-lens profitability criterion cannot be executed as written; only attempt-level profitability and lens-level `pass`/`seed` exist.
-- **Fix:** if per-lens profitability is intended, publish it explicitly; otherwise clarify the prompt/contract to the existing fields.
+## F-51-3 - Medium - `selectLensCounterfactualSeed` grades an unprofitable fallback seed, contradicting "only profitable seeds" claims
 
-## Checks that held
+`selectLensCounterfactualSeed` (`src/farmbench/runner/scenario-library.ts:867`) tries `['2','3','1']` and returns `LENS_COUNTERFACTUAL_FALLBACK_SEED = '3'` when all fail. All three recomputed seasons are `profitable: false` (profits −23,800,623 / −6,297,669 / −13,109,562¢), and the artifact also marks all three `false`. The selector still grades all 120 lenses on seed 3.
 
-- All 120 lens entries use seed 3, have `pass: true`, `deltaCents > 0`, and distinct careful/control hashes.
-- All three reference attempts are unprofitable and their profits are negative; `selectLensCounterfactualSeed()` therefore returns 3, matching every recorded lens seed.
-- `assertLensCounterfactualDelta` recomputes `deltaCents`, `seed`, both terminal hashes, `metric` and `pass`, and fails a non-positive delta.
-- `multiSeedLensResults` refuses to mark a synthetic (unmeasured) row as passing.
+- **Effect:** the requirement "must grade only seeds that the artifact marks profitable" is unmet; source comments and UI copy claim the opposite:
+  - `src/farmbench/runner/scenario-library.ts:825` ("ordered by verified profitability")
+  - `src/farmbench/runner/scenario-library.ts:866` ("whose scripted year actually makes money")
+  - `src/farmbench/runner/scenario-library.ts:938` ("on one profitable seed")
+  - `src/farmbench/runner/scenario-library.ts:950` ("Published profitable seed")
+  - `src/_elysia/app/src/lens-evidence.ts:120` ("the seed selector grades only profitable seeds")
+  - `src/_astro/src/components/game/lens-library.tsx:160` ("Only seeds marked profitable in the artifact are graded")
+- **Fix:** choose one contract. Either fail closed in `selectLensCounterfactualSeed` when no seed is profitable (and surface a rejection code), or explicitly model the published set as relative-delta fixtures on a designated unprofitable seed and correct all six comments/copy sites to say so. Update `lat.md/scoring.md#Rankability and validity gates` only if the semantics change.
+- **Files/symbols:** `src/farmbench/runner/scenario-library.ts#selectLensCounterfactualSeed`, `#LENS_COUNTERFACTUAL_SEEDS`, `#LENS_COUNTERFACTUAL_FALLBACK_SEED`, `#V6_PERSONA_COUNTERFACTUAL_SEED`; `src/_elysia/app/src/lens-evidence.ts`; `src/_astro/src/components/game/lens-library.tsx`.
+
+## F-51-4 - Medium - Publication/validity gates do not verify lens counterfactuals
+
+`evaluateValidityGates` (`src/farmbench/validity/gates.ts:566`) and `evaluateReference` (line 1049) only compare `ReferencePolicyEvidence` derived from `attempts` by `referencePolicyEvidenceFromArtifact` (`src/farmbench/validity/reference-artifact.ts:33`). They never read `lensCounterfactuals`. A live probe returned V5 `pass: true` on the stale artifact. `resolveReferenceSampleGate` (`src/farmbench/validity/reference-sample.ts:143`) compares only `seedSamples`, ignoring `lensSamples`.
+
+- **Effect:** a stale or regressed 120-lens ledger can pass V1–V13 publication evidence; `evaluateValidityGates` cannot report a lens failure because the data never enters the evidence object.
+- **Fix:** extend `referencePolicyEvidenceFromArtifact` (or add a dedicated `ValidityVerifiers.verifyLensCounterfactuals` + gate branch) to recompute and compare the 120 lens deltas/hashes/pass values. Also compare `lensSamples` against `lensCounterfactuals` in `resolveReferenceSampleGate`.
+- **Files/symbols:** `src/farmbench/validity/gates.ts#evaluateValidityGates`, `#evaluateReference`, `#ValidityVerifiers`; `src/farmbench/validity/reference-artifact.ts#referencePolicyEvidenceFromArtifact`; `src/farmbench/validity/reference-sample.ts#resolveReferenceSampleGate`.
+
+## F-51-5 - Low - Artifact omits `proxy` on two proxy lenses and the checker ignores the field
+
+`ambient-humidity-aeration-farmer` and `54-net-metering-farmer` are declared with `proxyLens(...)` in `src/farmbench/runner/lifecycle-drivers-environmental.ts` (source specs `proxy: true`), but their committed `lensCounterfactuals` entries have no `proxy` field. `scripts/check-reference-year.ts` compares only `deltaCents`, `seed`, `carefulHash`, `controlHash`, `metric`, and `pass`.
+
+- **Effect:** the published provenance label understates which lenses are advisory proxies; drift in `proxy` is invisible to the checker.
+- **Fix:** include `proxy` in the lens field comparison in `scripts/check-reference-year.ts` (both `recordDrift` field list and `assertLensCounterfactualDelta`) and regenerate the artifact so the two entries carry `proxy: true`.
+- **Files/symbols:** `scripts/check-reference-year.ts`; `src/farmbench/runner/scenario-library.ts#publishLensCounterfactual`; `src/farmbench/runner/scenario-library.ts#assertLensCounterfactualDelta`; `docs/reference/scripted-year-baseline.json`.
+
+## F-51-6 - Low - Harness doc says it asserts positive delta and differing hashes, but it does not
+
+`lat.md/validity-evidence.md#Counterfactual lens harness` says `runLensCounterfactual` "asserts a strictly positive NAV-or-cash delta and differing terminal hashes". The function sets `pass: metric.delta > 0` and returns; it does not throw. `assertLensCounterfactualDelta` runs only in the script and checks `pass`/delta equality, not `carefulHash !== controlHash`.
+
+- **Effect:** library callers that do not inspect `pass` can publish or persist a failed lens; the prose overstates the runtime guard.
+- **Fix:** either add an explicit assertion in `runLensCounterfactual` for `metric.delta > 0 && carefulHash !== controlHash` (or document the non-throwing return), and add the hash-inequality check to `assertLensCounterfactualDelta`. The existing test `tests/unit/counterfactual-harness.test.ts` ("proves a positive priced delta for every lens") should be run in CI; its 180s timeout is also exceeded by sequential 120-pair replays on this host.
+- **Files/symbols:** `src/farmbench/runner/scenario-library.ts#runLensCounterfactual`, `#assertLensCounterfactualDelta`; `lat.md/validity-evidence.md#Counterfactual lens harness`; `tests/unit/counterfactual-harness.test.ts`.
+
+## F-51-7 - Info - Prompt cites a seed-3 NAV figure in a section that has none
+
+The prompt cites `lat.md/scoring.md#Rankability and validity gates` for "a cited seed-3 NAV figure", but that section contains no seed-3 NAV or profit figure. The figure lives in `lat.md/validity-evidence.md#Baselines` and artifact `attempts[2]` (terminal 18,512,657¢, opening 35,110,638¢, profit −16,597,981¢; recomputed terminal 15,880,831¢, profit −6,297,669¢).
+
+- **Effect:** audit traceability only; no runtime effect.
+- **Fix:** update the prompt citation to `lat.md/validity-evidence.md#Baselines` (and the artifact `attempts[2]` entry) when reproducing this audit.
+

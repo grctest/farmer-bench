@@ -1,33 +1,218 @@
-# Findings and fixes — `cover_mix`
+# Cover-mix findings and fixes
 
-Severity key: **Critical** = core-loop blocker / state corruption / money mint;
-**High** = advertised capability dead, materially misleading, economically
-exploitable or major compliance gap; **Medium** = partial mechanic, hidden state or
-material agent friction; **Low** = localized schema/document/helper drift.
+All findings are **source-verified** on 2026-12-29 unless stated. No runtime probe was executed.
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money mint), **High** (advertised capability dead, materially misleading, economically exploitable, major compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low** (localized schema/document/helper drift).
 
-All findings are **source-verified** (current source read for this audit). No
-finding is based on a runtime probe or on the prior report alone.
+---
 
-| ID | Severity | Finding | Exact file/symbol fix | Positive / negative regression |
-|---|---|---|---|---|
-| **CM-01** | **Critical** | Cover-mix biomass can be converted into a saleable `hay` lot and sold for cash, bypassing the `cover_crop` no-sale rule. Chain: `manage_forage` `schedule` with `operation:'mow_forage', cropId:'cover_mix'` is accepted (`src/farmbench/tools/registry-work-order-forage.ts` lines 58–106; `src/farmbench/engine/forage.ts#isForageCropId`, `#forageSourceMatches`); `baleForage` mints `productId:'hay'`, `handlingClass:'forage'`, positive `valueCents`, `storageQuality.cropId:'cover_mix'` (`forage.ts#baleForage`, lines 1001–1239); `sell_forage` prices it at the hay catalog quote with `lotQualityPricingInputs` setting `cropId:'hay'` and no `basePriceCentsPerUnit`, so `settledLotPriceCents`' null-price refusal never fires (`src/farmbench/tools/registry/markets.ts#sell_forage`, lines 796–884; `src/farmbench/engine/market-sale-paths.ts#lotQualityPricingInputs`, `#settledLotPriceCents`, `#cropQualityRefusal`; `src/farmbench/engine/elevator.ts#buildSettlementTicket` has no crop guard; `src/farmbench/engine/state/invariants.ts#assertStateInvariants` has no cover rule). | In `src/farmbench/engine/forage.ts#forageCutBlockReason` and `#baleForage`, refuse a cut/bale whose `cropId`/`windrow.cropId` resolves to a catalog profile with `handling_class === 'cover_crop'` or `base_price === null`, code `UNSELLABLE_CROP`, no windrow/lot minted and no cash. In `src/farmbench/tools/registry/markets.ts#sell_forage`, resolve the provenance crop (`lot.storageQuality?.cropId`) against the catalog and, when it is a null-price/unsellable crop, pass `basePriceCentsPerUnit: null` to `settledLotPriceCents` (or return the refusal directly) so the lot pays 0 and is disclosed as refused. Add a matching invariant in `src/farmbench/engine/state/invariants.ts#assertStateInvariants` rejecting a hay lot whose `storageQuality.cropId` is a `cover_crop`. | **Positive:** alfalfa/clover hay still mows, bales and sells at the catalog price with quality factors intact. **Negative:** scheduling `mow_forage` on a `cover_mix` stand returns `UNSELLABLE_CROP`; a hand-forged `hay` lot carrying `storageQuality.cropId:'cover_mix'` is refused by `sell_forage` with `payableCents: 0` and no cash/ledger move. |
-| **CM-02** | **High** | The advertised interseed loop (`plant_intercrop` → `terminate_intercrop`) does not post the 5,000¢/ac soil-service credit and does not reduce weed pressure; its N credit is a flat 43 kg/ha independent of grown biomass. `terminateIntercrop` only writes soil N, residue and a termination stamp (`src/farmbench/engine/intercropping.ts#terminateIntercrop`, lines 426–475); the service credit lives solely in `src/farmbench/engine/crop-operations.ts#applyCoverTermination` (lines 1524–1570) gated on a whole-field `cropStand`, and `get_field_status`' bulletin is likewise gated on the stand (stage 7/8). | In `src/farmbench/engine/intercropping.ts#terminateIntercrop`, special-case `companionId === 'cover_mix'`: (a) post `${SOIL_SERVICE_CREDIT_MEMO}: ${field.id} year ${clock.yearIndex}` once per field-year (cash debit / `other_income` credit, guarded by the existing `serviceCreditPostedYearIndex` watermark and safe-integer checks used in `applyCoverTermination`), (b) multiply `field.weedSeedbank` by `src/farmbench/engine/soil.ts#residueFateWeedSeedbankFactor('returned')` (0.85), and (c) scale N by `field.forageKgHa / COVER_MIX_FULL_BIOMASS_KG_HA` using `crop.nitrogen_credit_lb_ac × 1.12085`, importing the catalog authority rather than a hard-coded 43. If the product decision is that interseed earns no service credit, instead make `get_intercrop_status` publish `serviceCreditCents: 0`, `weedPressureEffect: 0`, `economicLoop: 'n_credit_only'` and correct the `plant_intercrop`/`terminate_intercrop` tool descriptions. | **Positive:** an interseeded cover_mix terminated after adequate biomass posts exactly one 5,000¢/ac credit, applies weed suppression and an N credit proportional to biomass; a whole-field termination is unchanged. **Negative:** a second termination in the same field-year posts no second credit and no second N/weed effect; a clover/vetch intercrop never earns the cover service credit. |
-| **CM-03** | **Medium** | `get_field_status` publishes biomass, N-credit potential, stage, termination window (`days 60–151`) and next tool only when `field.cropStand?.cropId === 'cover_mix'` (`src/farmbench/tools/registry/observability.ts` lines 1122–1163). An interseeded cover_mix has `field.intercrop` and no `cropStand`, so the agent gets none of these; `get_intercrop_status` omits the termination window, service credit and GDD fraction. | In `src/farmbench/tools/registry/observability.ts#getFieldStatus`, widen the bulletin condition to `stand?.cropId === 'cover_mix' || field.intercrop?.companionId === 'cover_mix'`, source biomass from `field.forageKgHa` and fraction from `forageKgHa / COVER_MIX_FULL_BIOMASS_KG_HA`, derive stage via `coverMixStageForStand` when a stand exists else an age band from `INTERCROP_MIN_TERMINATION_AGE_DAYS`, and set `nextTool`/`enablingTool` to `terminate_intercrop` for the companion case. Mirror the same additions in `src/farmbench/tools/registry/intercropping.ts` status output. | **Positive:** an interseeded cover_mix field status includes forage, N-credit potential, stage, termination window and `terminate_intercrop` next tool. **Negative:** a field with no cover_mix stand and no cover_mix intercrop publishes no `coverMix` bulletin; a grain field is unchanged. |
-| **CM-04** | **Medium** | The +2% rotation quality and −0.05 weed-pressure carryover key only on `last === 'cover_mix'` in field history, ignoring biomass (`src/farmbench/engine/crop-quality.ts#refinedRotationQualityFactor` lines 667–672, `#rotationWeedPressure` lines 1763–1774). A failed, winterkilled or never-terminated cover still grants the full carryover, so the effects are not attributable to biomass grown. | In `crop-quality.ts`, gate both credits on the latest `cover_mix` history row having a positive scaled `yieldPerAcre` (the value `applyCoverTermination` writes as `38 × biomassFraction` and `terminateZoneCover` writes as the N credit); e.g. require `entry.cropId === 'cover_mix' && entry.yearIndex === latest && (entry.yieldPerAcre ?? 0) > 0` before applying `factor *= 1.02` and the `legumeBefore ? -0.05` term. | **Positive:** a terminated cover with real biomass grants +2%/−0.05 to the following crop; a poor stand grants a proportionally reduced credit if scaled. **Negative:** a planted-but-never-terminated or winterkilled cover leaves both factors neutral (1.0 / 0). |
-| **CM-05** | **Medium** | `plantIntercrop` sets `forageKgHa` to the full 6,178 kg/ha at planting (`src/farmbench/engine/intercropping.ts#plantIntercrop` lines 184–195 via `COVER_MIX_FULL_BIOMASS_KG_HA`); the companion has no growth curve, while a whole-field stand's biomass is rewritten daily from GDD (`src/farmbench/engine/agronomy.ts` lines 2057–2065). An agent can graze or terminate a 30-day-old intercrop and bank a full-biomass credit. | In `plantIntercrop`, initialize companion `forageKgHa` to a near-zero emergence value instead of the full constant; in `src/farmbench/engine/agronomy.ts`'s per-tick field pass, advance an active `cover_mix` intercrop's `forageKgHa` with the same thermal curve (`coverMixBiomassKgHa`-equivalent computed from `field.intercrop.plantedDay`/season GDD × `plantingFitness`), capped at `COVER_MIX_FULL_BIOMASS_KG_HA`, and keep the 800 kg/ha graze floor meaningful. | **Positive:** a mature autumn cover reaches ~6,178 kg/ha and passes the graze floor; a freshly planted cover fails `grazeCoverCrop` with the `MIN_COVER_FORAGE_KG_HA` reason. **Negative:** whole-field cover_mix stands and non-cover companions are bit-identical. |
-| **CM-06** | **Low** | The prompt/spec's "0 °C establishment gate" is not the planting soil-temperature gate: `src/farmbench/engine/timing-curves.ts#PLANTING_SLOPES.cover_mix.minSoilTempC = 4` (line 149) and `calibratedPlantingSoilTempGate` does not accept cover_mix (`CalibratedPlantingCropId`, line 278). 0 °C is real only as the catalog GDD base (`gddForDay`). | Set `minSoilTempC: 0` for `cover_mix` in `PLANTING_SLOPES` if 0 °C is the intended establishment gate; otherwise keep 4 °C and update `prompts/plan-prompt/crops-15-cover-mix.md` and the `get_crop_guide` bulletin to state "GDD base 0 °C; soil gate 4 °C (provisional)". Add cover_mix to a calibrated soil-gate table if the calibrated path is required. | **Positive:** the documented gate matches the germination gate used by `applyPlantCompletion`. **Negative:** a cold seedbed below the published gate reduces germination exactly as before; other crops' gates unchanged. |
-| **CM-07** | **Low** | Every cover_mix catalog provenance row (calendar, GDD, seeding, seed rate, yield, economics, nitrogen) is `estimate`/`low` and the three seed counts are provisional estimates (`cover_mix.json`; `src/farmbench/catalog/seed-populations.ts#SEED_COUNT_ROWS`). Carried over from prior audit CM-01; still open. | Replace the `estimate`/`low` rows with sourced values plus a `SOURCE_REGISTER`/`PROVISIONAL_REGISTER` entry, or publish the provisional register entry so the UI can label the values; keep `assertCanonicalGddUnits` and the population guard unchanged. | **Positive:** `get_crop_guide` shows a source/confidence for the blend and credits. **Negative:** a sourced replacement outside the accepted 1–5 M seeds/ac band is still rejected at catalog load. |
-| **CM-08** | **Low** | The 5,000¢/ac service credit is a flat catalog constant independent of measured biomass, while the N credit is biomass-scaled (`src/farmbench/engine/crop-operations.ts#applyCoverTermination` lines 1486–1504 vs 1529–1534). Design choice, but undocumented as such. | Either scale the posted credit by `biomassFraction` (using the same fraction as the N credit) or add an explicit `flatByDesign: true` / `basis: 'provisional_estimate'` note to the `get_crop_guide`/`get_field_status` coverMix bulletin and the catalog provenance. | **Positive:** the guide discloses that a poor stand earns the same 5,000¢/ac as a full stand (or a poor stand earns less if scaled). **Negative:** replay/duplicate termination still posts at most one credit per field-year. |
-| **CM-09** | **Medium** | Zoned-only cover termination omits the service credit: `applyCoverTermination` posts it only when `isCoverMix` (a whole-field `cropStand`), while `zonedCoverTerminationNitrogenKgHa` yields a positive zoned N credit for fields carrying cover_mix in zones and no whole-field stand (`src/farmbench/engine/crop-operations.ts#applyCoverTermination`, `#zonedCoverTerminationNitrogenKgHa`, `#terminateZoneCover` in `src/farmbench/engine/crop-zones.ts`). | In `applyCoverTermination`, compute an `isZonedCoverMix` flag when `zonedCredit > 0` and the targeted zones' `priorCropHistory`/`cropStand` name `cover_mix`, and run the same once-per-field-year service posting block for it; stamp `serviceCreditPostedYearIndex` on the field. Add a zoned-vs-whole-field parity regression. | **Positive:** terminating a zoned cover_mix posts the same single 5,000¢/ac credit as whole-field termination and the same per-zone N. **Negative:** a replayed zoned termination does not double-post; terminating a non-cover zoned stand posts nothing. |
-| **CM-10** | **Low** | Cover-mix replant economics are inert: `src/farmbench/engine/crop-completion.ts#applyPlantCompletion` builds `replantEconomics` with `expectedYieldPerAcre: crop.yield_ceiling?.quantity ?? 0` and `priceCentsPerUnit: crop.base_price?.amount_cents ?? 0` (lines 855–882), so a null-price cover always quotes zero. | In `replantEconomics`/the `REPLANT_REQUIRED` data, detect `yield_ceiling === null` (or `priceCentsPerUnit <= 0`) and return a `basis: 'n/a_ecological_crop'` record with remaining-season GDD and seed cost but no fabricated yield/price, rather than zeros that look like a priced quote. | **Positive:** a crusting loss on cover_mix shows GDD feasibility and seed cost with an explicit N/A economic basis. **Negative:** corn/soybean replant quotes keep their current priced values. |
+## F1 — High — Zoned `cover_mix` termination skips the 5,000 ¢/ac soil-service credit and uses a flat N credit
 
-## Not re-reported as new (historical / resolved)
+**Evidence (source-verified).**
+- `src/farmbench/engine/crop-operations.ts#applyCoverTermination` is the only producer of `postLedgerEntry(..., SOIL_SERVICE_CREDIT_MEMO, ...)`. Its guard `isCoverMix` is derived from `field.cropStand` (whole-field only).
+- The standard opening field carries two zones (`src/farmbench/engine/scenario.ts#buildOpeningStripZonesForField`, `attachRealismZonesToField`), and `plant_field` fans out per zone (`src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder`). On termination, `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (`case 'terminate_cover'`) calls `terminateZoneCover` only: it writes `priorCropHistory` and returns; no ledger posting, no soil-N write from the zone commit.
+- `applyFieldOperationCompletion` still runs for zoned `terminate_cover` (operation is not in `ZONE_COMMITTABLE_OPS`), but `field.cropStand` is `undefined`, so `wholeFieldCover`/`isCoverMix` are false: `zonedCoverTerminationNitrogenKgHa` averages the flat 38 lb/ac credit and the service-credit block is skipped. Zone rotation/weed effects are written per zone only.
 
-- The prior audit's three Low findings are superseded or retained as CM-07/CM-08;
-  its "zoned parity not verified" lead is now source-verified as CM-09.
-- Items explicitly listed as resolved in the prompt's implementation notes
-  (`waterStressKyDiagnostics` wiring, caller-controlled sale pricing, work orders
-  binding before seed consumption, `MULCH_BONUS_CROPS`, correct grain-handling
-  profile, live service-credit/N/quality/weed effects, no grain lot for cover
-  crops) were checked where applicable and are not reopened. The forage bypass
-  (CM-01) is a **new** outlet defect, not a reopening of the grain-lot guard.
+**Impact.** In the default opening scenario the headline 5,000 ¢/ac ecological credit is never booked, and the N credit is not biomass-scaled.
+
+**Fix.**
+- Move the service-credit + biomass-scaled N posting into a shared helper keyed on the zone's `cropStand` (mirror the `serviceCreditPostedYearIndex` / `withFieldHistoryOncePerCropYear` one-shot watermark), and invoke it from `applyZoneDECommit` `case 'terminate_cover'` for the full field once all target zones are terminated. Alternatively route zoned termination through `applyCoverTermination` with a zone-derived `biomassFraction`.
+- Use `coverMixBiomassKgHa(zone.cropStand)` (or the zone's stored biomass) instead of the flat `COVER_MIX_NITROGEN_CREDIT_LB_AC` in `zonedCoverTerminationNitrogenKgHa`.
+
+**Regression scenarios.**
+- Positive: zoned field, plant `cover_mix`, advance to biomass, `terminate_crop`; expect `cash` + 5,000 × field.acres once, `other_income` memo present once, soil N credit > 0.
+- Negative: terminate a second time / terminate the same field-year; expect no second posting and `serviceCreditPostedYearIndex` unchanged; assert `soilServiceCreditCents(ledger) === 5000 * acres`.
+
+---
+
+## F2 — High — Soil-service credit is not gated by biomass, so a failed/zero-biomass stand still earns 5,000 ¢/ac
+
+**Evidence (source-verified).**
+- `applyCoverTermination` (`src/farmbench/engine/crop-operations.ts`) computes `biomassFraction` from `coverMixBiomassKgHa(stand)`, which returns 0 when `stage === 'failed'` (`src/farmbench/engine/phenology.ts#coverMixBiomassKgHa`).
+- The service-credit condition is only `isCoverMix && COVER_MIX_SERVICE_CREDIT_CENTS_AC > 0 && !coverCreditAlreadyPosted`. `biomassFraction === 0` still posts the full `COVER_MIX_SERVICE_CREDIT_CENTS_AC * field.acres`.
+
+**Impact.** Winterkill, failed establishment or day-after-planting termination still mints the full 5,000 ¢/ac cash credit and the `serviceCreditCents` score signal; failure paths do not reduce the credit, contradicting the "failure reduces the service credit" requirement.
+
+**Fix.** Gate the credit on `biomassFraction` (e.g. `creditedFraction = clamp01((biomassFraction - floor) / (1 - floor))`, zero on `stage === 'failed'`), or require a minimum `coverMixStageForStand` / biomass threshold before posting. Keep the one-shot watermark.
+
+**Regression scenarios.**
+- Positive: healthy biomass ≥ threshold → full 5,000 × acres posted once.
+- Negative: force `stage: 'failed'` (or biomass 0) → `terminate_crop` → cash and ledger unchanged, no `SOIL_SERVICE_CREDIT_MEMO`.
+
+---
+
+## F3 — Medium — `plant_intercrop` `cover_mix` companion has no growth curve, no field history, no service credit
+
+**Evidence (source-verified).**
+- `src/farmbench/engine/intercropping.ts#plantIntercrop` sets `forageKgHa: (field.forageKgHa ?? 0) + profile.forageKgHa` (6178 kg/ha) immediately at planting (`INTERCROP_PROFILES.cover_mix.forageKgHa = COVER_MIX_FULL_BIOMASS_KG_HA`).
+- `terminateIntercrop` applies a flat `profile.nitrogenCreditKgHa` (43 kg/ha), checks only `INTERCROP_MIN_TERMINATION_AGE_DAYS` (30) and writes `residueKgHa`; it does not write a `cover_mix` field-history row and does not post the service credit.
+
+**Impact.** The documented interseed seam never grows biomass, banks N regardless of biomass, and does not feed the +2 % rotation quality / −0.05 weed pressure (which read `fieldHistory` `last === 'cover_mix'`).
+
+**Fix.** Derive companion biomass from age/GDD (stepping `forageKgHa` in the agronomy tick), scale `terminateIntercrop` N by biomass fraction, append a `cover_mix` history record and reuse the service-credit helper with the same one-shot watermark.
+
+**Regression scenarios.**
+- Positive: `plant_intercrop companionId=cover_mix`, advance 60 days, `terminate_intercrop`; expect scaled N, history row, credit once.
+- Negative: terminate at day 31 with no growth → expect 0/reduced N, no service credit.
+
+---
+
+## F4 — Medium — `plant_field` `interseed` is a no-op and does not require a host crop
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry-work-order-planting.ts` (around line 756) only rejects `interseed: true` when `crop.planting.interseed_allowed !== true`; the flag is not carried into the work order and no host crop / understory check exists.
+- `interseed_allowed` is true only for `cover_mix` across the crop catalog (`src/farmbench/catalog/data/crops/*.json`), verified.
+
+**Impact.** "Interseeding into a cash crop" is not modelled; a caller can set `interseed: true` on an empty field and it behaves identically to a sole-crop planting.
+
+**Fix.** Either rename/remove the no-op flag from the whole-field plant schema, or implement it by requiring a standing host crop and delegating to `plantIntercrop`. Publish the real seam in `get_crop_guide`.
+
+**Regression scenarios.**
+- Positive: `plant_field cropId=cover_mix interseed=true` on a field with a standing host → companion created, host untouched.
+- Negative: on an empty field → `VALIDATION_ERROR`/`FIELD_OCCUPIED`, no state change.
+
+---
+
+## F5 — Medium — Zoned `cover_mix` is invisible in observation and has no termination alert
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry/observability.ts#get_field_status` (around line 1168) publishes the `coverMix` block only when `stand?.cropId === 'cover_mix'` from `field.cropStand`. Zoned stands live on `field.zones[].cropStand`; zone rows (around line 562) publish only `zoneId, acres, cropId, stage, yieldPotentialPct` (no biomass, no N-credit potential, no termination window).
+- `src/farmbench/engine/observe-alerts.ts` (around line 2328) emits `field:<id>:cover_ready` only for `field.intercrop` (the companion seam); there is no alert for a standing `cover_mix` crop stand.
+
+**Impact.** In the default zoned opening scenario the agent cannot see biomass, N-credit potential, stage (`coverMixStageForStand`) or the spring termination window from `get_field_status`, and receives no alert when the stand is ready to terminate.
+
+**Fix.** Add a zone-level `coverMix` block (biomass from `coverMixBiomassKgHa(zone.cropStand)`, N credit potential, `coverMixStageForStand`) to the `get_field_status` zone row; add a field-level alert when `coverMixStageForStand` enters `spring_regrowth` and `terminationWindow` is open.
+
+**Regression scenarios.**
+- Positive: zoned cover_mix field → `get_field_status` includes per-zone biomass + window; observation contains a `cover_ready`-style alert.
+- Negative: no cover in zones → no coverMix block, no alert.
+
+---
+
+## F6 — Medium — `cover_mix` has no `WATER_STRESS_KY` entry, so the ET-deficit drought path is neutral
+
+**Evidence (source-verified).**
+- `src/farmbench/engine/yield.ts#WATER_STRESS_KY` has no `cover_mix`; `waterStressCropIdFor('cover_mix')` returns `undefined`.
+- `src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics` returns `{ ky: 0, kyStageFallback: true }`; `etWaterQualityCounterfactual` returns `rainfedFactor = legacyWaterQuality` when `wsCrop === undefined`, so the calibrated ET-deficit overlay is bypassed. Only the legacy `waterStress(soil)` channel applies (`1 - waterStress(soil)`).
+
+**Impact.** Drought/ET stress for cover mixes is not priced through the documented Ky relation; the agent-facing Ky diagnostic reports 0, which is misleading for a drought-sensitive establishment.
+
+**Fix.** Add `cover_mix: { overall: <calibrated Ky> }` to `WATER_STRESS_KY` and map `cover_mix` in `waterStressCropIdFor`.
+
+**Regression scenarios.**
+- Positive: cover_mix stand under ET deficit → `etWaterQualityFactor < 1`; `waterStressKyDiagnostics` returns `ky > 0`.
+- Negative: irrigated counterfactual ≥ rainfed factor; no change for other crops.
+
+---
+
+## F7 — Medium — `plant_field` charges 0 seed cost for `cover_mix` without seed inventory
+
+**Evidence (source-verified).**
+- `src/farmbench/engine/crop-valuation.ts#provisionalCropSeedCostCents` prices `annualYieldPerAcre * referencePriceCentsPerUnit * acres * pop * 10%`. For `cover_mix`, `yield_ceiling` and `base_price` are null → 0.
+- `resolveSeedInventory` returns `seedInventoryConsumed` only when matching `seed-cover_mix` lots exist; otherwise `seedCostCents = 0`. Meanwhile `plant_intercrop` `cover_mix` charges `4,600 ¢/ac` (`INTERCROP_PROFILES.cover_mix.seedCostCentsPerAcre`). `seed-cover_mix` exists in `catalog/data/products/seed.json` at 95 ¢/lb.
+
+**Impact.** The 70/16/7 blend is free when planted as a crop unless the agent pre-bought seed; inconsistent with the 4,600 ¢/ac companion seam and makes the service credit look more profitable than it is.
+
+**Fix.** Add a published seed cost per acre to `cover_mix.json` (or derive from the seed SKU price × 93 lb/ac) and use it in `provisionalCropSeedCostCents` / planting when no inventory exists.
+
+**Regression scenarios.**
+- Positive: `plant_field cropId=cover_mix` with no seed inventory → cash debited by blend cost per acre.
+- Negative: with seed inventory → inventory consumed and cash unchanged beyond fees.
+
+---
+
+## F8 — Medium (harness-crash lead) — Zoned harvest lacks the `UNPRICED_CROP` guard for cover mixes
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry-work-order-harvest.ts#createZonedHarvestWorkOrder` never checks `crop.base_price === null`; it only requires `isZoneHarvestReady` (`planHarvestFanout`). The whole-field path does refuse `UNPRICED_CROP` (around line 267).
+- On completion, `src/farmbench/engine/crop-zones.ts#harvestZone` throws `UNSELLABLE_CROP` for `stand.cropId === 'cover_mix'`, and `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` rethrows (`zone commit failed ...`). The zone-commit call site in `src/farmbench/engine/scheduler/index.ts` (around line 1182) has no local catch, so the tick can fault.
+- A cover_mix stand reaches `mature` at `gdd >= 0.95 * 750` (`STAGE_GDD_FRACTIONS.mature`), reachable in a ≥730-day horizon.
+
+**Fix.** Add a `base_price === null` / `cover_mix` refusal to `createZonedHarvestWorkOrder` (mirror the whole-field `UNPRICED_CROP` gate) and wrap the zone-commit D/E dispatch in the same `failCropSettlement` catch used for whole-field completion.
+
+**Regression scenarios.**
+- Positive: zoned mature cover_mix `harvest_field` → `UNPRICED_CROP` (or `USE_TERMINATE_CROP`), no work order.
+- Negative: mature zoned cash crop still harvests normally.
+
+---
+
+## F9 — Medium — Residue fate ("returned" vs "removed") is advisory only
+
+**Evidence (source-verified).**
+- `src/farmbench/engine/soil.ts#residueFateCreditForBiomass` / `#residueFateNitrogenCreditKgHa` / `#residueFateWeedSeedbankFactor` exist and are threaded through `applyFieldOperationCompletion(..., residueFate?)`.
+- No caller passes a non-undefined `residueFate`: the scheduler calls `applyFieldOperationCompletion(next, order, clock, seed, forageQuality)` (5 args); the `terminate_crop` tool has no residue-fate argument and no `bale_straw`-style path produces one for cover biomass.
+
+**Impact.** "Leaving residue on the surface" vs "removing it" cannot change N mineralisation or weed pressure; the prompt's worst-practice branch is not modelled.
+
+**Fix.** Expose `residueFate` on the `terminate_crop` order (`effectData.residueFate`) and thread it into `applyFieldOperationCompletion`; derive it from a bale/straw operation where one exists.
+
+**Regression scenarios.**
+- Positive: `terminate_crop residueFate=removed` → N credit 0, weed seedbank factor 1.
+- Negative: default/returned → N credit > 0, seedbank × 0.85.
+
+---
+
+## F10 — Low — Fallback constant drift for cover_mix (base temp, legume N credit)
+
+**Evidence (source-verified).**
+- `src/farmbench/engine/crop-zones.ts#ZONE_GDD_BASE_C.cover_mix = 5` but catalog `cover_mix.json` `gdd.base_c = 0`; the zone path passes `catalogCrop.gdd.base_c` when the catalog is present, so the 5 is only a catalog-missing fallback.
+- `src/farmbench/engine/crop-zones.ts#LEGUME_N_CREDIT_LB_AC.cover_mix = 30` while the catalog `nitrogen_credit_lb_ac = 38`; `intercropping.ts` hard-codes 43 kg/ha (≈38 lb/ac).
+- `COVER_MIX_NITROGEN_CREDIT_LB_AC` is read from the catalog in `crop-operations.ts` (good); the zoned path ignores the catalog fraction.
+
+**Fix.** Derive `ZONE_GDD_BASE_C` / `LEGUME_N_CREDIT_LB_AC` from the catalog at module load, or align the literals with `cover_mix.json` (base 0, N credit 38 lb/ac).
+
+**Regression scenarios.**
+- Positive: zone GDD accrual matches whole-field for identical weather.
+- Negative: catalog missing → fallback matches catalog constants.
+
+---
+
+## F11 — Low — Species population not published in `get_field_status`
+
+**Evidence (source-verified).**
+- `src/farmbench/catalog/seed-populations.ts` has three `cover_mix` rows (rye 18,000, crimson_clover 60,000, oilseed_radish 25,000 seeds/lb) and `seedPopulationForCrop` sums to 2,395,000 planted / 1,437,000 final stand (band 1,000,000–5,000,000, accepted). `get_seed_population_guide` publishes only the summed planted/final figures; `get_field_status` publishes `establishmentBlockFor` (populationFactor, emerged/target plants) but no per-species counts.
+
+**Fix.** Add a `components` array (species, rate lb/ac, seeds/lb, seeds/ac) to the `coverMix` block.
+
+**Regression scenarios.**
+- Positive: `get_field_status` for a seeded cover_mix returns three component rows.
+- Negative: no cover stand → no block.
+
+---
+
+## F12 — Low — `get_crop_guide` publishes the grain stage ladder for cover_mix
+
+**Evidence (source-verified).**
+- `src/farmbench/tools/registry/observability.ts#get_crop_guide` `stages` maps `STAGE_GDD_FRACTIONS` (`planted, emergence, vegetative, flowering, grain_fill, mature`) for every crop, including `cover_mix`.
+- The actual cover-mix observation stages are `coverMixStageForStand` (`interseeded, emergence, vegetative_biomass, winter_dormancy, spring_regrowth, terminated`).
+
+**Fix.** For `cover_mix`, publish the cover-mix stage bands in the guide instead of the grain ladder.
+
+**Regression scenarios.**
+- Positive: `get_crop_guide crop=cover_mix` lists the six cover stages.
+- Negative: other crops still list the grain ladder.
+
+---
+
+## F13 — Low — `serviceCreditPostedYearIndex` is written but not validated; cover_mix history stores N credit in `yieldPerAcre`
+
+**Evidence (source-verified).**
+- `applyCoverTermination` sets `field.serviceCreditPostedYearIndex = completedClock.yearIndex`; `src/farmbench/engine/state/invariants.ts` has no check on it. The duplicate guard uses `hasHistoryRecordForCropYear(field.fieldHistory, 'cover_mix', year)`.
+- `withFieldHistoryOncePerCropYear(rest, 'cover_mix', year, round(38 * biomassFraction))` stores an N-credit lb/ac value in the history's `yieldPerAcre` slot (`src/farmbench/engine/crop-zones.ts#terminateZoneCover` does the same with 38).
+
+**Fix.** Add an invariant that `serviceCreditPostedYearIndex` is a non-negative integer ≤ current year and that a posted year has a matching ledger memo; store the N credit in a dedicated `nitrogenCreditLbAc` history field rather than `yieldPerAcre`.
+
+**Regression scenarios.**
+- Positive: posted credit year matches memo and survives rollover.
+- Negative: hand-crafted state with a posted year but no memo throws `TypeError` in `assertStateInvariants`.
+
+---
+
+## Resolved leads from the prompt's post-remediation notes
+
+These were re-checked in source and are **not** re-reported as open:
+
+- `waterStressKyDiagnostics` is live in observation/views/tools (`src/farmbench/engine/agronomy.ts#waterStressKyDiagnostics`, consumed by `observe-alerts.ts`, `observe-views.ts`, `registry/observability.ts`). Caveat: for `cover_mix` it reports ky 0 — see F6.
+- `settledLotPriceCents` is the single price authority (`src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents`); no caller price reaches cash for an unpriced crop.
+- `harvestToInventory` refuses `cover_crop` handling class / null base price (`UNSELLABLE_CROP`); `harvestZone` likewise refuses `cover_mix`.
+- `MULCH_BONUS_CROPS` lives in `timing-curves.ts` and is consumed at harvest.
+- The 5,000 ¢/ac service credit has a live ledger producer (`applyCoverTermination`) and a live score read (`soilServiceCreditCents`), and 38 lb/ac N + rotation quality/weed effects are live — but only on the whole-field route (F1/F2).

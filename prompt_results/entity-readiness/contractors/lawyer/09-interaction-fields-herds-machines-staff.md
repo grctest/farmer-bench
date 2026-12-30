@@ -1,46 +1,28 @@
-# Stage 9 — Interaction with fields, herds, machines and staff
+# 09 — Interaction with fields, herds, machines and staff
 
-**Stage verdict: Pass.** The lawyer binds no work order, machine, field or herd, has no capacity or labour prerequisite, and its only state effects are the consultation record, the fee posting/cash update and notices. It is a pure service purchase over persisted clock, cash and ledger state.
+**Stage result: Fully functional (isolated)** (source-verified; no runtime probe).
 
-Audit frame: seed `farmbench-lawyer-audit-2026` · ruleset `standard` · opening scenario: shipped default home-place farm · horizon 365 days. No runtime probe.
+The lawyer is a pure advisory purchase. It binds no work order, machine, field, herd, crew member or inventory lot, consumes no capacity or labour hours, and its only state effects are (a) the consultation record, (b) the one-time ledger debit/cash change, and (c) the derived `contractReview` gate. The only cross-domain coupling is the `contract` topic itself, which requires nothing from livestock or any other domain.
 
 ## Evidence matrix
 
-| # | Claim | Class | Exact source |
+| Check | Result | Evidence class | Source |
 |---|---|---|---|
-| 1 | The registry entry has no `available` predicate and no `prerequisite`; it is admitted by phase alone | source-verified | registry/consultation.ts:59-357; registry.ts:1053-1088 |
-| 2 | `manage_consultation` is not in `EXTERNAL_LABOR_GATED_TOOLS`, so the external-labor policy cannot block it | source-verified | `tool-codes.ts:93-100`; dispatcher.ts:1194-1207 |
-| 3 | `requestConsultation` reads only clock, finance cash, ledger, existing consultations and (for the health topic) livestock; the lawyer path touches none of fields, machines, labour, inventory or herds | source-verified | consultation.ts:367-586 (health-only livestock check :399-411) |
-| 4 | `requestConsultation` writes only the consultation seam, the ledger and `finance.cashCents` (plus reputation for vet/agronomist/nutritionist, never the lawyer) | source-verified | consultation.ts:540-580 |
-| 5 | `advanceConsultationNight` writes the consultation seam, notices and (for the lawyer) nothing else; accountant deliverables and vet/agronomist/nutritionist reputation are separate branches | source-verified | consultation.ts:739-787 |
-| 6 | No work order, machine, field or herd record is created, bound or mutated on the lawyer path | source-verified | consultation.ts:367-788; registry/consultation.ts:174-351 |
-| 7 | The lawyer creates no obligation or payable: the fee is expensed immediately | source-verified | ledger.ts:117, 150-266 |
-| 8 | Nothing in the lawyer path depends on crew, machine capacity or field state; see stage 3 for the only resource, cash | source-verified | stage 3 arithmetic on `consultation.ts:463-477` |
+| No work order / resource binding | `requestConsultation` touches only consultations + ledger + finance; no scheduler, machine or field write | source-verified | `src/farmbench/engine/consultation.ts:375` |
+| No capacity/labour dependency | no `capacityResources`/operator hours read or written; no `prerequisite`/`available` predicate on the tool | source-verified | `src/farmbench/tools/registry.ts:1092`; `src/farmbench/engine/consultation.ts:375` |
+| No field/herd dependence for contract | the livestock requirement applies only to topics `health`/`nutrition` | source-verified | `src/farmbench/engine/consultation.ts:405` |
+| Only state effects | record + fee ledger posting + derived verdict | source-verified | `src/farmbench/engine/consultation.ts:539`, `:629` |
+| No inventory/equipment consumption | none referenced in the handler | source-verified | `src/farmbench/engine/consultation.ts:375` |
+| No hidden drain in Night | `advanceConsultationNight` only resolves records and writes notices; no cash, inventory or work order | source-verified | `src/farmbench/engine/consultation.ts:629` |
 
-## Full trace
+## Complete trace
 
-```
-manage_consultation lawyer request
- → reads state.clock, state.finance.cashCents, state.ledger,
-         state.extendedSystems.consultations (no field/machine/herd/labour read)
- → writes extendedSystems.consultations, ledger, finance.cashCents
-Night
- → reads clock, seed, consultations, notices (and programsState only for accountant deliverables)
- → writes consultations, notices (lawyer: no reputation, no programsState)
-Cancel
- → writes consultations, ledger, finance.cashCents, notices
-```
+- **Exposed/Reachable:** the tool is available in every state, independent of fleet, fields, herds or staff.
+- **Executed:** the handler only appends `extendedSystems.consultations.requests` and posts the ledger fee.
+- **Observation/alert:** a pending/ready alert is produced; no field/herd alert depends on it.
+- **Settled/durable:** the record and ledger persist; the eventual gate depends only on the record and the clock.
+- **Repeatability:** up to 6 lawyer consults per year; a second consult is independent of farm resources.
 
-## Gate assessment
+## Verdict
 
-| Gate | Result |
-|---|---|
-| Reachable | Pass. |
-| Executed | Pass. |
-| Effective | Pass within its narrow effect. |
-| Observable | Pass (stage 1/7). |
-| Settled | Pass (stage 10). |
-
-## Findings
-
-- None in this stage.
+The lawyer is cleanly decoupled from farm operations and cannot block or consume field/herd/machine/staff resources. **Fully functional.**

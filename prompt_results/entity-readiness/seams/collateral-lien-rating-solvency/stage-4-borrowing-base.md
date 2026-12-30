@@ -1,34 +1,62 @@
-# Stage 4: Borrowing base
+# Stage 4 — Borrowing base
 
-Verdict: **Partial** · Evidence class: **source-verified** (no runtime probe)
+**Scope:** the rating and pledge together size new credit; a downgrade cannot
+be ignored by a later draw.
 
-Claim under test: the rating and pledge together size new credit; a downgrade cannot be ignored by a later draw.
+**Outcome: partially functional (source-verified).**
+
+## Gates
+
+| Gate | Result | Basis |
+|---|---|---|
+| Exposed | pass | `borrow_operating_line` (`finance.ts:377`), `request_credit` (`finance-credit.ts:239`), `get_lender_status` (`finance.ts:1572`). |
+| Reachable | pass | A filed lender package sets a year-keyed draw ceiling; a pledge adds 60% of the state-derived value as headroom. |
+| Executed | pass | Pledge headroom is added at draw time in `borrow_operating_line` and in the Night auto-draw; `operatingLineLimit` merges tier cap, borrowing base, package status and band. |
+| Effective | **fail (partial)** | A downgrade does not resize an existing line: issuing a line limit happens only at `file_lender_package` (`finance-credit.ts:870`). Afterwards `borrow_operating_line` and both Night auto-draws check ceiling arithmetic only, never `creditRatingFromApplications`. A D-rated farm can still draw inside its persisted ceiling. (`F2`) |
+| Observable and recoverable | pass (partial) | A draw reports `limitCents`, `collateralHeadroomCents` and outstanding debt; a `LOAN_LIMIT_EXCEEDED` refusal names `get_lender_status`. |
+| Settled and durable | pass | `lender_line_limit:<year>:cents` and `lender_line_spread:<year>:pts` are year-keyed; a day-275 non-roll freezes the line to current debt and a later clean rollover restores it. |
+| Repeatable and economical | partial | Pledge headroom derives from current state and cannot compound; the year-keyed limit cannot be reused next year. The rating component is static for the year (`F2`/`F3`). |
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (exact symbol / line) |
-|---|---|---|
-| Exposed | Pass | `request_credit` (`tools/registry/finance-credit.ts:174`), `borrow_operating_line` (`tools/registry/finance.ts:367`), `repay_operating_line`, `get_credit_status`, `file_lender_package`. |
-| Reachable | Pass | Approved product / existing line + a real pledged asset (`pledge_collateral`) produce headroom. |
-| Executed | Pass (pledge half) | Draws post cash/operating_loan through `finance.ts#borrowOperatingLine:274-312`; headroom from `pledgedCollateralHeadroomCents(deriveCollateralFunds(state))` (`:282-284`). |
-| Effective | **Partial** | Pledge sizes the draw; **the rating does not** (F-02). Band terms do not distinguish `D` from `A`/`B` (F-03). |
-| Observable / recoverable | Pass | Handler returns `limitCents`, `collateralHeadroomCents`, `consentGranted`; `get_lender_status` publishes `standingBand` and line limit. |
-| Settled / durable | Pass | `file_lender_package` persists `lender_line_limit:<year>:cents` and spread (`finance-credit.ts:710-712`); draws post balanced ledger entries. |
-| Repeatable / economical | Pass | Headroom re-derived per draw; released collateral drops out; rating marker single-valued. |
+| Element | Trace |
+|---|---|
+| Public tools | `borrow_operating_line` (`finance.ts:377`), `request_credit` (`finance-credit.ts:239`), `file_lender_package` (`finance-credit.ts` order 21.65), `get_lender_status` (`finance.ts:1572`) |
+| Handler | `borrow_operating_line` (`finance.ts:391-520`) |
+| Mutation | `borrowOperatingLine` (`finance.ts:291`) posts `cash` debit / `operating_loan` credit and raises `debtCents`; ceiling = `min(operatingLineCents, lender_line_limit) + collateralHeadroomCents` |
+| Night caller | `interestAccrualNight` auto-draw (`lending-night.ts:114-149`); `serviceDueTermLoans` auto-borrow (`finance.ts:715-730`) |
+| Observation | `LOAN_LIMIT_EXCEEDED` data block; `get_lender_status` line limit/rating/band |
+| Ledger effect | balanced `post` via `applyEffects` (`cash` debit / `operating_loan` credit) |
+| Exact symbols | `pledgedCollateralHeadroomCents` (`credit.ts:1009`), `lenderLineLimitCents` (`lender.ts:456`), `operatingLineLimit` (`lender.ts:411`), `lenderStandingBand` (`lender.ts:1469`), `creditRatingFromApplications` (`credit.ts:600`) |
+| Evidence class | `source-verified` |
 
-## Complete trace
+## Findings
 
-- **Public tools / handlers:**
-  - `request_credit` (`finance-credit.ts:174-...`) computes `creditProductAvailable(product, ratingRaw, prerequisites)` (`:311-315`) and denies `D` (`:316-318`), else `creditDecision` (`:330-335`). This half of the seam respects the rating.
-  - `borrow_operating_line` (`tools/registry/finance.ts:367-484`) checks the persisted line limit (`lenderLineLimitCents`, `:388`) plus pledge headroom (`:389-397`) and the operating-line cap (`:416-431`), then calls `borrowOperatingLine` (`:434`).
-- **Mutation (pledge sizing):** `engine/finance.ts#borrowOperatingLine:274-312` — `debtCents + amount <= operatingLineCents + pledgedCollateralHeadroomCents(deriveCollateralFunds(state))`; balanced `cash` debit / `operating_loan` credit (`:291-304`).
-- **Mutation (band sizing):** `tools/registry/finance-credit.ts#file_lender_package:690-702` builds `band = lenderStandingBand({... rating: creditRatingFromApplications(applications)})` and calls `operatingLineLimit(tierCap, borrowingBase, packageStatus, band)` (`engine/lender.ts:384-409`), persisting the limit/spread. `LENDER_BAND_TERMS` (`lender.ts:366-376`) makes `STRONG`/`STABLE`/`WATCH` identical and only `RESTRICTED` tighter.
-- **Night caller:** `engine/finance/lending-night.ts#...:96` calls `borrowOperatingLine` on rollover; `:77` applies `lenderStandingTermFactor` (reputation, not rating) to term pricing.
-- **Observation:** `get_credit_status` names `request_credit` as loan opener; `borrow_operating_line` result discloses `limitCents`, `collateralHeadroomCents`, `consentRequested/consentGranted`.
-- **Ledger effect:** every successful draw is a balanced posting; no cash mint.
-- **Invariants / gaps:**
-  - `creditProductAvailable` (`credit.ts:779-810`) is the only rating gate, and it applies to `request_credit` products — **not** to `borrowOperatingLine` (F-02). In the tool handler the `rating !== 'D'` test at `finance.ts:443` only decides whether optional `consent:true` is granted; without it the draw succeeds and merely stamps `COVENANT_NEW_DEBT_MARKER` (`:467`).
-  - `lenderStandingBand` (`lender.ts:1305-1317`) maps `D → STABLE`; `LENDER_BAND_TERMS.STABLE === LENDER_BAND_TERMS.STRONG`, so a non-covenant-breach `D` keeps full limit and zero spread (F-03).
-  - `lenderStandingTermFactor` (`credit.ts:902`) scales term-loan interest by **reputation**, so a *loan-default* `D` does raise future term-loan rates via `recordLoanDefaultConsequences` → `recordDefaultReputation`, but an overdraft-only `D` does not.
+### F2 — Operating-line draws ignore the credit rating (High, open)
 
-Findings: **F-02 (Medium)**, **F-03 (Medium)** — see [findings-and-fixes.md](findings-and-fixes.md). Runtime behavior was not re-probed.
+- `borrow_operating_line` reads `creditRatingFromApplications` only for
+  `consentGranted` (`finance.ts:456`); the ceiling checks are rating-free.
+- `interestAccrualNight` (`lending-night.ts:114`) and `serviceDueTermLoans`
+  (`finance.ts:715`) auto-borrow without a rating gate.
+- The persisted `lender_line_limit:<year>:cents` is written once at filing and
+  not recomputed when a default drops the rating (only day-275 rollover
+  freezes/restores it).
+- Consequence: a farm that filed a package at A/B, then defaulted to C or D,
+  can continue drawing at the old limit. The rating does gate `request_credit`
+  and raises the operating spread, but it does not shrink or freeze the line.
+
+### F3 — C-rated terms equal A/B terms (Medium, open)
+
+- `lenderStandingBand` (`lender.ts:1469`) returns `STRONG` for A/B, `STABLE`
+  for C, `WATCH` for incomplete, `RESTRICTED` for D or open breach.
+- `LENDER_BAND_TERMS` (`lender.ts:393`) maps STRONG, STABLE and WATCH to
+  `{limitPct: 1, spreadPts: 0}` and only RESTRICTED to `{0.8, 1}`.
+- Consequence: a C-rated complete package is priced and sized identically to
+  an A-rated one at filing time; the band has no gradient between A+ and C.
+- `operatingLineRateBps` (`lending-night.ts:72`) also re-maps D to C before
+  applying the spread (`rating === 'D' ? 'C' : rating`), so the D premium is
+  only the RESTRICTED `spreadPts` step, not the D-rating spread.
+
+See [findings-and-fixes.md](findings-and-fixes.md) for the exact fixes and
+regression scenarios.
+

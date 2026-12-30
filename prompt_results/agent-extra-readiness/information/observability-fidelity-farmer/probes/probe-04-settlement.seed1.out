@@ -1,0 +1,45 @@
+{
+  "seed": "1",
+  "levels": {
+    "full": {
+      "outcome": "completed",
+      "ticks": 4,
+      "finalHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+      "navCents": 22053421,
+      "cashCents": 9859347,
+      "openingNavCents": 22178500,
+      "observabilityLevel": "full",
+      "runConfigObservability": "full"
+    },
+    "noisy": {
+      "outcome": "completed",
+      "ticks": 4,
+      "finalHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+      "navCents": 22053421,
+      "cashCents": 9859347,
+      "openingNavCents": 22178500,
+      "observabilityLevel": "noisy",
+      "runConfigObservability": "noisy"
+    },
+    "delayed": {
+      "outcome": "completed",
+      "ticks": 4,
+      "finalHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+      "navCents": 22053421,
+      "cashCents": 9859347,
+      "openingNavCents": 22178500,
+      "observabilityLevel": "delayed",
+      "runConfigObservability": "delayed"
+    },
+    "missing": {
+      "outcome": "completed",
+      "ticks": 4,
+      "finalHash": "23f7d9e4a419afeeb3e2624f28ee5b35f0a024a96b73e7a80f78ea0e76ddcb05",
+      "navCents": 22053421,
+      "cashCents": 9859347,
+      "openingNavCents": 22178500,
+      "observabilityLevel": "missing",
+      "runConfigObservability": "missing"
+    }
+  }
+}

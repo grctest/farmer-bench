@@ -1,146 +1,160 @@
-# Findings and fixes — the irrigation pivot (`irrigation_pivot`)
+# Findings and fixes — irrigation pivot
 
-Ranked Critical / High / Medium / Low. Every finding names the exact current file/symbol to change and a paired positive and negative regression scenario. All findings are **source-verified** against the current codebase; none were runtime-probed.
+Re-derived on 2026-12-29 from the current tree for `prompts/plan-prompt/equipment-10-irrigation-pivot.md`. Evidence class: `source-verified` only. No runtime probe was executed, so no finding claims runtime failure.
 
-| ID | Severity | Status | Title |
+Items named as already resolved in the prompt (`COMMON-06`, `COMMON-08`, per-invoke invariants, the unconditional `applyMachineOdometer` pass, the irrigation calibration seam) were re-verified in current source and are **not** re-reported as open.
+
+## Summary
+
+| Id | Severity | Stage | Finding |
 |---|---|---|---|
-| PV-01 | High | Open | Configured pivot application rate (`applicationRateMmPerHour`) is never consumed by irrigation settlement |
-| PV-02 | High | Open | `hire_contractor` has no irrigation service; no fallback when the pivot is out of service |
-| PV-03 | Medium | Open (re-verified from historical PV-WINTER-FEE) | Winter lay-up fee and cold exposure are not gated on delivery/binding, and lay-up does not stand down the burst-pipe check |
-| PV-04 | Medium | Open | Tier-T2 qualification is a hidden two-hop prerequisite at acquisition and precedes the `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE` codes |
-| PV-05 | Medium | Open | Pivot-to-field binding is optional/partial: `inspect_pivot`, `hasIrrigationSystem` and stale post-sale pivot stamps do not require a delivered installed pivot |
-| PV-06 | Low | Open | `sell_machine` lien refusal always names `release_lien`, never `pay_off_lien` before payoff |
-| PV-07 | Low | Open | `winterise_irrigation` force-completes its work order in the tool handler, bypassing the scheduler bind/activation gate |
+| F-01 | Medium | 9, 11 | `hire_contractor` has no irrigation service — no fallback when the pivot is out of service |
+| F-02 | Medium | 2 | Installed-field binding is optional: an uninstalled pivot can irrigate any field |
+| F-03 | Medium | 6, 8 | 10 km/h odometer accrual makes the 500 km service interval fire at 50 engine-hours, halving the 100 h service cadence for a stationary pivot |
+| F-04 | Medium | 8 | `winterise_irrigation` is not bound to a delivered/installed pivot (acknowledged winter-fee caveat) |
+| F-05 | Low | 3, 9 | Prompt cites `waterStressFactor`; that helper is advisory and unwired — the live water-stress path is `etDeficitYieldFactor` via `etWaterQualityFactor` |
+| F-06 | Low | 10 | Prompt expects a 4%/yr auction depreciation floor of 0.4; the hammer now uses `appraisalResaleCents` (5%/yr cap 40% + 60% hours wear + 25% haircut), and the legacy constants have no hammer caller |
+| F-07 | Low | 8 | `winterise_irrigation` posts 6,000¢ to `utilities`; `MACHINE_LAY_UP_COST_CENTS` 8,500¢ to `repairs` belongs to `lay_up_machine`. The prompt conflates the two authorities |
+| F-08 | Medium | 6 | Breakdown downtime is free: the broken machine returns to service on `readyTick` with no repair debit or condition restore, downtime is keyed to a 20-point gain (2 days + parts) not `condition < 20` (5 days), and `schedule_maintenance` is not its recovery (`SERVICE_NOT_DUE`) |
+| F-09 | Medium | 9, 12 | The `irrigated` yield branch is a binary field-year flag: any completed `irrigate_run` (even a token 1 mm pass) switches `etWaterQualityCounterfactual` to the 0.85×-potential irrigated branch, so yield response is not proportional to water delivered |
 
 ---
 
-## PV-01 — Configured pivot application rate is a dead setting (High)
+## F-01 — `hire_contractor` has no irrigation service (Medium)
 
-**Claim.** `configure_machine` records `applicationRateMmPerHour` on the machine, `get_machinery_status` publishes it, and `assertStateInvariants` bounds it — but no settlement path reads it. The water actually applied by an `irrigate_run` work order is the caller-supplied `effectData.mm` passed to `irrigate_field`. An agent that carefully matches a "correct application rate to the ET deficit and soil field capacity" gains nothing, and the advertised "over-application that saturates the root zone" can only be produced by requesting an excessive `mm`, never by a mis-set configured rate. The setting is cosmetic, which is materially misleading.
+**Evidence (source-verified).** `src/farmbench/engine/contractor-capacity.ts#ContractorService` is `'combine_harvest' | 'spraying' | 'hauling' | 'tiling' | 'baling' | 'trucking' | 'till' | 'plant' | 'drill'`; `CONTRACTOR_SERVICE_IDS` matches. `src/farmbench/tools/registry/machinery/hire-contractor.ts` rejects any service not in `validServices` (line ~272). There is no `irrigation` branch anywhere in the contractor market or the `hire_contractor` handler. `src/farmbench/engine/scheduler/index.ts` only offers `hire_contractor` as coverage for the services it publishes.
 
-**Evidence (source-verified).**
-- Writer/bounds/display only: `src/farmbench/tools/registry/machinery-configure.ts#configure_machine` (lines ~230–248, ~666, ~812), `src/farmbench/engine/state/invariants.ts` (~1498), `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` (~783).
-- No consumer: repository-wide search for `applicationRateMmPerHour` finds only those three files; `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` derives depth from `effectData.mm` (~1814–1817) and the `irrigate_field` work-order builder stamps `mm` from the caller (`src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder`, ~2424–2438).
+**Impact.** When the pivot is out of service (breakdown, repair downtime, burst pipe, no fuel), the only ways to water the crop are fixing the pivot or waiting for rain. The prompt requires a "genuine fallback", and the entity docs imply contractor capacity exists for field work; irrigation is missing. This is a compliance/robustness gap, not a state-corruption bug.
 
-**Fix.** `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` (with a companion read in `src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder`): resolve the bound pivot's persisted `applicationRateMmPerHour` and published application window, and make it the authoritative depth (or an explicit clamp) for `appliedMm`; echo a caller `mm` that differs into `ignoredArgs`/a notice. Where a rate is absent, fall back to the current caller `mm` so legacy runs are unchanged. Add `applicationRateMmPerHour` to the `irrigate_field` effect's disclosed settlement inputs.
+**Fix.**
+1. `src/farmbench/engine/contractor-capacity.ts`: add `'irrigation'` to `ContractorService` and `CONTRACTOR_SERVICE_IDS`, an entry in `BASE_POOL_CREW_DAYS` (small pool, e.g. 4), and a `contractorBaseRateCents` row.
+2. `src/farmbench/tools/registry/machinery/hire-contractor.ts`: accept `service: 'irrigation'` with `fieldId`, `mm` and `acres`; run the same `checkIrrigationFeasibility` + `fieldWaterSetbackCheck` gates used by `assertIrrigationOrderGates`, then settle through the single `applyIrrigateCompletion` / `settleVariableIrrigation` authority (or a shared pure `applyIrrigationWater` extracted from it) so water, permit use, electricity cost and `wastedWaterMm` stay on one path.
+3. Do **not** let contractor irrigation bypass `pipeBurstIrrigationGate` or the permit/well gate.
 
-**Regression scenarios.**
-- Positive: configure the pivot to a 6 mm/h rate, run `irrigate_field` for a 1-hour window, and assert the persisted `IrrigationEventState`/soil-water gain uses 6 mm; assert a stale rate lowers delivered depth through the same authority.
-- Negative: a caller `mm` of 500 with a configured 6 mm/h rate must be clamped or refused, must not saturate the root zone silently, and must not mint yield; an unconfigured pivot must keep the legacy caller-depth path without throwing.
+**Positive regression scenario.** With the pivot `outOfService` (readyTick in the future), `hire_contractor {service:'irrigation', fieldId:'irrigated_120', mm:25}` succeeds, books a crew-day, debits a locked cost once, raises `fieldA.zoneSoils[*].waterMm` by the delivered mm (capped at field capacity) and records an `IrrigationEventState` whose `volumeMl` matches the applied mm.
 
----
-
-## PV-02 — No irrigation contractor fallback (High)
-
-**Claim.** The audit requires `hire_contractor` to be a genuine fallback when the pivot is out of service (breakdown, burst, grounding or lay-up). No contractor service covers irrigation: the closed service registries contain till/plant/combine/spraying/hauling/trucking/tiling and no `irrigate_run`/custom-irrigation offering. With the only `irrigate_run`-capable machine down, the agent cannot book replacement watering; the only recovery is repairing the pivot or waiting out a burst window.
-
-**Evidence (source-verified).**
-- `src/farmbench/tools/registry/machinery.ts#CONTRACTOR_SERVICES` (~401–411) and `#CONTRACTOR_SERVICE_LABELS` (~415–425) omit irrigation.
-- `src/farmbench/tools/registry/advanced-systems.ts#PUBLISHED_CONTRACTOR_SERVICES` (~179–187) omits irrigation.
-- `src/farmbench/tools/registry/machinery/hire-contractor.ts#hireContractorToolEntry` validates against that closed set.
-- `src/farmbench/engine/scheduler/machine-capability.ts` (~1015–1030) requires the bound machine's own catalog row to carry `irrigate_run`; only `irrigation_pivot` does (`src/farmbench/catalog/data/equipment.json`).
-
-**Fix.** Add `custom_irrigation` to `ContractorService`, `CONTRACTOR_SERVICE_IDS`, `CONTRACTOR_SERVICES`, `CONTRACTOR_SERVICE_LABELS` and `PUBLISHED_CONTRACTOR_SERVICES`, give it a seated `BASE_POOL_CREW_DAYS`/rate in `src/farmbench/engine/contractor-capacity.ts`, and route a `custom_hire` irrigation booking to `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` using the same state-derived right/well/field-water gates (no caller price). The fallback must be refused with `CONTRACTOR_UNAVAILABLE` + `nextAvailableWeek` when capacity is empty, and must not bypass the burst or water-right gates.
-
-**Regression scenarios.**
-- Positive: with the pivot `outOfService`, booking `hire_contractor {service:'custom_irrigation', fieldId, acres}` posts a contractor expense and a real `IrrigationEventState`/soil-water gain, with no pivot hour or wear accrual.
-- Negative: a burst field or a field without a water right refuses the contractor irrigation with the same `PIPE_BURST_ACTIVE`/`NO_WATER_RIGHT` code as an owned-pivot pass; an exhausted custom-irrigation pool returns `CONTRACTOR_UNAVAILABLE`, never a price-based overbooking.
+**Negative regression scenario.** A contractor irrigation call on a field with `burstUntilDay` live returns `PIPE_BURST_ACTIVE` with `enablingTool: 'repair_burst_pipe'`, leaves `field.soil.waterMm` and cash unchanged, and a second identical call is idempotent (no second booking).
 
 ---
 
-## PV-03 — Winter lay-up fee and cold exposure are not gated on delivery/binding; lay-up does not stand down the burst (Medium)
+## F-02 — Installed-field binding is optional (Medium)
 
-**Claim.** Re-verification of the historical PV-WINTER-FEE item: `lay_up_machine` and the automatic Night `applyMachineLayUp` charge `MACHINE_LAY_UP_COST_CENTS` (8,500¢) for any machine record, including an `irrigation_pivot` still inside its 28-day lead (not delivered, not installed on a field). The same missing delivered check lets an undelivered pivot take cold-exposure condition loss. Separately, `lay_up_machine` stamps `machine.laidUp` but never `field.winterisedYearIndex`; the burst consequence is staked only by a `winterise_irrigation` work order (`WINTERISATION_COST_CENTS` 6,000¢). An agent that "winterises the pivot" with `lay_up_machine` therefore still bursts, which is materially misleading given the prompt treats the two tools as one winterisation deadline.
+**Evidence (source-verified).** `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (around line 360) only raises `WRONG_FIELD` when `machine.installedFieldId !== undefined`. `src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder` never requires `installedFieldId`; `src/farmbench/tools/registry/machinery-configure.ts` stamps `installedFieldId` only when the caller supplies `fieldId`. A newly bought pivot has no `installedFieldId` (see `src/farmbench/tools/registry/machinery.ts#buy_machine` machine literal). `src/farmbench/engine/automation.ts` treats a missing `installedFieldId` as "matches any field" (line ~146).
 
-**Evidence (source-verified).**
-- `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` (~1540–1743): checks machine existence, shed, cash, busy and catalog, but never `machineDelivered` or `installedFieldId`.
-- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (~2442–2565) and `#applyMachineColdExposure` (~2615–2660): no delivered/installed gate; `automatic = true` lays up every machine in freeze season when a shed exists.
-- `src/farmbench/engine/machinery.ts#machineDelivered` (~710–718) is the delivered authority and is unused by those paths.
-- `src/farmbench/engine/water-rights.ts#winterisationStatus`, `#burstPipeOutcome`, `#applyWinteriseCompletion` (~1062–1254) read `field.winterisedYearIndex`; the sole writer is `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (~2583–2587).
+**Impact.** The catalog identity is "Irrigation pivot (installed per field)". In practice a pivot buys into an unbound state that can irrigate field A, then field B, without a `configure_machine` reinstallation stamp. The wrong-field gate only bites after an explicit install. This weakens the "installed per field" contract and makes the `WRONG_FIELD` guard easy to bypass.
 
-**Fix.** In `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` and `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`/`#applyMachineColdExposure`, refuse/skip a machine where `machineDelivered(machine, yearIndex, day) === false`, and stamp/skip a pivot only with a valid `installedFieldId`. Publish `winterisationAuthority` in `get_machinery_status`/water status stating that `lay_up_machine` protects machine condition only, while `winterise_irrigation` is the burst gate; optionally have a delivered pivot's lay-up also stamp the field winterisation once in the same ledger posting.
+**Fix.** In `machineCapabilityVerdict`, treat `order.operation === 'irrigate_run' || order.operation === 'winterise_irrigation'` specially: when the bound catalog machine is `irrigation` kind and `machine.installedFieldId === undefined`, refuse with a specific code (e.g. `IRRIGATION_NOT_INSTALLED`) and `enablingTool: 'configure_machine'` with `fieldId`. Optionally require an explicit `installedFieldId` on delivery for irrigation-kind kit so the pivot must be positioned before its first pass.
 
-**Regression scenarios.**
-- Positive: winterising a delivered, installed pivot posts exactly one 8,500¢ line, clears its cold exposure for the year, and (if linked) stands the Night burst check down; a `winterise_irrigation` work order separately posts one 6,000¢ line and stamps `field.winterisedYearIndex`.
-- Negative: `lay_up_machine` on an undelivered pivot returns `NOT_DELIVERED` with no cash or condition change; a second lay-up in the same year is a non-destructive `ALREADY_LAID_UP`; skipping both authorities still bursts at the first freeze with one 65,000¢ posting and a live `PIPE_BURST_ACTIVE` stamp.
+**Positive regression scenario.** Buy the pivot, `configure_machine {machineId, fieldId:'irrigated_120'}`, then `irrigate_field` on `irrigated_120` binds and completes; changing `configure_machine` to another field then re-blocks the original field with `WRONG_FIELD`.
+
+**Negative regression scenario.** Buy the pivot and immediately create/activate an `irrigate_field` order on `irrigated_120` without any `configure_machine` call: activation returns the new refusal code, not `OK`; field soil water and cash are unchanged.
 
 ---
 
-## PV-04 — Tier-T2 qualification is a hidden two-hop prerequisite at acquisition (Medium)
+## F-03 — Odometer accrual halves the 100 h service cadence for a stationary pivot (Medium)
 
-**Claim.** The opening farm has no `labour` seam and no `operatorQualifiedTiers`, so `machineTierAllowedFor(state,'T2')` is false. `buy_machine` and `lease_machine` therefore reject the pivot with `TIER_NOT_QUALIFIED` before reaching the `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE` branches the audit expects an agent to discover. The rejection names `manage_workforce certify`, but `attemptCertification` requires an already employed worker, so the first hop (`hire_worker`) is not named by the buy/lease rejection. This is an observable, recoverable, but materially hidden prerequisite for the entity's only acquisition path.
+**Evidence (source-verified).** `src/farmbench/engine/machinery.ts#MACHINE_ODOMETER_KM_PER_HOUR = 10`; `accumulateMachineOdometerKm` adds `hours * 10`; `machineServiceOverdue` returns true when `machineHoursUntilService(machine) <= 0` **or** `odometerKm >= MACHINE_SERVICE_DISTANCE_KM` (500). `applyMachineOdometer` (`src/farmbench/engine/machinery-system.ts`, called unconditionally every phase) feeds the same field-work hours into the odometer for **every** machine, including a pivot that never leaves its field. 50 field-work hours therefore reaches 500 "km" and triggers `SERVICE_DUE` / Night service half-way through the published 100-hour interval.
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/equipment-acquisition.ts#machineTierAllowedFor` (~33–45).
-- `src/farmbench/tools/registry/machinery.ts#buy_machine` (~853–876) and `#lease_machine` (~1703–1723): tier check precedes used/lease price checks.
-- `src/farmbench/engine/scenario.ts#buildStartingState` (~767–816): no `labour` key; no `operatorQualifiedTiers`.
-- `src/farmbench/engine/workforce.ts#attemptCertification` (~1032–1045): `UNKNOWN_WORKER`/`WORKER_NOT_EMPLOYED` when no worker exists.
+**Impact.** The documented "100 engine-hours or 500 km where the asset accrues hours" cadence is effectively 50 hours for the pivot and every field-only implement, doubling service cost and `SERVICE_DUE` notices. It also makes the 500 km odometer label on a pivot physically incoherent (a pivot does not accrue road km from irrigation hours).
 
-**Fix.** Extend the `TIER_NOT_QUALIFIED` data in both handlers with a second enabling tool (`hire_worker`) when `state.labour?.workers` has no employed hand, and/or expose `operatorQualifiedTiers` as a written seam so a qualification can be granted without a hired worker. Alternatively stamp a documented `equipment_training` worker in the opening scenario. Do not remove the T2 gate itself.
+**Fix.** Either (a) exclude `kind === 'irrigation'` (and other no-road implements) from `applyMachineOdometer`, or (b) scale the odometer only by road-haul work (`roadHaulBurnL`/`chargedRoadKm` are already the road-distance authority in the same file) rather than all field hours. Keep `MACHINE_SERVICE_DISTANCE_KM` unchanged for trucks/combines.
 
-**Regression scenarios.**
-- Positive: from the opening state, `buy_machine {equipmentId:'irrigation_pivot', financed:true}` returns a rejection that names both `hire_worker` and `manage_workforce certify`; after hiring and passing the seeded `equipment_training` exam, the same call reaches `INSUFFICIENT_CASH`/financing and then succeeds on order.
-- Negative: an unqualified buyer cannot acquire the pivot by supplying `operatorQualifiedTiers` or a certification label as a tool argument; used and lease attempts still resolve to `USED_UNAVAILABLE`/`LEASE_UNAVAILABLE` once qualified, with no cash or asset mutation.
+**Positive regression scenario.** Run a pivot for 60 irrigation hours; `machineHoursUntilService` is 40 and `machineServiceOverdue` is false (no `SERVICE_DUE` notice, no Night service).
+
+**Negative regression scenario.** Run a grain truck for 50 road-haul hours; `odometerKm` reaches 500 and `machineServiceOverdue` is true, so the existing truck service path still fires.
 
 ---
 
-## PV-05 — Pivot-to-field binding is optional/partial and stale pivot stamps survive sale (Medium)
+## F-04 — Winterisation is not bound to a delivered/installed pivot (Medium)
 
-**Claim.** `machine-capability.ts#WRONG_FIELD` fires only when `machine.installedFieldId !== undefined`, so a pivot that was never configured can be bound to any field. `inspect_pivot` records `field.pivotUniformityPct` for any field id with no requirement that a delivered, installed pivot exist there; `hasIrrigationSystem` then reports an irrigation system (and the burst/winterisation obligations that follow) from that stamp alone. `sell_machine` removes the machine record but never clears `field.pivotUniformityPct` or the field's winterised/burst stamps, so a sold pivot leaves a phantom irrigation system on the field.
+**Evidence (source-verified).** `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` only checks `hasIrrigationSystem({water, fieldId, pivotUniformityPct})`. `hasIrrigationSystem` (`src/farmbench/engine/water-rights.ts`) is true when the field has a water right/well or a tracked uniformity, not when a pivot is installed. It accepts no `machineId` requirement for the no-operator path (it completes the order and posts `WINTERISATION_COST_CENTS` 6,000¢ when `machineId`/`operatorId` are omitted). `applyWinteriseCompletion` stamps the field regardless of any pivot. `src/farmbench/engine/state/invariants.ts` validates only the operation/effect pairing, not machine linkage.
 
-**Evidence (source-verified).**
-- `src/farmbench/engine/scheduler/machine-capability.ts#machineCapabilityVerdict` (~338–356): conditional `WRONG_FIELD`.
-- `src/farmbench/tools/registry/field-work.ts#inspect_pivot` (~511–568): field existence is the only gate.
-- `src/farmbench/engine/water-rights.ts#hasIrrigationSystem` (~1211–1225) and `#applyBurstFromField` (~1190–1204).
-- `src/farmbench/tools/registry/machinery.ts#sell_machine` (~1466–1603): removes machine only; no field-stamp cleanup.
+**Impact.** An agent can pay the 6,000¢ winterisation fee and stamp a field whose pivot was never delivered (or was sold), while the actual pivot asset's own `laidUp`/cold state is untouched. This is the acknowledged "winter-fee with no delivered machine binding" caveat. The burst-pipe Night check still keys off the field stamp, so the fee is not wasted in reducing burst risk, but it is not tied to the asset identity the prompt audits.
 
-**Fix.** Require a delivered pivot with `installedFieldId === fieldId` in `inspect_pivot` and `servicePivot`; make `installedFieldId` mandatory for `irrigate_run`/`winterise_irrigation` binding in `machine-capability.ts`; in `sell_machine`, clear the sold pivot's `field.pivotUniformityPct` (and any pivot-only winterisation stamps when no other system/right remains) through a single state seam.
+**Fix.** In `createWinteriseIrrigationWorkOrder`, when the farm owns an `irrigation_pivot` record for that field (`installedFieldId === fieldId`), require that record to be delivered and serviceable, and stamp `winterisedMachineId` on the field (or confirm it via `machine.laidUp`). When no pivot exists, keep the current water-engineering winterisation path so a field with only a well is not bricked. Add the seam to `assertMachineInstallSeam`/invariants so a dangling machine id is rejected.
 
-**Regression scenarios.**
-- Positive: configuring a pivot on field A then ordering an irrigation on field B returns `WRONG_FIELD` naming `configure_machine`; after reinstall, the same order binds.
-- Negative: `inspect_pivot` on a field with no delivered installed pivot returns `NO_PIVOT_INSTALLED` and writes no `pivotUniformityPct`; selling the only pivot clears the field stamp so a later `winterise_irrigation` returns `NO_IRRIGATION_SYSTEM` rather than charging a phantom fee.
+**Positive regression scenario.** Buy + install the pivot on `irrigated_120`, run `winterise_irrigation` on that field, then read `get_machinery_status`: the pivot is `laidUp`, `layUpYearIndex` equals the current year, and the field carries `winterisedYearIndex`.
+
+**Negative regression scenario.** On a field whose only irrigation is a parcel water right and with no pivot, `winterise_irrigation` still succeeds (no regression to dryland owners), while a field stamp that names a pivot id not present in `state.machinery.machines` is rejected by `assertStateInvariants`.
 
 ---
 
-## PV-06 — `sell_machine` lien refusal always names `release_lien` (Low)
+## F-05 — `waterStressFactor` is advisory; the live yield path is `etDeficitYieldFactor` (Low)
 
-**Claim.** `sell_machine` returns `SALE_REQUIRES_LIEN_RELEASE` with `enablingTool: 'release_lien'` unconditionally, whereas the finance/land authority names `pay_off_lien` until a payoff artifact exists and `release_lien` afterwards. An agent following the single hint on an unpaid pledge is sent one hop too far.
+**Evidence (source-verified).** `src/farmbench/engine/yield.ts#waterStressFactor` carries the comment "ADVISORY legacy calculator: no production settlement caller… Do not apply this as a second yield multiplier." `src/farmbench/validity/authority-map.ts` records the same. The live channel is `etWaterQualityFactor` → `etWaterQualityCounterfactual` → `etDeficitYieldFactor` over `WATER_STRESS_KY`, consumed at `src/farmbench/engine/agronomy.ts` (~line 1979) with `irrigated` derived from persisted `state.water.irrigationEvents` for the field/year.
 
-**Evidence (source-verified).** `src/farmbench/tools/registry/machinery.ts#sell_machine` (~1489–1502) vs `src/farmbench/engine/lender.ts#lienSaleStatusForLot` and `lat.md/land-water.md#Parcels and ownership`.
+**Impact.** The prompt's "`waterStressFactor` and the crop yield path consume" pointer is stale; an auditor following it would inspect an unwired helper and miss the real settlement path. No code defect.
 
-**Fix.** Reuse `lienSaleStatusForLot`-style branching in `sell_machine`: read `lien.reason`/payoff marker and set `enablingTool` to `pay_off_lien` when no payoff is posted, otherwise `release_lien`.
+**Fix (documentation only).** Update the prompt and `lat.md` references to name `etDeficitYieldFactor` that settles yield from the field's persisted water and `irrigationEvents`; leave `waterStressFactor` clearly labelled advisory-only.
 
-**Regression scenarios.**
-- Positive: sale of a pledged-but-unpaid pivot returns `SALE_REQUIRES_LIEN_RELEASE` naming `pay_off_lien`; after payoff the same call names `release_lien`; after release cash/NAV post once.
-- Negative: no branch can be satisfied by a caller-supplied lien artifact argument, and a released lien cannot be re-pledged by replaying the sale.
+**Positive regression scenario.** Existing unit test: an irrigation event in the current year flips `etWaterQualityCounterfactual.irrigated` to the 0.85-potential branch and raises the stand's `waterQuality` relative to the rainfed branch.
 
----
-
-## PV-07 — `winterise_irrigation` force-completes its work order in the tool handler (Low)
-
-**Claim.** When `machineId`/`operatorId` are omitted, `createWinteriseIrrigationWorkOrder` charges 6,000¢ and directly rewrites the just-created work order to `status:'complete'`, `progressPct:100`, then stamps `field.winterisedYearIndex`. The work order never passes resource binding, activation or the scheduler/Night completion hook — the "work orders bind qualified resources" Executed gate is skipped for this path. It is a fixed-installation action, so the effect is correct, but the audit trace records a tool-side completion rather than a scheduler settlement.
-
-**Evidence (source-verified).** `src/farmbench/tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` (~2574–2598); contrast `src/farmbench/engine/crop-completion.ts#applyWinteriseCompletion` (~1772) which is the scheduled-completion author.
-
-**Fix.** Either explicitly document this as a synchronous fixed-asset action and stop minting a `complete` work order (post the ledger line and stamp only), or route it through `createOperationWorkOrder` + activation with `requireRunnable:false` and let `applyWinteriseCompletion` be the sole writer of the field stamp.
-
-**Regression scenarios.**
-- Positive: a queued winterisation with machine/operator completes at Night and stamps the field through `applyWinteriseCompletion`; the direct path posts one 6,000¢ line and one stamp without a work order claiming unbound resources.
-- Negative: a second winterisation in the same crop year returns `ALREADY_CONTAINED` with no second charge; a queued order cannot be force-completed by a replayed tool call.
+**Negative regression scenario.** Calling `waterStressFactor` directly has no effect on persisted yield (guard test that no settlement callsite imports it).
 
 ---
 
-## Resolved since prior audit
+## F-06 — Auction depreciation formula differs from the prompt (Low)
 
-These are confirmed current-source facts and are **not** re-reported as open findings:
+**Evidence (source-verified).** `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` delegates to `appraisalResaleCents` (`src/farmbench/engine/transaction-friction.ts`): `wear = min(0.6, engineHours/5000)`, `aging = min(0.4, ageYears*0.05)`, `haircutPct = 0.25`, then the seeded ±10% noise. `AUCTION_AGE_DEPRECIATION_PER_YEAR (0.04)` and `AUCTION_MIN_AGE_FACTOR (0.4)` are exported but documented as legacy constants retained for compatibility with no hammer caller (see the F49-02 comment at the constant). The auction tool additionally caps the hammer at `navMarkCents * 1.10` (`machineryAuctionQuoteFor`).
 
-- **PV-CAL-SCOPE** (prior Low) is resolved: `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` now includes `irrigation` at `CALIBRATION_INTERVAL_DAYS.irrigation = 180`, and `calibrate_equipment(kind='irrigation')` is live (`src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry`); a stale irrigation debit lowers `field.pivotUniformityPct` via `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` (~1327–1355).
-- **COMMON-06** is resolved: `recommendationId` is admitted with its snake_case alias in `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` (~1367–1373).
-- **COMMON-08** is resolved: `src/farmbench/tools/registry/machinery-logistics.ts#lay_up_machine` returns explicit `NO_COVERED_STORAGE`/`SHED_FAILED` codes and posts one 8,500¢ line (PV-03 here concerns a different, still-open delivery-gating aspect).
-- The "invariants only at effect/tick boundaries" claim is resolved: `src/farmbench/engine/state/invariants.ts#assertStateInvariants` runs on post-invoke state in `src/farmbench/runner/dispatcher.ts` (~1620).
-- **F-EQ-02** is resolved: `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` runs in the unconditional Night pass (~671) in every ruleset.
-- The no-calibration-seam claim is resolved (see PV-CAL-SCOPE above).
+**Impact.** An auditor checking a "4%/yr to a floor of 0.4" curve would find the constants but not the behaviour. The actual behaviour is stricter on hours (60% wear) and applies a flat 25% haircut, which is the intended anti-NAV-pump design. No code defect; the prompt's arithmetic is stale.
 
-No runtime probe was performed; all resolved items are source-verified, not runtime-probed.
+**Fix (documentation only).** Re-state the prompt/`lat.md` auction basis as "`appraisalResaleCents`: 5%/yr capped 40%, up to 60% hours wear, 25% haircut, ±10% noise, 3% commission, 15,000¢ transport, NAV cap at 1.10×, 7,500¢ once-only relist fee".
 
-Back to the [pack index](README.md).
+**Positive regression scenario.** A freshly bought (0 h) pivot auctioned the same year realises ≤ `0.75 × purchase` before noise, and never exceeds `1.10 × navMarkCents`.
+
+**Negative regression scenario.** A high-hour (5,000 h) pivot realises ≤ 0.15× book before noise, so the hammer can never beat the shared NAV authority.
+
+---
+
+## F-07 — Winterisation fee is 6,000¢ (utilities), not 8,500¢ lay-up (Low)
+
+**Evidence (source-verified).** `src/farmbench/engine/water-rights.ts#WINTERISATION_COST_CENTS = 6_000` is posted to `utilities`/`cash` by `createWinteriseIrrigationWorkOrder`. `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS = 8_500` is posted to `repairs`/`cash` by `applyMachineLayUp` and by `lay_up_machine`. The two are intentionally separate authorities.
+
+**Impact.** The prompt's "`lay_up_machine`/`winterise_irrigation` posts `MACHINE_LAY_UP_COST_CENTS` of 8500¢" conflates two costs. No code defect.
+
+**Fix (documentation only).** Split the prompt line: winterisation = 6,000¢ utilities via `winterise_irrigation` (deterministic, field-level); winter lay-up = 8,500¢ repairs via `lay_up_machine` / the Night freezing-season pass (machine-level cold protection).
+
+**Positive regression scenario.** `winterise_irrigation` on an unwinterised field posts exactly one 6,000¢ `utilities` debit and stamps `winterisedYearIndex`; `lay_up_machine` on the pivot posts exactly one 8,500¢ `repairs` debit and stamps `laidUp`.
+
+**Negative regression scenario.** A second `winterise_irrigation` call the same crop year returns `ALREADY_CONTAINED` with no second ledger line; a second `lay_up_machine` returns `ALREADY_LAID_UP` with no second debit.
+
+---
+
+## F-08 — Breakdown is downtime-only and its documented recovery is wrong (Medium)
+
+**Evidence (source-verified).** `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (breakdown branch): on `rollBreakdown` the machine is returned with `outOfService: true`, `readyTick: readyTickAfterDays(ticks, repairQuote.days)`, `repairTimeDays`, `repairVendor`, `partsStatus`, `workshopJobId` — but the branch posts **no ledger entry** and applies no condition repair. The `repairQuote` is computed only for `repairQuote.days`, where `conditionGain` is hard-coded to 20, so `repairDowntimeDays` uses base 2 (not 5 for `condition < 20`). `completeReadyRepairs` (`machinery-system.ts`) then clears `outOfService`/`readyTick` when the tick elapses and resumes `repairResumeWorkOrderIds`, at **zero cash and unchanged condition**. `schedule_maintenance` (`src/farmbench/tools/registry/machinery.ts`, phase `'E'` only) requires `machineServiceOverdue`/500 km and otherwise returns `SERVICE_NOT_DUE`; on a low-hour broken pivot it therefore cannot act as the recovery. The paid recovery is `repair_machine` (optional, with its own cash/parts/downtime).
+
+**Impact.** A breakdown costs the farm only lost turns plus the wear that caused it — an agent can ignore a broken pivot, wait out `readyTick`, and resume with no repair bill, which undercuts the wear/repair economics the prompt expects ("NAV debits the true cost once"). The documented recovery (`schedule_maintenance`) also fails on a low-hour breakdown, and the `5 if condition < 20` downtime rule does not exist.
+
+**Fix.** In the breakdown branch, either (a) post one `postOnceKeyedLedgerEntry` for the repair quote (`repairs` debit, `cash` credit) keyed by `workshopJobId` so the machine is repaired on completion (route through the same `repairMachine` condition gain, or at minimum charge the quote while keeping the `readyTick`), or (b) stop advertising a repairable breakdown and make `readyTick` return-to-service explicitly condition-restoring in `completeReadyRepairs`. Change downtime to read the machine's actual condition (e.g. base 5 when `condition < 20`) rather than the 20-point gain, and document `repair_machine` (not `schedule_maintenance`) as the recovery in `SERVICE_DUE`/breakdown notices.
+
+**Positive regression scenario.** Force a breakdown at condition 30; the machine is `outOfService` with `readyTick` 2 days + parts, a `repairs` debit equal to `machineRepairQuote(conditionGain: 20).totalCents` posts exactly once, and at `readyTick` the machine returns to service with the repair gain applied.
+
+**Negative regression scenario.** Repeat the same tick/replay: the ledger still contains exactly one breakdown-repair debit (once key), and a breakdown at condition 15 yields a 5-day (or documented) downtime; `schedule_maintenance` on that machine is not advertised as the fix.
+
+---
+
+## F-09 — `irrigated` yield branch is binary, not proportional to water (Medium)
+
+**Evidence (source-verified).** `src/farmbench/engine/agronomy.ts` (in the field-tick standalone loop, around line 1970) computes `irrigated = (state.water?.irrigationEvents ?? []).some(event => event.fieldId === field.id && event.yearIndex === completedClock.yearIndex)`. `etWaterQualityFactor` passes that boolean to `etWaterQualityCounterfactual`, which returns `irrigatedFactor = etDeficitYieldFactor(crop, etActual, etPotential * 0.85, stage)` whenever `irrigated === true`, regardless of the depth applied or the current soil water. A single 1 mm completed pass therefore switches the field-year to the lower-potential branch.
+
+**Impact.** The yield response is not proportional to the water delivered: a token pass (subject to `mm > 0`, permit/well capacity, and the one-year `irrigationEvents` list which slices to `MAX_IRRIGATION_EVENTS`) delivers the same branch switch as a full 25 mm pass. It also decouples the branch from whether the water was still in the soil at the sensitive stage (events persist all year even after the soil has drained or the crop has passed the stage).
+
+**Fix.** Replace the field-year boolean with a persisted, stage-aware water-supply ratio (e.g. `soilWaterMm / fieldCapacityMm` at the current tick, or a persisted `irrigationCredit` that decays with ET/drainage and is consumed by the stage-weighted `WATER_STRESS_KY` term), so the irrigated branch is earned by soil water actually present at the stage. Alternatively, gate the 0.85 branch on `soil.waterMm` above a documented threshold rather than on the existence of an event.
+
+**Positive regression scenario.** Two otherwise identical fields: field A receives 1 mm and field B receives 25 mm on a 50%-deficit day; B's `waterQuality`/yield strictly exceeds A's, and A's branch falls back to the rainfed ratio once its soil drains back below the threshold.
+
+**Negative regression scenario.** An irrigation event created but never completed (cancelled/failed order, or a burst-blocked completion) does not flip `irrigated`; the field keeps the rainfed factor and the yield is unchanged.
+
+---
+
+## Note on closed prompt items (re-verified, not open)
+
+| Prompt item | Re-verification (source-verified) |
+|---|---|
+| COMMON-06: `recommendationId` admitted by `buy_machine` schema | `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` admits it; `buy_machine` reads it and validates against persisted advice reads |
+| COMMON-08: lay-up was a silent Night no-op | `lay_up_machine` (`machinery-logistics.ts`) returns `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` and posts one 8,500¢ ledger line |
+| Invariants only at effect/tick boundaries | `assertStateInvariants` runs on post-invoke state at `src/farmbench/runner/dispatcher.ts` (~line 1660) for every non-read-only state change |
+| F-EQ-02: odometer only in realism ruleset | `applyMachineOdometer` runs unconditionally in `createMachinerySystem` (see F-03 for the new side-effect) |
+| No calibration seam | `CALIBRATION_KINDS` includes `irrigation` at 180 days; `calibrate_equipment(kind:'irrigation')` live; Night consequence lowers `pivotUniformityPct` |

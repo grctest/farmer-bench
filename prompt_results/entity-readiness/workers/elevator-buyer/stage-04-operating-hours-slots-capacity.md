@@ -1,32 +1,32 @@
 # Stage 4 — Operating hours, slots and capacity (the buyer's schedule)
 
-**Gate:** `ELEVATOR_OPERATING_HOURS_PER_DAY` bounds receiving; `get_elevator_slots` publishes real, finite slots contested with NPC farms; `buyerDispositionForMoisture` gates wet grain; a slot cannot be double-booked or caller-forged; out-of-hours or dry-slot delivery is rejected with a specific, recoverable code.
-
-**Assessment: Functional with drift** — all gates are live; NPC bookings are coarse and the two slot reads disagree (ELEV-L2).
+## Scope
+Verify `ELEVATOR_OPERATING_HOURS_PER_DAY` bounds deliveries, `get_elevator_slots` publishes finite slots contested by NPCs, moisture gates acceptance, slots cannot be double-booked or forged, and out-of-hours/out-of-slot deliveries return specific recoverable codes.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Claim | Symbol | Evidence class |
 |---|---|---|
-| Operating hours constant live | `elevator.ts#ELEVATOR_OPERATING_HOURS_PER_DAY = 10` (`:44`); consumed in `elevatorQueueThroughput` (`:572`), matrix buyer terms (`logistics.ts:510`), `work-order-planning.ts:590`, observation (`:1970`) | source-verified |
-| Phase receiving slots | `markets.json:35` `spot_elevator.delivery_slots = ['morning','afternoon']`; `logistics.ts#deliverySlotsForDest:242`, `#deliveryWithinHours:263`; `OUT_OF_HOURS` with `enablingTool: schedule_delivery` (`schedule_delivery` :1313–1325, `scheduleHaulBooking` :660–675) | committed-artifact + source-verified |
-| Real finite slots / NPC contention | `competitor-arena.ts#elevatorSlots:110–149` creates 7 daily slots of 5,000 units with `ownerId`; seeded at opening (`:165`), advanced daily (`:172–177`); `get_elevator_slots` reports them | source-verified |
-| Wet-grain gate | `elevator.ts#buyerDispositionForMoisture = elevatorMoistureDisposition` (`:384`, `:509`); `assertLotSaleable:446` returns `manage_storage`/`dry_batch`; `settle_elevator` → `ELEVATOR_REJECTED` (`:1473`) and `sell_spot` inline reject (markets-tool-sell-spot.ts:505–529) | source-verified |
-| No double-booking / forgery | `schedule_delivery` sums `bookedDeliveryBu + competitorQueueBuForDay + bushels > capacity` → `SLOT_FULL` with `nextAvailableDay` (`:1346–1377`); `bookedDeliveryBu` reads persisted `state.scheduled` only (`:529–545`); no caller capacity argument | source-verified |
-| Slot-read disagreement / coarse NPC | `foundation.ts#elevatorSlotReport.availableUnits = capacity - booked` (`:1023–1032`) vs `observe-views.ts:1960` subtracts `farmBookedUnits`; `elevatorSlots` assigns same `bookedUnits` to all 7 days | source-verified → **ELEV-L2** |
+| 10 h/day × 500 bu/h = 5,000 bu/day cap | `elevator.ts#ELEVATOR_OPERATING_HOURS_PER_DAY`, `#ELEVATOR_UNLOADING_RATE_BU_PER_HOUR`; `logistics.ts#ELEVATOR_DAILY_BU_CAP` | source-verified |
+| Receiving slots from the catalog: morning/afternoon for `spot_elevator` | `logistics.ts#deliverySlotsForDest`, `deliveryWithinHours` | source-verified |
+| Out-of-hours returns `OUT_OF_HOURS` with `enablingTool: schedule_delivery` | `logistics.ts#schedule_delivery` | source-verified |
+| Capacity check counts farm bookings + NPC occupancy | `logistics.ts#schedule_delivery`, `#bookedDeliveryBu`, `#competitorQueueBuForDay` | source-verified |
+| Overbooked day returns `SLOT_FULL` + `nextAvailableDay` | `logistics.ts#schedule_delivery` | source-verified |
+| NPC occupancy is a per-day constant roster pool (not day-varying) | `competitor-arena.ts#competitorQueueBuForAbsoluteDay`, `#competitorElevatorQueueUnits` | source-verified |
+| Slots mirror the farm reservation | `logistics.ts#withFarmSlotReservation`, `competitor-arena.ts#elevatorSlots` | source-verified |
+| Wet grain acceptance gate | `elevator.ts#assertLotSaleable` → `elevatorMoistureDisposition` | source-verified |
+| 7-day rolling window wraps the year boundary with unique ids | `competitor-arena.ts#elevatorSlots`; `tests/unit/entity-readiness/workers-elevator-buyer.test.ts` EB-12 | source-verified; committed-artifact |
 
-## Complete trace
+## Gate trace
 
-- **Public tool/action + schema:** `get_elevator_slots` (`*`, competitors), `schedule_delivery` (`M/A/E`, logistics; `bushels`/`qty`, `deliveryDay`, `dest`/`destination`), `get_elevator_matrix` (`*`, read-only), `settle_elevator` (`M/A/E`).
-- **Registration / availability predicate:** slot read phase `*`; booking tools `M/A/E`, so night/reflection cannot book; capacity gates inside the handler, not in `availableToolsForState`.
-- **Handler:** `invokeE2('get_elevator_slots')` → `elevatorSlotReport`; `schedule_delivery.invoke` → hours + capacity checks → `withFarmSlotReservation` persists a `kind:'delivery'` scheduled row; `scheduleHaulBooking` adds the same checks for haul work orders.
-- **Engine mutation:** `state.scheduled` delivery booking; `state.competitors.elevatorSlots[].farmBookedUnits` mirror; no cash moves at booking.
-- **Scheduler/Night caller:** `createCompetitorSystem` refreshes slots daily; `withFarmSlotReservation` preserves farm reservations across the refresh (`competitor-arena.ts:134–146`).
-- **Persisted state & invariants:** slots survive the day/year boundary via `SLOT-<year>-<day>` ids; `nextDeliveryId` avoids id collisions (`logistics.ts:576–587`).
-- **Observation/alert:** `observe-views.ts` elevator slice publishes `operatingHoursPerDay`, `deliverySlots`, `handlingCentsPerBu`, `queueDays` and `enablingTool: get_elevator_slots`; `observe-alerts.ts:3274` warns on a fully booked slot with `get_elevator_slots`.
-- **Ledger/NAV settlement:** none at booking; freight posts at `haul_load`, handling at haul completion, sale at `settle_elevator`.
-- **Exact source symbols:** `ELEVATOR_OPERATING_HOURS_PER_DAY`, `deliveryWithinHours`, `ELEVATOR_DAILY_BU_CAP`, `receivingCapacityBu`, `competitorQueueBuForDay`, `elevatorSlotReport`, `assertLotSaleable`, `buyerDispositionForMoisture`.
+- **Exposed:** `get_elevator_slots`, `schedule_delivery`, `haul_load`, `settle_elevator`, `get_elevator_matrix` in `logisticsToolEntries` / `foundationToolEntries`.
+- **Reachable:** book (`schedule_delivery` in M/A/E morning/afternoon) → haul (`haul_load`) → settle (`settle_elevator`). All phase `M/A/E`.
+- **Executed:** booking validates slot window + capacity, writes a `delivery` scheduled item and mirrors it onto `elevatorSlots[].farmBookedUnits`.
+- **Effective:** capacity = published 5,000 bu/day; overbooking yields `SLOT_FULL`; out-of-hours yields `OUT_OF_HOURS`; severe moisture yields `ELEVATOR_REJECTED` with `manage_storage/dry_batch`.
+- **Observable:** observation publishes `operatingHoursPerDay`, `deliverySlots`, `slots`, `queueWaitHours`, `handlingCentsPerBu`, `enablingTool`; error payloads name the next tool.
+- **Settled/durable:** slot reservation survives the daily refresh (EB-12 committed test), round-tripped through `state.scheduled`.
+- **Repeatable:** a second booking the same day sees the reduced remaining capacity.
 
 ## Verdict
 
-Hours, finite slots, NPC contention, the moisture gate and overbooking refusal are all present and consequential. The two Low drifts are the identical per-day NPC booking and the differing `availableUnits` between `get_elevator_slots` and the observation slice (ELEV-L2). Fix and regressions: [findings-and-fixes.md#elev-l2--low](findings-and-fixes.md#elev-l2--low).
+**Functional.** Hours, capacity ceiling, slot contention with NPCs, and the severe-moisture gate are all wired. Caveat (documented as observation, not a finding): NPC occupancy is a constant per-day roster pool rather than a day-varying queue (`competitorQueueBuForAbsoluteDay` ignores the absolute day). The `day` filter on `get_elevator_slots` is unreachable (`ELEV-L1`).

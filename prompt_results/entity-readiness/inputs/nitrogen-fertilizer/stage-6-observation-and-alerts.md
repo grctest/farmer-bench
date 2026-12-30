@@ -1,61 +1,34 @@
-# Stage 6 — Observation and alerts (`fertilizer-n`)
+# Stage 6 — Observation and alerts
 
-Persona: seed `1` (declared), `realism_v1`, canonical `standard` opening,
-365-day horizon. Runtime not re-probed. All claims **source-verified**.
-
-**Stage result: fully functional** (with one Low recoverability gap noted in
-[stage 7](stage-7-failure-modes-and-recovery.md), F-N-6).
-
-## Evidence matrix
-
-| Gate | Status | Evidence (exact symbol) | Class |
-|---|---|---|---|
-| E Exposed | pass | `get_input_market` (markets.ts:2023), `get_inventory` (observe.ts:421), `get_fertilizer_applications` (observe.ts:650), `get_nutrient_status` (observability.ts:2565), `get_nitrogen_balance` (:2655), `get_corn_mrtn_n_rate_band` (observe.ts:685) | source-verified |
-| R Reachable | pass | All observe tools are phase `'*'`, `readOnly`, no prerequisite | source-verified |
-| X Executed | pass | Handlers read persisted inventory/scheduled/soil/stand state; no independent observation state is written | source-verified |
-| F Effective | pass | N pool, sufficiency band, recommendation reference, ETA, stock, shocks and in-transit cents are disclosed from the same authorities settlement uses | source-verified |
-| O Observable | pass | State-derived quote decomposition (`macroCouplingReadout`), `ignoredMarketReadArgs` echo, `enablingTool:'fertilise_field'`, `nitrogenGuidanceHint`, notices | source-verified |
-| S Settled | pass | Read-only tools mutate nothing; `buildObservation` projects stored state | source-verified |
-| P Repeatable | pass | Repeated reads are stable; `inputOrdersInTransitCents` recomputed from `state.scheduled` | source-verified |
+Verify the status/scouting tools and `buildObservation` disclose inventory, rate, window and the next enabling tool; a hidden expiry or empty inventory is agent friction.
 
 ## Complete trace
 
-- **Public tool/action + schema:** read tools listed in the matrix; `get_input_market`
-  description "Return state-derived input quotes with live stock, delivery ETAs,
-  supplier standing, seeded supplier price/strike outcomes, published
-  macro-index terms, bulk tiers, active shock rationing, and the market
-  rhythm/event status readout."
-- **Registration / availability:** `get_inventory` order in the observe group,
-  `get_fertilizer_applications` order ~50s; both `'*'`; `get_nutrient_status`
-  1.93, `get_nitrogen_balance` 1.94 in observability.
-- **Handler:** `get_input_market` maps catalog products through
-  `inputMarketQuote` (markets.ts:2048+) and appends `inputMarketExtras`
-  (`market-input-read.ts#inputMarketExtras`); `get_nutrient_status` builds
-  `nutrientUptakeProfile` + `nitrogenSufficiencyBand`;
-  `get_fertilizer_applications` returns completed applications enriched with
-  application tick evidence (`registry/field-work-advisory.ts:322-330`).
-- **Engine mutation:** none (read-only).
-- **Scheduler/Night caller:** `buildObservation` (`engine/observe.ts#buildObservation`)
-  and `v6ObservationViews` project the same seams into the public observation.
-- **Persisted state / invariants:** reads only persisted `inventory`,
-  `scheduled`, `fields[].soil`, `fields[].cropStand`, `workOrders`.
-- **Observation / alert:** enabling-tool integrity
-  (`engine/enabling-tool-integrity.ts#validateRegisteredToolReference`) resolves
-  `fertilise_field`; notices `INPUT_DELIVERY_LATE`, `INPUT_ETA_REVISED`,
-  work-order `warnings`; `buildObservation` v6 views.
-- **Ledger / NAV settlement:** no posting from reads.
-- **Exact source symbols:** `engine/input-market.ts#inputMarketObservation`,
-  `#inputOrdersInTransitCents`, `#macroCouplingReadout`;
-  `tools/registry/market-input-read.ts#ignoredMarketReadArgs`,
-  `#inputMarketExtras`; `tools/registry/observability.ts#getNutrientStatus`,
-  `#getNitrogenBalance`; `engine/observe.ts#buildObservation`.
+| Element | Exact source |
+|---|---|
+| Inventory read | `get_inventory` (`src/farmbench/tools/registry/observe.ts:478`), phase `*`, paged over `state.inventory` (lots carry `productId`, `quantity`, `unit`, `valueCents`) |
+| Application history | `get_fertilizer_applications` (`observe.ts:721`) → `completedFertilizerApplications` (`compliance.ts:44`) |
+| Nutrient status | `get_nutrient_status` (`observability.ts:2726`): returns `soil` pools, `nitrogenRecommendationLbAc` (corn 148 from catalog), `sufficiency` row, `growthStageAtApplication`, `enablingTool: fertilise_field` (validated via `validateRegisteredToolReference`) |
+| Rate guidance | `get_corn_mrtn_n_rate_band` (`observe.ts:760`) → `authoritativeCreditedNRecommendation`; `get_crop_guide` (`observability.ts:1956`) exposes `nitrogenReferenceLbAc` |
+| N balance | `get_nitrogen_balance` (`observability.ts:2816`): nitrate pool, mineralisation, denitrification, leaching, WPFS gate, `enablingTool: get_nutrient_status` |
+| Field projection | `fieldDecisionProjection` (`observe-alerts.ts:3856`) → `nutrientAdvice` (soil lbs, sufficiency, MRTN band, credits, `enablingTool: fertilise_field`), attached to `FieldObservation` in `buildObservation` (`observe.ts:6153`) |
+| Alerts | `observe-alerts.ts:1497–1508` pushes `nutrient:status` only when `erosionLossKgHa > 0 || soil.phosphorusKgHa > 12 || soil.potassiumKgHa > 90`; `enablingTool: get_nutrient_status`. No N-timing or N-shortfall alert exists |
+| Expiry | Inventory lot `productExpiryDay` / `expiryDay` are never written by `src/`; no read exposes an expiration date |
+| Work-order visibility | `get_work_orders` (`observe.ts:507`) paged; `get_observation` does not embed inventory lots (agent uses `get_inventory`) |
 
-## Notes
+## Evidence matrix
 
-- Expiry is not hidden: the order path checks persisted lot markers
-  (`fertilizerLotExpiryDay`) and the lot id/expired flag is visible in inventory.
-  Empty inventory is disclosed by `get_inventory` and the `INSUFFICIENT_INVENTORY`
-  data (though without an `enablingTool` hint — F-N-6).
-- Caller read filters that the board does not apply are echoed in `ignoredArgs`
-  (`INPUT_MARKET_READ_FILTER_ARGS`), so a narrowed-looking read cannot deceive
-  the agent.
+| Claim | Exact symbol | File:line | Evidence class | Result |
+|---|---|---|---|---|
+| Inventory and empty inventory are visible | `get_inventory` | `src/farmbench/tools/registry/observe.ts:478` | source-verified | PASS |
+| Rate and next enabling tool are disclosed | `get_nutrient_status` | `src/farmbench/tools/registry/observability.ts:2780–2795` | source-verified | PASS |
+| Field observation projects N advice from persisted soil | `fieldDecisionProjection` | `src/farmbench/engine/observe-alerts.ts:3979` | source-verified | PASS |
+| Applied applications are readable | `get_fertilizer_applications` | `src/farmbench/tools/registry/observe.ts:721` | source-verified | PASS |
+| **Top-dress cutoff window disclosed before rejection** | no producer | `src/farmbench/engine/nutrient-timing.ts:269` (table not exposed) | source-verified | **FAIL (F-N7)** |
+| **Fall-N window disclosed before rejection** | no producer | `src/farmbench/engine/nutrient-timing.ts:18` (constant not exposed) | source-verified | **FAIL (F-N7)** |
+| **Expiry disclosed/visible** | `productExpiryDay` | `src/farmbench/engine/state/storage-state.ts:216` (never written) | source-verified | **FAIL (F-N4)** |
+| N-specific alert fires on low N sufficiency | `nutrient:status` gate | `src/farmbench/engine/observe-alerts.ts:1497` | source-verified | **Partial (no N term)** |
+
+## Gate verdict
+
+**Partially functional.** Inventory, rate and the enabling tool are discoverable; the application window (top-dress cutoff, fall anhydrous) and expiry are not disclosed until a rejection, and the field alert does not trigger on N sufficiency alone.

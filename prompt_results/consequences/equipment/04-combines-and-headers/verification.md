@@ -1,137 +1,176 @@
-# Verification - combines and headers
+# Verification
 
-All checks here are static reads of the current tree. Nothing was executed: no
-tests, lint, typecheck, `lat check`, full checks, model providers or runtime
-probe. Evidence classes: **source-verified** (current `src/farmbench/**`),
-**committed-artifact** (`equipment.json`, `lat.md/`, `README.md`,
-`CHANGELOG.md`), **runtime-probed** (none), **historical** (prior reports in
-this folder).
-
-## Evidence base read
-
-- `lat.md/`: `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
-  `machinery-labor.md`, `crop-operations.md`, `scheduler.md`, `scoring.md`,
-  `state-model.md`, `catalog.md`, `catalog-domains.md`, `catalog-loaders.md`,
-  `invariants.md`, `design-decisions.md`, `engine-support.md`,
-  `finance-night.md`, `events-markets.md`, `marketing-channels.md`,
-  `finance.md`, `simulation.md`, `architecture.md`, `glossary.md`.
-- Root `README.md` and `CHANGELOG.md` (committed-artifact).
-- Source anchors from prompt section 3, read directly in
-  `src/farmbench/engine/**` and `src/farmbench/tools/registry/**`.
-- Prior reports in this folder: historical only; every prior finding re-checked
-  (see `findings-and-fixes.md#Resolved since prior audit`).
-
-## Source-derived checks (performed)
-
-### Catalog and opening (committed-artifact + source-verified)
-
-- `equipment.json`: `combine_class7` 4 ac/h, 32 L/h, 350 bu, 500 L, T1,
-  opening condition 60 / 4,100 h / resale anchor 5,500,000c; `combine_class9`
-  7 ac/h, 45 L/h, 420 bu, 700 L, T2, 35-day lead, not in `starting_fleet`;
-  `grain_header_20ft` 6.1 m, 8 kph, scope soybean/winter_wheat/oats/barley/
-  canola/dry_bean; `corn_header_8row` 6.1 m, 8 kph, scope corn/corn_early/
-  sorghum/sunflower; both headers opening at condition 60.
-- `catalog/equipment.ts#parseEquipmentCatalog`: unique machine ids, starting
-  fleet references known machines, header mount must be `combine`, header crop
-  scope non-empty, tractor implements need a capable tractor.
-- `scenario.ts#buildStartingState`: opening machines are built from
-  `starting_fleet` without `grainTankCapacityBu`; opening field F-001 always
-  gets two strip zones via `attachRealismZonesToField`
-  (`buildOpeningStripZonesForField`), so `realism_v1` harvest routes zoned.
-
-### Configuration and compatibility (source-verified)
-
-- `machinery.ts#checkMachineConfigure`: header `mount: combine` requires a
-  combine power unit; attachment capability/hp checked; switch hours 0.5
-  attach / 1.0 header.
-- `machinery-configure.ts#configureMachineToolEntry`: header/attachment
-  binding requires an owned fleet record (`resolveFleetBinding`, refusing out
-  of service, grounded, laid up, lease-expired, undelivered, overdue service).
-- `application-constraints.ts#headerCompatibilityForCrop`: crop scope decides
-  compatibility; empty scope is unrestricted.
-- `harvest.ts#headerMismatchAtOrder` / `machine-capability.ts`: mismatch is
-  refused unless `mismatchOverride` acknowledged; acknowledgement stamps
-  `headerMismatch` on the order.
-
-### Harvest settlement (source-verified)
-
-- Whole-field `crop-completion-harvest.ts#applyHarvestCompletion`:
-  - moisture: `estimateHarvestMoisture`, `moistureCoupledHarvestLossPct`
-    (0.4/pt above safe, 0.3/day delay), `harvestShatterFactor`;
-  - settings: `combineLossFromSettings` (rotor loss cap 25%, cracked cap 0.5,
-    dockage `price x cracked x 0.5`), plus 2% base rotor loss when the combine
-    calibration is overdue;
-  - mismatch: `harvestToInventory` quantity `x(1-0.18)` and 5% per-bu dockage;
-  - rock: `rockIngestionOutcome` 25,000c + 2 days, `applyHarvestDowntime`
-    (`readyTick`, `outOfService`, `partsStatus: 'ordered'`);
-  - stone: `stoneBruiseDockagePct x stoneDockageSensitivityForCrop` on
-    quantity, and a probabilistic 8,500c/condition strike for stone-sensitive
-    crops;
-  - tank: accrues capped by `grainTankCapacityBu` when the seam exists;
-  - once-only: lot minted with `combineLossApplied: true`.
-- Zoned `crop-zone-commit.ts#applyZoneDECommit` -> `settleZonedHarvest`:
-  moisture, settings, grade, sprout, DON, contract, pollination, shatter,
-  bird damage, residue, straw, nutrients, storage quality and wet holding are
-  priced; mismatch, rock, stone and tank are not (grep count 0 in the file).
-- Scheduler `index.ts` (2644-2677) skips whole-field completion for zoned D/E
-  orders, so the whole-field consequences are not applied afterward.
-
-### Wear, failure, calibration (source-verified)
-
-- Wear per pass capped at 5 condition points (`applyMachineWear`); breakdown
-  hazard capped 0.25 then 0.6 (`breakdownHazard`,
-  `machineBreakdownProbability`); header breakage capped 0.25
-  (`headerBreakageHazard`); header hours resolved from the order header only
-  (`workingHeaderMachineId`).
-- Service: 100 h / 500 km (`machineHoursUntilService`,
-  `MACHINE_SERVICE_DISTANCE_KM`), grounded below condition 40
-  (`GROUNDED_CONDITION`), Night auto-service when overdue (`runScheduledMaintenance`).
-- Calibration: 12 kinds; combine/tyres intervals 365 days; 2 h / 0.5 h worker
-  time; overdue = missing stamp from day one; 5% combine fuel uplift
-  (`UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT`).
-- Cold: 6 charged nights/machine-year cap; lay-up protection requires a live shed.
-- Fire: 2%/machine-year on worked, non-laid-up units; loss once-keyed; cleanup
-  4,500c once-keyed at Night.
-- Spill: `recordMachineSpill`/`containMachineSpill` have no caller.
-
-### Buyer/valuation (source-verified)
-
-- `market-sale-paths.ts#settledLotPriceCents`: persisted DON/germination/
-  bruise/moisture/refusal override caller grade; structured refusal before cash;
-  caller price labels are ignored.
-- `drying.ts#effectiveGradeForLot`: refusal, crop refusal, bruise/chilling
-  ceilings, mycotoxin threshold 50 -> `sample`.
-- `lender.ts#resolveCollateralValueCents`: machine collateral = persisted
-  `resaleValueCents`; pledge ignores caller `collateralValueCents`.
-- `machinery.ts#machineSaleQuoteCents` -> `auctionSettlement`: condition applied
-  once, 3% commission + 15,000c transport.
-- `scoring.ts#computeNav` sums machine `resaleValueCents`; forced basis applies
-  the 0.75 machinery haircut.
-
-## Authorized probes
-
-None. No probe was authorized, so no calls, seeds or hashes are recorded. The
-run identity (seed 1, standard opening, full observability, herd detail,
-baseline perturbation, standard difficulty, pragmatist stance, 365 days) is the
-declared configuration, not an executed run.
-
-## Replay and year-boundary assertions (source-derived, not executed)
-
-- Repeat seeds 2 and 3: not run.
-- Replay: deterministic ids (`L-<order.id>`, `GRAINPATH-...`, fire/repair once
-  keys, `elevatorSettlementTicketId`) plus `combineLossApplied` prevent duplicate
-  loss/dockage across completion/Night/replay. Zoned lot ids are the exception
-  (F-04-24).
-- Year boundary: no writer resets machine condition, hours, `combineSettings`,
-  `calibrationDays`, lot grade/moisture/storage quality, wet holding, pest state
-  or upkeep debt. Lay-up protection is year-scoped and expires by design.
-- 730-day stored-lot memory: reasoned from the day-based storage clocks and
-  canonical snapshot round-trip; not executed.
+Static, source-derived verification on 2026-12-28 against the current `src/` and
+`lat.md/` tree. **No runtime probe, test, lint, typecheck, `lat check`, full check or
+provider run was executed** (none authorized by the prompt).
 
 ## Explicit non-re-probed statement
 
-Runtime was not re-probed. No tests, lint, typecheck, `lat check`, full checks or
-live model providers were run; no source, catalog, configuration, `lat.md/` or
-other prompt_results folder was modified. Every verdict in this audit is
-source-verified or committed-artifact, with prior reports used only as
-historical leads.
+The prompt's default run identity (seed 1, `standard` ruleset, canonical opening,
+`full` observability, `herd` detail, `baseline` perturbation, `standard` difficulty,
+`pragmatist` stance, 365 days; repeat seeds 2/3; 730 days for stored-lot/year memory;
+`realism_v1` for zoned harvest) was recorded for the report but **not executed**.
+Consequently no runtime claim below is labelled `runtime-probed`; all economic numbers
+are source-derived formulas and bounds.
+
+## Source symbol anchors (all resolved)
+
+Every `src/farmbench/...#Symbol` anchor cited by the prompt resolves in the current tree.
+Classes: `E` = exported, `I` = module-internal helper (called from the same module).
+
+| Anchor | File | Symbol | Export | Live caller (source-verified) |
+|---|---|---|---|---|
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | E | catalog schema/loader |
+| `catalog/equipment.ts#MachineSchema` | yes | yes | E | `parseEquipmentCatalog` |
+| `catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | E | `loadEquipmentCatalog` |
+| `engine/scenario.ts#buildStartingState` | yes | yes | E | run opening |
+| `tools/registry/machinery-configure.ts#configureMachineToolEntry` | yes | yes | E | `machineryToolEntries` |
+| `engine/machinery.ts#checkMachineConfigure` | yes | yes | E | configure handler, activation binding |
+| `engine/machinery.ts#headerCoversCrop` | yes | yes | E | configure + capability gate |
+| `engine/machinery.ts#COMBINE_SETTING_WINDOWS` | yes | yes | E | `combineRotorLossPct` / `crackedGrainDockPct` |
+| `engine/machinery.ts#combineRotorLossPct` | yes | yes | E | `applyCombineLoss` (Night fallback) |
+| `engine/machinery.ts#crackedGrainDockPct` | yes | yes | E | `applyCombineLoss` (Night fallback) |
+| `engine/application-constraints.ts#headerCompatibilityForCrop` | yes | yes | E | `createHarvestWorkOrder`, `createZonedHarvestWorkOrder` |
+| `engine/harvest.ts#headerMismatchAtOrder` | yes | yes | E | `createHarvestWorkOrder` |
+| `engine/harvest.ts#headerMismatchOutcome` | yes | yes | E | `harvestToInventory` |
+| `engine/harvest.ts#HEADER_MISMATCH_LOSS_PCT` | yes | yes | E | `headerMismatchOutcome` |
+| `engine/harvest.ts#HEADER_MISMATCH_DOCKAGE_RATE` | yes | yes | E | `headerMismatchOutcome` |
+| `engine/crop-completion-harvest.ts#applyHarvestCompletion` | yes | yes | E | `applyCropWorkOrderCompletion` |
+| `engine/harvest.ts#combineLossFromSettings` | yes | yes | E | `applyHarvestCompletion` |
+| `engine/harvest.ts#hasCombineLossApplied` | yes | yes | E | `applyCombineLoss` guard |
+| `engine/harvest.ts#harvestToInventory` | yes | yes | E | `applyHarvestCompletion`, zoned path |
+| `engine/harvest.ts#rockIngestionOutcome` | yes | yes | E | `applyHarvestCompletion`, zoned path |
+| `engine/harvest.ts#applyHarvestDowntime` | yes | yes | E | `applyHarvestCompletion`, zoned path |
+| `engine/harvest.ts#ROCK_INGESTION_DAMAGE_CENTS` | yes | yes | E | `rockIngestionOutcome` |
+| `engine/harvest.ts#ROCK_INGESTION_DOWNTIME_DAYS` | yes | yes | E | `rockIngestionOutcome` |
+| `engine/harvest.ts#foragePriceFactor` | yes | yes | E | `harvestToInventory` |
+| `engine/harvest-moisture.ts#estimateFieldHarvestMoisturePct` | yes | yes | E | harvest completion/moisture |
+| `engine/harvest-moisture.ts#moistureCoupledHarvestLossPct` | yes | yes | E | `applyHarvestCompletion` |
+| `tools/registry/machinery-logistics.ts#unloadGrainToolEntry` | yes | yes | E | logistics entry set |
+| `engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | E | unload_grain, BIN_FULL, storage intake |
+| `engine/storage-logistics.ts#storedQuantityInStructure` | yes | yes | E | unload_grain, BIN_FULL |
+| `engine/machinery-system.ts#createMachinerySystem` | yes | yes | E | standard systems |
+| `engine/machinery-system.ts#workingHeaderMachineId` | yes | yes | I | `createMachinerySystem` |
+| `engine/machinery-system.ts#applyCombineLoss` | yes | yes | I | `createMachinerySystem` |
+| `engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes | I | `createMachinerySystem` |
+| `engine/machinery.ts#applyMachineWear` | yes | yes | E | machinery Night loop |
+| `engine/machinery.ts#breakdownHazard` | yes | yes | E | machinery Night loop |
+| `engine/machinery.ts#machineGrounded` | yes | yes | E | wear loop, capability gate |
+| `engine/machinery.ts#machineWorkRateFactor` | yes | yes | E | scheduler/readouts |
+| `engine/machinery.ts#machineHoursUntilService` | yes | yes | E | capability gate, status |
+| `engine/machinery.ts#machineServiceOverdue` | yes | yes | E | capability gate |
+| `engine/machinery.ts#machineFuelBurnL` | yes | yes | E | fuel draw |
+| `engine/machinery.ts#fuelBurnAgainstReserve` | yes | yes | E | fuel draw |
+| `engine/machinery.ts#coldStartFailureRisk` | yes | yes | E | cold exposure |
+| `engine/machinery.ts#machineColdExposureLossPct` | yes | yes | E | cold exposure |
+| `engine/calibration.ts#calibrationOverdue` | yes | yes | E | fuel uplift, combine loss, death of debits |
+| `engine/calibration.ts#UNCALIBRATED_COMBINE_FUEL_UPLIFT_PCT` | yes | yes | E | `calibrationFuelUpliftPct` |
+| `engine/calibration.ts#calibrationFuelUpliftPct` | yes | yes | E | `regimeFuelUplift` |
+| `engine/soil-grading.ts#stoneBruiseDockagePct` | yes | yes | E | stone dockage |
+| `engine/soil-grading.ts#stoneDamageProbability` | yes | yes | E | `postHarvestLedger` |
+| `engine/soil-grading.ts#isStoneSensitiveCrop` | yes | yes | E | `postHarvestLedger`, harvest completion |
+| `engine/crop-completion-harvest.ts#postHarvestLedger` | yes | yes | I | `applyHarvestCompletion` |
+| `engine/machinery.ts#repairMachine` | yes | yes | E | repair tool, shop completion |
+| `engine/machinery.ts#repairQuoteCents` | yes | yes | E | `machineRepairQuote` |
+| `engine/machinery.ts#repairPartsDelayDays` | yes | yes | E | `repairDowntimeDays` |
+| `engine/machinery.ts#repairDowntimeDays` | yes | yes | E | `machineRepairQuote` |
+| `engine/machinery.ts#machineSaleQuoteCents` | yes | yes | E | `sell_machine`, status |
+| `engine/machinery.ts#auctionSettlement` | yes | yes | E | `sell_machine`, auction |
+| `engine/shop.ts#orderParts` | yes | yes | E | `manage_shop` |
+| `engine/shop.ts#openRepairJob` | yes | yes | E | `manage_shop` |
+| `engine/shop.ts#completeRepairJob` | yes | yes | E | `manage_shop` |
+| `tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | E | `machineryToolEntries` |
+| `engine/scheduler/index.ts#createSchedulerSystem` | yes | yes | E | standard systems |
+| `engine/scheduler/carry-over.ts#autoResumeDecision` | yes | yes | E | scheduler carry-over |
+| `engine/drying.ts#effectiveGradeForLot` | yes | yes | E | lot settlement/outlets |
+| `engine/drying.ts#mycotoxinRiskIndex` | yes | yes | E | co-storage/grading |
+| `engine/market-sale-paths.ts#settledLotPriceCents` | yes | yes | E | sale outlets |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | E | settlements |
+| `engine/scoring.ts#computeNav` | yes | yes | E | scoring/reports |
+| `engine/scoring.ts#forcedLiquidationNav` | yes | yes | E | scoring |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | E | run scoring |
+| `engine/machinery.ts#headerBreakageHazard` | yes | yes | E | machinery Night loop |
+| `engine/machinery.ts#isHeaderMachine` | yes | yes | E | machinery Night loop |
+| `engine/machinery.ts#recordMachineSpill` | yes | yes | E | breakdown path |
+| `engine/machinery.ts#cleanMachineSpill` | yes | yes | E | spill settlement |
+| `engine/machinery.ts#machineSpillCleanupQuoteCents` | yes | yes | E | spill settlement |
+| `engine/machinery-system.ts#rollMachineFireIgnition` | yes | yes | I | `createMachinerySystem` |
+| `engine/machinery-system.ts#settleMachineFireLoss` | yes | yes | I | `createMachinerySystem` |
+| `engine/machinery-system.ts#settleMachineSpills` | yes | yes | I | `createMachinerySystem` |
+
+### Previously flagged anchor export notes
+
+- `postHarvestLedger` and `rollMachineFireIgnition` are exported `false` **by design**;
+  both are live internal helpers. This resolves the prior audit's export-status findings
+  (see `findings-and-fixes.md` "Resolved since prior audit").
+- The remaining internal helpers (`workingHeaderMachineId`, `applyCombineLoss`,
+  `applyCalibrationConsequences`, `settleMachineFireLoss`, `settleMachineSpills`) are
+  likewise called inside `createMachinerySystem`.
+
+## Source files cited (all present)
+
+`src/farmbench/catalog/equipment.ts`, `catalog/data/equipment.json`,
+`engine/application-constraints.ts`, `engine/calibration.ts`,
+`engine/crop-completion-harvest.ts`, `engine/drying.ts`,
+`engine/harvest-moisture.ts`, `engine/harvest.ts`, `engine/ledger.ts`,
+`engine/machinery-system.ts`, `engine/machinery.ts`, `engine/market-sale-paths.ts`,
+`engine/scenario.ts`, `engine/scheduler/carry-over.ts`, `engine/scheduler/index.ts`,
+`engine/scheduler/machine-capability.ts`, `engine/scoring.ts`, `engine/shop.ts`,
+`engine/soil-grading.ts`, `engine/storage-logistics.ts`,
+`tools/registry/machinery-configure.ts`, `tools/registry/machinery-logistics.ts`,
+`tools/registry/machinery-repair.ts`, `tools/registry/machinery.ts`,
+`tools/registry-work-order-harvest.ts`, `tools/registry-work-orders.ts`,
+`engine/state/foundation-seams.ts`, `engine/state/land-state.ts`,
+`engine/observe-alerts.ts`, `engine/emergency-response.ts`.
+
+## lat.md references consulted
+
+Read directly under `lat.md/` (non-test, excluding `.cache`): `machinery-labor.md`,
+`crop-operations.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
+`catalog-domains.md`, `catalog-loaders.md`, `scheduler.md`, `scoring.md`, `finance.md`,
+`marketing-channels.md`, `environmental-systems.md`, `events-markets.md`,
+`state-model.md`, `state-seams.md`, `invariants.md`, `architecture.md`, `simulation.md`,
+`weather.md`, `core-primitives.md`, `glossary.md`, `catalog.md`, `provenance-integrity.md`,
+`validity.md`, `design-decisions.md`, plus root `README.md` and `CHANGELOG.md`.
+`plans/`, `deferred/` and prior prompt text were not used as current truth.
+
+## Replay / year-boundary assertions (source-derived, not run)
+
+- Replay: `combineLossApplied` + `hasCombineLossApplied` close the duplicate combine-loss
+  path; deterministic lot ids (`L-<orderId>`, `-STRAW`, `-REMAINDER`); fire loss and
+  cleanup use per-fire once-keys (`machine-fire-loss:<event>`, `machineFireCleanupOnceKey`);
+  spill contain/cleanup use `spill-contain:<machineId>:<onsetTick>` and
+  `spill-cleanup:<machineId>:<onsetTick>`; leak uses `postFuelTankLeakCostOnce`;
+  `repair_machine` refuses a second claim while `outOfService && readyTick > tick`.
+- Year boundary: no reset of condition, engineHours, calibration days, combine settings,
+  rock trap, spill, lot grade/moisture/wet-holding or ledger debt in `src/`; calibration
+  and lease ordinals use `dayOrdinal` so they span years. Lay-up is intentionally
+  year-scoped (`layUpThroughYearIndex`).
+- `BIN_FULL` returns state with the stand intact and the order requeued; no lot minted and
+  no ledger posting on the blocked attempt.
+
+## Committed-artifact test references (inspected, not executed)
+
+- `tests/unit/entity-readiness/equipment-combine-class7.test.ts`
+- `tests/unit/entity-readiness/equipment-combine-class9.test.ts`
+- `tests/unit/entity-readiness/equipment-grain-header-20ft.test.ts`
+- `tests/unit/entity-readiness/equipment-corn-header-8row.test.ts`
+- `tests/unit/engine/enh-combine-unload.test.ts`
+- `tests/unit/engine/machinery-09-gaps.test.ts`
+- `tests/unit/engine/machinery-configuration-uptime.test.ts`
+- `tests/unit/engine/nav-resale-basis.test.ts`
+- `tests/unit/w2-harvest.test.ts`
+- `tests/unit/engine/crop-protection-harvest-settlement.test.ts`
+- `tests/unit/engine/crop-protection-harvest-mistakes.test.ts`
+
+**Coverage gap:** no committed test exercises `headerBreakageHazard`, the Night
+`rollMachineFireIgnition`/`settleMachineFireLoss` path, or `settleMachineSpills`
+(only `rockIngestionOutcome` unit coverage in `crop-protection-harvest-settlement.test.ts`
+and the fixture-driven `w2-harvest.test.ts`).
+
+## Summary
+
+- Prompt anchors checked: all resolved.
+- Missing anchors: 0.
+- Internal-only anchors: 7 (listed above).
+- Tests / lint / typecheck / `lat check` / runtime probes run: **none**.

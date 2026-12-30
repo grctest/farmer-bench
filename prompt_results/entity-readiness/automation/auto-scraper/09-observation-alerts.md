@@ -1,53 +1,71 @@
-# Stage 9: Observation and alerts
+# 9. Observation and alerts
 
-**Stage verdict: Partially functional** - evidence class **source-verified** (no runtime probe was performed).
+## Scope
 
-Declared replay context (not executed): seed `auto-scraper-audit-01`, ruleset `realism_v1`, opening `standard`, horizon 365 days.
+Whether the agent can see `auto_scraper` condition, load, rule, last execution
+and next enabling tool through `get_automation_status`, `get_power_status`,
+`buildObservation` and the condition/service alerts. Also confirm/refute the
+prompt's "test-only callers" note for the observation helpers.
+
+## Source trace
+
+- **`get_automation_status`** (`operations.ts:940`): publishes `assets` (each
+  with `conditionPct`, `wornOut`, `serviceDue`, `enablingTool`),
+  `conditionAlerts` (`automationAssetConditionAlerts`), `service`
+  (`automationServiceObservation`), `totalLoadKw`, `backupCapacityKw`,
+  `loadWithinBackup`, `backupCoversLoad`, `labour` (`automationLabourHoursForState`),
+  `rules`, `ruleAssets`, `assetEffects`, `profiles` and `security`.
+- **`get_power_status`** (`operations.ts:1045`): publishes `power`, `available`,
+  `generatorKw`, `generatorFuelL`, `autoTransfer`, `lowReserveAlert`
+  (`lowGeneratorReserveAlert`), `lastNightExecutions`
+  (`extendedSystems.lastAutomationNight`) and the export quote. It does not
+  expose `auto_scraper` condition (that is in `get_automation_status`).
+- **`buildObservation`**: `projectInfrastructureView` calls
+  `projectAutomationView` (`observe-views.ts:3997`), which publishes per-asset
+  `conditionPct`, `serviceDue`, `wornOut`, `serviceCostCents`,
+  `serviceDueDay`, `powerKw`, `powered`, `ruleKind`, `ruleBound`, `lastRun`
+  (`applied`, `reason`), plus `rules`, `totalLoadKw` and `backupCapacityKw`.
+  `automationAssetConditionAlerts` and `lowGeneratorReserveAlert` are merged
+  into the observation alert fan-in (`observe-views.ts:7643`), so condition and
+  reserve alerts reach the agent.
+- **Live callers (refuting the prompt's "test-only" note):**
+  - `automationServiceObservation` is called by `get_automation_status`
+    (`operations.ts`) and `projectAutomationView` (`observe-views.ts`);
+  - `automationAssetConditionAlerts` is called by `get_automation_status` and
+    the observation alert fan-in;
+  - `lowGeneratorReserveAlert` is called by `get_power_status`
+    (`operations.ts`) and the observation alert fan-in.
+  None of these three helpers is test-only.
+- **Last execution gap:** `get_automation_status` does not include
+  `extendedSystems.lastAutomationNight`; an agent must read
+  `get_power_status.lastNightExecutions` or the observation `automation` slice.
+  `AUTOMATION_RULE_ADVISORY` is not in `NOTICE_TOOL_BY_CODE` and is appended
+  without an `enablingTool`, so its structured hint is absent (the text names
+  the tools). See AS-L2 in [findings-and-fixes.md](findings-and-fixes.md).
+- **Enabling-tool integrity:** notice enabling tools are validated against the
+  live registry by `noticeEnablingTool`/`validateRegisteredToolReference`.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Claim | Evidence | Anchor |
 |---|---|---|
-| Exposed | PASS | One `get_automation_status` entry plus `get_power_status`; the observation tail carries the condition and reserve alerts. |
-| Reachable | PASS | Status is phase `*`; the observation is built every round. |
-| Executed | PASS | All producers are pure readers of persisted state. |
-| Effective | PARTIAL | Condition, service due, load and rule data are published, but last execution is missing from the status tool and per-asset `lastRun` never matches a rule-driven execution (AS-F08); an unbound asset has no `set_automation` hint (AS-F16). |
-| Observable and recoverable | PARTIAL | The service alerts name `service_automation`; the worn-out fallback map still names `buy_automation` (AS-F12). |
-| Settled and durable | PASS | Alerts are derived from persisted condition and power state each round. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run was executed. |
+| Status exposes condition, service due and load | source-verified | `get_automation_status` |
+| Status exposes alerts and service observation | source-verified | `automationAssetConditionAlerts`; `automationServiceObservation` |
+| Observation exposes per-asset condition and last run | source-verified | `projectAutomationView`; `buildObservation` |
+| `lowGeneratorReserveAlert` is live, not test-only | source-verified | `operations.ts`; `observe-views.ts` |
+| Condition/service helpers are live, not test-only | source-verified | `operations.ts`; `observe-views.ts` |
+| `get_automation_status` omits last execution | source-verified | handler data has no `lastNight` field |
+| `AUTOMATION_RULE_ADVISORY` lacks a structured enabling tool | source-verified | `runNightAutomations`; `NOTICE_TOOL_BY_CODE` |
 
-## Trace
+## Judgement
 
-| Field | Value |
-|---|---|
-| Public tools | `get_automation_status` (`operations.ts` 875-929); `get_power_status` (973-1045). |
-| Alerts | `automation-assets.ts#automationAssetConditionAlerts` (766-793) via `observe-views.ts` 5080-5083; `power-system.ts#lowGeneratorReserveAlert` (805-828) via `observe-views.ts` 5035 and 5084-5086; `manureAlerts` for storage. |
-| Observation views | `observe-views.ts#projectAutomationView` (2706-2776): rules (capped at `MAX_AUTOMATION_RULE_ROWS` 50), asset rows with condition/service/power/rule binding/last run, load, backup capacity, labour, last Night log. |
-| Enabling-tool resolution | `observe-alerts.ts#noticeEnablingTool` (4562-4581) prefers the alert's own `enablingTool`, then `NOTICE_TOOL_BY_CODE` (4406-4532), then a sales-specific resolver. |
-| Evidence class | source-verified. |
+**Functional.** Condition, load, rule and next tools are disclosed through the
+status tool, power status and observation, and the helper-caller concern is
+refuted. The last-execution disclosure is split across tools (AS-L2), which is
+a Low friction issue rather than a hidden state.
 
-## The "test-only callers" question - refuted
+## Validation status
 
-The brief asks to confirm or refute that `automationServiceObservation`, `automationAssetConditionAlerts` and `lowGeneratorReserveAlert` have test-only callers. From current source they all have live callers:
-
-- `automationServiceObservation` -> `automationAssetConditionAlerts` (771), `get_automation_status` (`operations.ts` 917), `projectAutomationView` (`observe-views.ts` 2707).
-- `automationAssetConditionAlerts` -> `get_automation_status.conditionAlerts` (`operations.ts` 918) and the observation fan-in (`observe-views.ts` 5080-5083).
-- `lowGeneratorReserveAlert` -> `get_power_status.lowReserveAlert` (`operations.ts` 1017) and the observation fan-in (`observe-views.ts` 5035, 5084-5086).
-
-None is test-only. This part of the brief's suspicion does not hold in current source.
-
-## Entity-specific checks
-
-- `get_automation_status` publishes condition, service due, enabling tool, service quote, deadline, load, backup capacity, labour, profiles, exchange and security. It does **not** publish `lastAutomationNight`; only `get_power_status` and the desk do (AS-F08).
-- The condition alerts carry `enablingTool: 'service_automation'` for both the worn-out and service-due cases (automation-assets.ts 773-792) - the earlier A-F2 issue is fixed on this path.
-- The code-only fallback `NOTICE_TOOL_BY_CODE.AUTOMATION_ASSET_WORN_OUT` is still `buy_automation` (`observe-alerts.ts` 4417) and `lat.md/providers.md` line 98 documents that mapping. Because object alerts carry their own `enablingTool`, the fallback is not reached for these alerts today; it is a latent misdirection for any future code-only notice (AS-F12).
-- An unbound-but-healthy asset is shown with `ruleBound: false` and `enablingTool: null`; no alert tells the agent to call `set_automation` (AS-F16).
-- `projectAutomationView.lastRun` searches for `ruleId === 'asset:<id>'` (2751-2754), but the non-irrigation rule path logs `ruleId: rule.id` (`automation.ts` 797-802), so the scraper's successful execution is invisible in that card (AS-F08). The `asset:` form is only written by the unbound/bound asset loop, which skips assets the rule loop already executed.
-
-## Findings
-
-- [AS-F08](findings-and-fixes.md#as-f08-medium-per-asset-lastrun-never-shows-a-rule-driven-execution)
-- [AS-F12](findings-and-fixes.md#as-f12-low-worn-out-fallback-map-and-doc-still-name-buy_automation)
-- [AS-F16](findings-and-fixes.md#as-f16-low-unbound-assets-have-no-set_automation-hint)
-
-Back to the [pack index](README.md).
+- Evidence class: `source-verified`
+- Runtime probe: not performed
+- Stage verdict: functional (Low disclosure gap AS-L2)

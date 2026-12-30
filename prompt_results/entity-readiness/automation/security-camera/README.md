@@ -1,85 +1,122 @@
-# `security_camera` individual-entity audit
+# Security camera — FarmBench individual-entity audit
 
-Source-first audit of the `security_camera` automation asset in FarmBench:
-purchase, rule binding, the `installedSecurityCameras` gate, the notice-only
-Night effect, the `CAMERA_LOSS_SHARE = 0.25` input to `theftDeterrenceFactor`,
-condition decay, service, power, observation, NAV and repeatability.
+Independent audit of the `security_camera` automation asset
+(400,000¢ capital, 30,000¢/yr service, 0.5 kW, 0.1 h/day saved, 0 h/day still
+required, 0-acre minimum, `security` rule) for the prompt
+`prompts/plan-prompt/automation-09-security-camera.md`. Re-derived from the
+current tree on 2026-12-28. No runtime probe was run; every runtime-sounding
+statement below is a source derivation.
 
-## Verdict
+## Overall verdict
 
-**Overall: Partially functional.**
+**Partially functional.**
 
-- **Technical support: Partially functional.** The asset can be bought, bound,
-  powered, executed, worn, serviced, observed and resold, and its deterrence
-  really reaches the theft settlement. But the Night effect is notice-only, the
-  rule binding is decoupled from the deterrence it is supposed to drive (binding
-  only adds wear), the labour credit is not tied to a working asset, deterrence
-  is not condition-scaled, and the worn-asset advisory points at a tool that
-  refuses.
-- **Economic result: Not viable as a profit asset (source-derived).** One
-  camera costs 400,000¢ capital plus 30,000¢/yr maintenance and up to 30,000¢ per
-  100-night service cycle, while the entire theft-deterrence cash benefit is at
-  most 1,875¢/yr (a low-severity theft is 2,500¢ and the camera share is 0.25).
-  The only positive line is the 0.1 h/day capacity credit (65,700¢/yr at the
-  published 1,800¢/h direct-labour rate, not cash), and that credit is currently
-  paid even for a worn-out or unbound camera. Capital is recoverable by resale.
+- **Technical support: implemented end to end in source, with two Medium
+  inconsistencies in the rule/deterrence coupling.** Exposure, scale-gated
+  purchase, `set_automation` → `assetForRule` binding, Night execution, honest
+  notice-only labelling, the `CAMERA_LOSS_SHARE = 0.25` input to
+  `theftDeterrenceFactor`, 1-point-per-Night wear, service, the 0.5 kW power
+  gate, observation, NAV and resale all resolve to live callers. The camera's
+  real value lands in a live ledger posting (`theftNight`). The gaps are that
+  an unbound camera still deters theft and never wears (SC-M1), and that the
+  published "30,000¢/yr service" understates the wear-driven repair cost of a
+  continuously bound camera (SC-M2). No Critical blocker, state corruption or
+  money mint was found.
+- **Economic result: not viable in a single 365-day season at current
+  pricing.** The asset costs 400,000¢ capital + 30,000¢/yr maintenance and
+  saves at most 1,875¢/yr in realized theft loss (one low-severity, 2,500¢
+  theft event × the 0.75 camera share), plus a 0.1 h/day capacity credit
+  (≈65,700¢/yr of scheduling headroom at the 1,800¢/h direct-labour rate, not
+  cash). Payback is >213 years on theft alone, or ≈10.6 years if the released
+  capacity is fully priced. See
+  [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md).
 
-## Finding counts
+## Fixed setup
 
-| Severity | Count |
+| Item | Value |
 |---|---|
-| Critical | 0 |
-| High | 2 |
-| Medium | 7 |
-| Low | 8 |
+| Seed | `'farmbench'` (the `runNightAutomations` default) |
+| Ruleset | `realism_v1` (the single fixed ruleset) |
+| Opening | canonical opening farm (`src/farmbench/engine/scenario.ts#buildStartingState`) |
+| Horizon | 365 days × 4 phases = 1,460 ticks |
+| Runtime probe | **not run** (no operator authorization) — no `runtime-probed` claims |
 
-Most important:
+## Evidence classes
 
-1. **SC-01 (High)** - theft deterrence never reads the rule or the Night
-   execution; binding the `security` rule is the only thing that wears the
-   camera, so the rational setup is "buy it and never automate it".
-2. **SC-03 (High)** - `automationLabourHoursForState` credits 0.1 h/day for
-   every installed camera, including worn-out, unpowered and unbound ones.
-3. **SC-08 (Medium)** - deterrence of ≤1,875¢/yr cannot carry 30,000¢/yr
-   maintenance plus repairs; the camera is a capital store, not a profit asset.
+| Class | Meaning | Used here |
+|---|---|---|
+| `source-verified` | Read from current `src/`/`lat.md/`; caller and mutation traced | Yes — all stage claims |
+| `committed-artifact` | Dated artifact from a prior run | No |
+| `runtime-probed` | Fixed-seed dispatcher run | No — not run |
+| `historical` | Prior report | Only to note stale findings were re-checked |
 
-## Audit basis
+## Stage results
 
-Recorded once and reused by every stage document:
+| # | Stage | Result |
+|---|---|---|
+| 1 | Identity and profile | Source-verified; profile numbers match; status exposes condition/service/load |
+| 2 | Purchase and scale gate | Source-verified; gates, `AUTO-ASSET-<n>`, ledger and rollback hold |
+| 3 | Rule setup and enabling tools | Source-verified; `security` rule binds the camera; advisory names the enabling tool |
+| 4 | Night execution and advisory trap | Source-verified; unbound rule records `no_execution_seam` + advisory, never `applied` |
+| 5 | Effect on persisted state | Source-verified; notice-only effect + live `theftDeterrenceFactor` seam |
+| 6 | Condition decay and service | Source-verified; 1 pt/executed Night, worn-out stop, pro-rated repair; unbound never wears (SC-M1) |
+| 7 | Power and load | Source-verified; 0.5 kW gated via `powerAvailable`; outage → `power_unavailable` |
+| 8 | Enterprise interaction | Source-verified; `theftNight` consumes the factor; failure is visible, not silent |
+| 9 | Observation and alerts | Source-verified; "test-only" claim refuted; minor disclosure gaps (SC-M3, SC-M4, SC-M8) |
+| 10 | NAV, resale, repeatability | Source-verified; single-counted automation bucket; resale ledger residual (SC-M5) |
+| 11 | Failure modes and recovery | Source-verified; specific, non-destructive refusals; no mint |
+| 12 | Profit, invariants, repeatability | Source-verified arithmetic; economic non-viability; invariants cover the seam |
 
-- **Seed:** `farmbench` (the `runNightAutomations` default and the documented
-  fallback seed).
-- **Ruleset:** `realism_v1` (`resolveRunConfig` always stamps it).
-- **Opening scenario:** standard difficulty opening from the run-modes catalog
-  (10,000,000¢ starting cash, full observability), no perturbation profile.
-- **Horizon:** 365 days = 1,460 ticks = one crop year.
-- **Runtime:** no public-dispatcher probe was authorized, so no runtime claim is
-  made; every behavioural statement is source-verified or explicitly
-  not re-probed.
+## Findings
 
-Evidence classes used: **source-verified** (read from current source),
-**committed-artifact** (checked-in data/docs), **runtime-probed** (none here),
-**historical** (CHANGELOG / prior reports, never used to establish current
-status).
+- **SC-M1 (Medium)** — unbound or unruled camera still contributes
+  `CAMERA_LOSS_SHARE` deterrence and never wears.
+- **SC-M2 (Medium)** — published 30,000¢/yr service understates the wear-driven
+  repair cycle (~30,000¢ per 100 executed Nights, plus 30,000¢/yr maintenance).
+- **SC-M3 (Low)** — `get_automation_status.security.camerasPowered` is really
+  "at least one serviced, powered camera exists".
+- **SC-M4 (Low)** — `get_security_status` accepts `siteId` in the handler but
+  the generated read-tool schema drops it.
+- **SC-M5 (Low)** — `sell_automation` leaves a stranded `equipment` ledger
+  balance when sold below 100% condition.
+- **SC-M6 (Low)** — `buy_automation` accepts and stores an unused `linkedId`
+  for `security_camera` without echoing it.
+- **SC-M7 (Low)** — camera wear runs before `theftNight` in the same Night
+  tick; a camera worn to 0 that night contributes no deterrence.
+- **SC-M8 (Low)** — `get_automation_status` does not publish last execution.
+- **SC-M9 (Low)** — a worn-out camera still contributes its 0.1 h/day capacity
+  credit to the overhead reserve.
 
-## Stage index
+Full detail, exact fixes and regression scenarios are in
+[findings-and-fixes.md](findings-and-fixes.md).
 
-| # | Stage | Verdict | Document |
-|---|---|---|---|
-| 1 | Identity and profile | Fully functional | [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md) |
-| 2 | Purchase and scale gate | Partially functional | [stage-02-purchase-and-scale-gate.md](stage-02-purchase-and-scale-gate.md) |
-| 3 | Rule setup and enabling tools | Partially functional | [stage-03-rule-setup-and-enabling-tools.md](stage-03-rule-setup-and-enabling-tools.md) |
-| 4 | Night execution and the advisory trap | Partially functional | [stage-04-night-execution-and-advisory-trap.md](stage-04-night-execution-and-advisory-trap.md) |
-| 5 | Effect on persisted state | Partially functional | [stage-05-effect-on-persisted-state.md](stage-05-effect-on-persisted-state.md) |
-| 6 | Condition decay and service | Fully functional | [stage-06-condition-decay-and-service.md](stage-06-condition-decay-and-service.md) |
-| 7 | Power and load | Partially functional | [stage-07-power-and-load.md](stage-07-power-and-load.md) |
-| 8 | Interaction with the enterprise it serves | Partially functional | [stage-08-enterprise-interaction.md](stage-08-enterprise-interaction.md) |
-| 9 | Observation and alerts | Partially functional | [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md) |
-| 10 | NAV, resale and repeatability | Fully functional | [stage-10-nav-resale-repeatability.md](stage-10-nav-resale-repeatability.md) |
-| 11 | Failure modes and recovery | Partially functional | [stage-11-failure-modes-and-recovery.md](stage-11-failure-modes-and-recovery.md) |
-| 12 | Profit, invariants and repeatability | Partially functional | [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md) |
+## Report contents
 
-Companion documents: [findings-and-fixes.md](findings-and-fixes.md) (17 ranked
-findings with fixes and regression scenarios) and
-[verification.md](verification.md) (method, read list, evidence limits,
-reconciliation notes, and prompt-claim corrections).
+- [verification.md](verification.md) — anchor, caller and evidence check
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings and fixes
+- [stage-01-identity-and-profile.md](stage-01-identity-and-profile.md)
+- [stage-02-purchase-and-scale-gate.md](stage-02-purchase-and-scale-gate.md)
+- [stage-03-rule-setup-and-enabling-tools.md](stage-03-rule-setup-and-enabling-tools.md)
+- [stage-04-night-execution-and-advisory-trap.md](stage-04-night-execution-and-advisory-trap.md)
+- [stage-05-effect-on-persisted-state.md](stage-05-effect-on-persisted-state.md)
+- [stage-06-condition-decay-and-service.md](stage-06-condition-decay-and-service.md)
+- [stage-07-power-and-load.md](stage-07-power-and-load.md)
+- [stage-08-enterprise-interaction.md](stage-08-enterprise-interaction.md)
+- [stage-09-observation-and-alerts.md](stage-09-observation-and-alerts.md)
+- [stage-10-nav-resale-repeatability.md](stage-10-nav-resale-repeatability.md)
+- [stage-11-failure-modes-and-recovery.md](stage-11-failure-modes-and-recovery.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
+
+## Method
+
+- Read the required `lat.md/` docs first (`scheduler`, `land-water`, `weather`,
+  `community-welfare`, `enterprise-economics`, `scoring`, `finance-night`,
+  `environmental-systems`, `tool-catalog`, `tool-domains`, `tool-plumbing`),
+  plus root `README.md` and `CHANGELOG.md`.
+- Traced `TOOL_REGISTRY` → provider schema → `availableToolsForState` →
+  `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine
+  mutation → scheduler/Night → observation → ledger/NAV → invariants.
+- Every `src/...ts#symbol` cited was checked for presence, export and live
+  callers with `rg` on the current tree.
+- Prior report contents were replaced; `prior/` and `probes/` were not touched.
+

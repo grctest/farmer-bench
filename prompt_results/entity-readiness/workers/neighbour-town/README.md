@@ -1,52 +1,43 @@
-# Neighbour town (`neighbour-town`, Milltown) — entity-readiness audit
+# Neighbour town (Milltown) — entity readiness audit
 
-Source-verified audit of the current tree. No `bun test`, no check chain, no live
-model provider, and no fixed-seed dispatcher probe were run; runtime behavior is
-**not re-probed**. The prior report in this folder was treated as a historical
-lead only and is superseded here.
+Audit of `neighbour-town` (Milltown, `kind: town`, 2.5 km south, `DONATION_COUNTERPARTY_KINDS` member) for `prompts/plan-prompt/workers-18-neighbour-town.md`. Re-derived from current source on 2026-12-30.
 
-## Persona and evidence basis
+## Verdict
 
-| Item | Value |
+**Partially functional**
+
+- **Technical support:** partial — the town is a real catalog id and donation counterparty, discoverable through `get_community`/`buildObservation`, with a persisted standing that flows through the invariant hub and across seasons. Blocked by a Critical equipment lend/return cash+standing mint (`TWN-C1`), a fabricated neutral reputation for a bare id (`TWN-M2`), a schema/handler alias mismatch on `donate` (`TWN-M3`), unbounded receipt growth (`TWN-M4`) and an observation that omits the per-neighbour band/enabling tool (`TWN-M5`).
+- **Economic result:** no town-specific priced outlet exists — donating to the town is a pure cost and its standing is neutralised in NAV, only lifting the farm-wide average (agritourism). Separate from technical support, the entity is not independently profitable; no runtime probe was run.
+
+Audit parameters: seed `workers-18-neighbour-town`, ruleset `standard`, opening `buildStartingState(catalog)`, horizon 365 days / 1,460 phases. Evidence class: `source-verified`; no `runtime-probed` claims.
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md) — TWN-C1, TWN-M1..M5, TWN-L1..L3
+- [01-exposed.md](01-exposed.md) — identity and catalog
+- [02-reachable.md](02-reachable.md) — discovery and interaction
+- [03-executed.md](03-executed.md) — standing and effect
+- [04-effective.md](04-effective.md) — spatial and setback interaction
+- [05-observable-recoverable.md](05-observable-recoverable.md) — reputation consequences
+- [06-settled-durable.md](06-settled-durable.md) — observation and alerts
+- [07-repeatable-economical.md](07-repeatable-economical.md) — failure modes and recovery
+- [08-profit-invariants-repeatability.md](08-profit-invariants-repeatability.md) — profit, invariants and repeatability
+
+## Evidence summary
+
+| Check | Result |
 |---|---|
-| Seed (fixed, recorded for any future probe) | `farmbench-audit-neighbour-town-02` |
-| Ruleset | `standard` (`src/farmbench/engine/scenario.ts#buildStartingState` stamps `configId: 'standard'`) |
-| Opening scenario | default `buildStartingState` home-place farm; neighbours seeded from `src/farmbench/catalog/data/community/neighbours.json`, reputation graph seeded with `neighbour:neighbour-town` (`scenario.ts:752-815`) |
-| Horizon | 365 days, 4 phases/day, 1,460 ticks |
-| Runtime | **not re-probed** — all findings are source-verified or committed-artifact; no runtime-probed claim is made |
+| Catalog record (`neighbour-town`, 2.5 km south, town) | present (`source-verified`) |
+| `DONATION_COUNTERPARTY_KINDS` member | yes (`town`) |
+| Seeded reputation key | `neighbour:neighbour-town` |
+| Source anchors | 17 checked, 0 missing |
+| lat.md references | 10 checked, 0 unresolved |
+| Runtime probes | 0 |
 
-## Overall verdict
+## Method
 
-**Partially functional.**
-
-- **Technical support: Partially functional.** The stakeholder has a real catalog
-  row (`neighbour-town`, `town`, 2.5 km south), is provider-discoverable through
-  `get_community`/`get_reputation`, accepts a replay-safe donation, is included in
-  drift/noise complaint targeting, is observed, and survives tick/Night/persistence.
-  Full readiness is broken by a Critical cash/standing/NAV mint in the
-  town-addressable equipment-lend/return path and by alias, capacity and
-  bounded-history defects.
-- **Economics: Not functional / not verifiable from source alone.** Town standing
-  has no priced consumer in any settlement price/terms/service-fee path; donated
-  standing is deliberately NAV-neutralized, and a repeated lend/return loop mints
-  cash and NAV. Generic reference profitability and one seed do not establish
-  entity profitability, and no runtime probe was performed.
-
-## Documents
-
-| Stage | Classification gate | Document | Result |
-|---|---|---|---|
-| 1 Identity and catalog | Exposed | [01-exposed.md](01-exposed.md) | Fully functional |
-| 2 Discovery and interaction | Reachable | [02-reachable.md](02-reachable.md) | Partially functional |
-| 3 Standing and effect | Executed | [03-executed.md](03-executed.md) | Partially functional |
-| 4 Spatial and setback interaction | Effective | [04-effective.md](04-effective.md) | Partially functional |
-| 5 Reputation consequences | Observable and recoverable | [05-observable-recoverable.md](05-observable-recoverable.md) | Partially functional |
-| 6 Observation and alerts | Settled and durable | [06-settled-durable.md](06-settled-durable.md) | Partially functional |
-| 7 Failure modes and recovery | (covered in 05/06) | [05-observable-recoverable.md](05-observable-recoverable.md) | Partially functional |
-| 8 Profit, invariants and repeatability | Repeatable and economical | [07-repeatable-economical.md](07-repeatable-economical.md) | Not functional economically |
-
-Findings: [findings-and-fixes.md](findings-and-fixes.md). Method, symbol
-resolution and caveat re-verification: [verification.md](verification.md).
-
-Finding counts: **Critical 1, High 0, Medium 4, Low 2** (7 findings, all open in
-current source). The prior report's single "Low" finding is superseded.
+- Evidence classes: `source-verified` for every claim; no `runtime-probed` claims.
+- Every cited `src/...ts#symbol` was checked for file presence, symbol presence, export status and matching lines across `src/`.
+- Every cited `lat.md` path and anchor was checked against the current documentation tree.
+- Source-derived arithmetic was used to show the equipment double-mint and the 10,000-receipt invariant break; neither proves a dispatcher path succeeds.

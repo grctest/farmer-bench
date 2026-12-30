@@ -1,121 +1,108 @@
-# Verification — `mycorrhizal_inoculant` / `seed_treatment`
+# Verification
 
-## Persona and configuration (declared)
+Source re-verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. No fixed-seed dispatcher probe was executed (no operator authorization).
 
-- Fixed seed: `1`. Ruleset: `realism_v1` (the only ruleset;
-  `engine/run-config.ts#resolveRunConfig` forces it). Opening scenario:
-  `standard` (canonical, empty seed variation). Horizon: 365 days / 1,460 ticks,
-  4 phases/day (morning 10, afternoon 10, evening 10, plus 10 reflection rounds).
-- No runtime result is claimed under this seed: the persona is recorded only as
-  the reproducibility frame for source-derived reasoning.
+## Source symbol anchors
 
-## Read this session
+| Anchor | File | Line | Exported | Evidence |
+|---|---|---|---|---|
+| `catalog/products.ts#ProductCatalogSchema` | yes | 177 | yes | source-verified |
+| `catalog/products.ts#loadProductCatalog` | yes | 211 | yes | source-verified |
+| `catalog/schemas.ts#CROP_IDS` | yes | 44 | yes | source-verified |
+| `engine/fertilizer.ts#isFertilizerProductId` | yes | 17 | yes | source-verified |
+| `engine/fertilizer.ts#fertilizerNutrientApplication` | yes | 50 | yes | source-verified |
+| `engine/soil.ts#applyNutrients` | yes | 690 | yes | source-verified |
+| `engine/soil.ts#applyLime` | yes | 733 | yes | source-verified |
+| `engine/soil.ts#coverFractionForField` | yes | 1383 | yes | source-verified |
+| `engine/soil-amendments.ts#AMENDMENT_PROFILES` | yes | 28 | yes | source-verified |
+| `engine/soil-amendments.ts#applySoilAmendment` | yes | 222 | yes | source-verified |
+| `engine/soil-amendments.ts#recordPrepaidAmendment` | yes | 440 | yes | source-verified |
+| `engine/soil-amendments.ts#amendmentUptakeFactor` | yes | 479 | yes | source-verified |
+| `engine/soil-amendments.ts#amendmentAlerts` | yes | 388 | yes | source-verified |
+| `engine/varieties.ts#varietiesForCrop` | yes | 247 | yes | source-verified |
+| `engine/varieties.ts#rankVarieties` | yes | 255 | yes | source-verified |
+| `catalog/seed-populations.ts#seedRateSeedsPerAcre` | yes | 203 | yes | source-verified |
+| `catalog/seed-populations.ts#seedPopulationForCrop` | yes | 229 | yes | source-verified |
+| `engine/tick.ts#runTick` | yes | 83 | yes | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | 150 | yes | source-verified |
+| `engine/scoring.ts#scoreFarmRun` | yes | 1408 | yes | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | 256 | yes | source-verified |
+| `engine/phenology.ts#stageForStandGdd` | yes | 654 | yes | source-verified |
 
-- Prompt in full: `prompts/plan-prompt/input-06-biologicals.md`.
-- Root `README.md`, `CHANGELOG.md`, and all non-test Markdown directly under
-  `lat.md/` (excluded `lat.md/tests/**` and `lat.md/.cache/**`), with primary
-  weight on `crops.md`, `catalog-domains.md`, `enterprise-economics.md`,
-  `land-water.md`, `nutrient-herd-detail.md`, `finance-night.md`, `scoring.md`,
-  `finance.md`, `invariants.md`, `crop-operations.md`, `scheduler.md`,
-  `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md`,
-  `simulation.md`, `state-model.md`, `architecture.md`, `season-workflows.md`,
-  `error-model.md`. Design docs were used for intent only; status was re-derived
-  from `src/`.
-- Prior files in this folder (`README.md`, `stages.md`, `findings-and-fixes.md`,
-  `verification.md`) were read as **historical** leads only and overwritten.
+## Tool-surface checks
 
-## Source symbols re-derived (source-verified)
+| Check | Result | Evidence |
+|---|---|---|
+| `apply_soil_amendment` registered exactly once | yes | `tools/registry/soil-amendments.ts:46`, imported at `tools/registry.ts:99` |
+| `get_amendment_status` registered exactly once | yes | `tools/registry/soil-amendments.ts:85` |
+| Both provider-visible (not placeholder) | yes | `providerVisibleTools`, `tools/registry.ts:1006` |
+| Phases | `apply` `M/A/E`, `status` `*` | tool definitions |
+| Reachability predicates | none (no prerequisite/available) | `availableToolsForState`, `tools/registry.ts:1092` |
+| Exported schema keys — `apply_soil_amendment` | `action, amendment_id, animal_id, colony_id, contract_id, crop_id, cursor, field_id, from_day, herd_id, implement_id, inventoryLotId, limit, loan_id, lot_id, machine_id, operator_id, order_id, policy_id, premises_id, product_id, program_id, soilMoistureMm, soilNSupplyLbAc, soilTempC, supplier_id, to_day, verb, weatherRecord, work_order_id, worker_id, year_index, zone_id, dry_run` | `exportToolSchemas()` (read-only introspection) |
+| Exported schema keys — `get_amendment_status` | `days, field_id, fromDay, limit, mode, toDay, yearIndex, zone_id, dry_run` | `exportToolSchemas()` |
+| Required fields on either schema | none (`required` absent) | `exportToolSchemas()` → BIO-16 |
+| Handler reads | `fieldId`/`field_id`, `amendmentId`/`amendment_id` only | `tools/registry/soil-amendments.ts` |
+| Dispatcher validation | closed schema (`additionalProperties:false`) | `registry.ts` generated schema |
 
-- Catalog: `catalog/products.ts#ProductCatalogSchema`, `#loadProductCatalog`,
-  `#parseProductCatalog`; `catalog/validate.ts#sharedAjv`;
-  `catalog/schemas.ts#CROP_IDS`; `catalog/data/products/soil_amendment.json`
-  (committed-artifact).
-- Application: `engine/soil-amendments.ts#AMENDMENT_PROFILES`,
-  `#applySoilAmendment`, `#catalogAmendmentPriceCentsPerAcre`,
-  `#consumeAmendmentInventory`, `#amendmentApplicationInWindow`,
-  `#amendmentUptakeFactor`, `#amendmentWaterFactor`, `#amendmentNitrogenCredit`,
-  `#amendmentAlerts`, `#recordPrepaidAmendment`, `#isActiveAmendment`,
-  `#amendmentDurationDays`; caps `#MAX_AMENDMENTS_PER_FIELD = 6`,
-  `#MAX_AMENDMENT_UPTAKE_FACTOR = 1.2`, `#MAX_ACTIVE_AMENDMENTS_PER_ID = 2`,
-  `#AMENDMENT_OVER_APPLICATION_PENALTY_CENTS_PER_ACRE = 900`.
-- Tool surface: `tools/registry/soil-amendments.ts#soilAmendmentToolEntries`;
-  `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`,
-  `#availableToolsForState`, `#exportToolSchemas`;
-  `tools/registry/inputs.ts#order_input`;
-  `runner/tool-validation.ts#validateToolArgs`, `#unsupportedToolArgs`,
-  `#ignoredArgPolicyReport`; `tools/input-schema-fallbacks.ts#handlerArgSurfaceFor`.
-- Dispatcher/errors: `runner/dispatcher.ts#invokeTool` (result-code check at
-  1575–1588); `tools/tool-codes.ts#TOOL_RESULT_CODES`,
-  `#DOMAIN_REJECTION_CODES`, `#isKnownToolCode`, `#requireToolResultCode`;
-  `providers/session.ts:1358–1360`.
-- Purchase/delivery: `engine/input-market.ts#placeInputOrder`,
-  `#deliverDueInputOrders`; `engine/market-system.ts#createMarketSystem` (line 987).
-- Effect: `engine/agronomy.ts` (lines 1844, 2015);
-  `engine/crop-completion.ts#applyPlantCompletion` (1255–1270);
-  `engine/phenology.ts#stageForStandGdd` (650) and `#advanceCropStandTick` (761);
-  `engine/soil.ts#coverFractionForField` (1383).
-- Observation: `engine/observe-alerts.ts` (3656–3713);
-  `engine/observe-views.ts#buildObservationTail` (4896, fan-in at 5079);
-  `engine/observe.ts#buildObservation` (4019), `#FieldObservation` (1115–1130).
-- Settlement/durability: `engine/tick.ts#runTick`;
-  `engine/ledger.ts#postLedgerEntry`, `#accountBalanceCents`;
-  `engine/scoring.ts#scoreFarmRun`, `#computeNav`;
-  `engine/state/invariants.ts#assertStateInvariants`;
-  `engine/state/invariants-extra.ts` (514–529).
-- Comparator authorities named in the prompt, confirmed present:
-  `engine/fertilizer.ts#isFertilizerProductId` (17), `#fertilizerNutrientApplication`
-  (50), `engine/soil.ts#applyNutrients` (690), `#applyLime` (733),
-  `engine/varieties.ts#varietiesForCrop` (190), `#rankVarieties` (198),
-  `catalog/seed-populations.ts#seedRateSeedsPerAcre` (203),
-  `#seedPopulationForCrop` (229). These belong to the fertilizer/seed path, not
-  to the biologicals effect, which is the uptake multiplier only.
-- Caller search: `grep` over `src/farmbench` found `recordPrepaidAmendment` called
-  once (crop-completion.ts:1264); `seedTreatment` written nowhere in production;
-  `.amendments =` assigned only twice (soil-amendments.ts:356, 474);
-  `OUT_OF_WINDOW`/`MISSING_INVENTORY` absent from `tool-codes.ts`; no biologicals
-  lens in `runner/` or `docs/reference/`.
+## lat.md references
 
-## Explicitly not done
+| Reference | Resolved | Cross-check |
+|---|---|---|
+| `lat.md/tool-catalog.md` | yes | lists `soilAmendmentToolEntries` |
+| `lat.md/tool-plumbing.md` | yes | amendment tool surface |
+| `lat.md/tools.md` | yes | boundary honesty policy |
+| `lat.md/crops.md` | yes | § "Soil amendments and biologicals" |
+| `lat.md/catalog-domains.md` | yes | product catalog domain |
+| `lat.md/enterprise-economics.md` | yes | input economics |
+| `lat.md/land-water.md` | yes | soil state |
+| `lat.md/nutrient-herd-detail.md` | yes | uptake curves |
+| `lat.md/finance-night.md` | yes | ledger / NAV |
+| `lat.md/scoring.md` | yes | scoring |
+| `lat.md/tool-domains.md` | yes | registry groups |
 
-- No `bun test`, `npm test`, check chain, CI, or `reference:check`.
-- No fixed-seed dispatcher probe (operator constraint; no authorization). Runtime
-  behavior was **not re-probed**; no success path is claimed from execution.
-- No live model provider / LLM API call.
-- No source, test, catalog, config or `lat.md/` file was modified. Only the eight
-  stage documents, this `verification.md`, `findings-and-fixes.md` and the
-  `README.md` index were written under
-  `prompt_results/entity-readiness/inputs/biologicals/`.
-- Committed catalog JSON and reference artifacts are dated evidence only; they
-  do not prove that today's dispatcher path succeeds.
+Docs read in full (non-test Markdown directly under `lat.md/`, plus root
+`README.md` and `CHANGELOG.md`) before forming findings.
 
-## Evidence classification of conclusions
+## Source files cited
 
-| Conclusion | Class |
-|-----------|-------|
-| Both profiles/catalog rows exist with 2,600¢/1,500¢, 1.12/1.05 and 120/60 d | source-verified + committed-artifact |
-| Purchase debits once, delivers integer acre units, rejected orders post nothing | source-verified |
-| Application writes a bounded dated record and posts once; factors are live in agronomy | source-verified |
-| Over-application penalty (900¢/acre) and expiry alerts are live | source-verified |
-| Out-of-window rejection is unregistered and escalates to `HARNESS_ERROR` | source-verified |
-| Prepaid path bypasses cap/penalty; expired records unpruned | source-verified |
-| `seedTreatment` has no production writer; schema over-advertisement | source-verified |
-| 365-day profitability of either biological | **not verifiable** (no probe, no committed lens) |
-| Prior double-charge and verified-present items | historical lead, re-derived source-verified |
+- `src/farmbench/catalog/products.ts`
+- `src/farmbench/catalog/schemas.ts`
+- `src/farmbench/catalog/seed-populations.ts`
+- `src/farmbench/catalog/data/products/soil_amendment.json`
+- `src/farmbench/catalog/data/products/manifest.json`
+- `src/farmbench/engine/agronomy.ts`
+- `src/farmbench/engine/crop-completion.ts`
+- `src/farmbench/engine/crop-completion-harvest.ts`
+- `src/farmbench/engine/crop-nutrients.ts`
+- `src/farmbench/engine/fertilizer.ts`
+- `src/farmbench/engine/input-market.ts`
+- `src/farmbench/engine/ledger.ts`
+- `src/farmbench/engine/observe-alerts.ts`
+- `src/farmbench/engine/observe-views.ts`
+- `src/farmbench/engine/observe.ts`
+- `src/farmbench/engine/phenology.ts`
+- `src/farmbench/engine/scenario.ts`
+- `src/farmbench/engine/scoring.ts`
+- `src/farmbench/engine/soil-amendments.ts`
+- `src/farmbench/engine/soil.ts`
+- `src/farmbench/engine/state/invariants-extra.ts`
+- `src/farmbench/engine/state/invariants.ts`
+- `src/farmbench/engine/tick.ts`
+- `src/farmbench/engine/varieties.ts`
+- `src/farmbench/engine/yield.ts`
+- `src/farmbench/runner/dispatcher.ts`
+- `src/farmbench/runner/scenario-library.ts`
+- `src/farmbench/tools/registry.ts`
+- `src/farmbench/tools/registry/soil-amendments.ts`
+- `src/farmbench/tools/registry/inputs.ts`
+- `src/farmbench/tools/registry/observe.ts`
+- `src/farmbench/tools/tool-codes.ts`
 
-## Resolved since prior audit
+## Summary
 
-- Treated-seed double charge no longer reproduces: `recordPrepaidAmendment` is
-  called from `applyPlantCompletion` with no second ledger entry.
-- Catalog price authority, closed catalog schemas, at-most-once posting,
-  non-destructive cash/cap/product rejections, and observation/invariant
-  coverage are present and were re-derived from current source, not re-reported.
-- BIO-1 severity raised to Critical on the current dispatcher evidence; IDs
-  BIO-2/3/4/9 preserved, BIO-5 added for the missing treated-seed producer.
-
-## Verdicts
-
-- Overall: **Partially functional**.
-- Technical support: **partially functional** — core loop is source-live; three
-  open defects (one Critical) plus two Low gaps.
-- Economic viability: **not verifiable** from source alone; no profitability
-  claim is made.
+- Anchors checked: 22; missing: 0
+- Tool registrations: 2; duplicates: 0; placeholders: 0
+- lat.md references unresolved: 0
+- Runtime probes: 0 (configuration recorded in
+  [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md))

@@ -7,7 +7,7 @@
       "kind": "neutral",
       "min_years": 2,
       "max_years": 5,
-      "annual_probability": 0.5,
+      "annual_probability": 0.6,
       "precipitation_multiplier": 1,
       "temperature_delta_c": 0,
       "growing_season_shift_days": 0,

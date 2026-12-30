@@ -1,32 +1,28 @@
 # Stage 7 — Growth and monitoring
 
-**Verdict: fully functional.** All claims source-verified. (Superseded symbol
-names from the prompt are current: `advanceStandDayWithClimate` is test-only;
-`advanceCropStandTick` is the live per-day authority.)
+Verdict: **Partially functional (source-verified).** Growth and observation are live; the pollination multiplier reaches whole-field value but not whole-field tonnage (M-04).
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Evidence class |
+| Gate | Result | Evidence (source-verified) |
 |---|---|---|
-| `createCropStand` opens a stand with valuation terms | `phenology.ts#createCropStand:466-478`; `advanceCropStandTick` live per-day authority (current implementation notes) | source-verified |
-| GDD per day / stage | `phenology.ts#gddForDay`, `#stageForGdd:542-547`, `#stageForStandGdd:650-676` | source-verified |
-| Daily advance under climate | `agronomy.ts#createAgronomySystem`; `quarterlyCropGdd`; `phenology.ts#solarGddModifier`; `VERNALIZATION_REQUIRED_CHILLING_HOURS` (not applicable to pumpkin) | source-verified |
-| Effective GDD / photoperiod | `phenology.ts#effectiveGddForDay`, `#photoperiodFactor`; `agronomy.ts#photoperiodResponseClassForStand` | source-verified |
-| Daily quality product stage-gated | `phenology.ts#dailyQualityProduct:955-976`; `qualityHistory`, `cumulativeQuality` | source-verified |
-| Machine stages: planted → emergence → vegetative → flowering → grain_fill → mature | `phenology.ts#STAGE_GDD_FRACTIONS:180-190`, `#stageForGdd:542-547`; guide aliases vine=vegetative, fruit set=flowering/grain_fill (`observability.ts:2026-2027`) | source-verified |
-| `get_field_status` publishes population, stage, predicted flowering, pollination status, water/N stress, next tool | `observability.ts:737` (harvest enabling tool), `:765-829` (pollination block), `:2619-2724` (N/water enabling tools), `:892-905` (maturity/frost), `observe-views.ts#harvestExplainView` (`pollinationPct` at `:3323-3324`) | source-verified |
-| Bloom/pollination deficit observable when it matters | `observability.ts:767-770` gates the block on `stage === 'flowering' && pollinationSensitivity > 0`; pumpkin sensitivity 1 | source-verified |
+| Exposed | PASS | `get_field_status` (`get_crop_guide`, `advance_day`, `scout_field`) |
+| Reachable | PASS | read-only |
+| Executed | PASS | `agronomy.ts#createAgronomySystem` → `advanceCropStandTick`, `stageForStandGdd`, `quarterlyCropGdd`, `dailyQualityProduct` |
+| Effective | PARTIAL | stage ladder `planted → emergence → vegetative → flowering → grain_fill (alias fruit set) → mature`; GDD gated by trafficability and soil temp; daily quality product; pollination affects harvest value and stand biologicalYield, but harvest settles `yieldPotential × cumulativeQuality` (pollination excluded) |
+| Observable | PASS | field status publishes population, stage, GDD, `predictedFloweringDay`, `pollinationFactor`/`pollinationDeficit`, water/N stress, `yieldLimiters`, `explain` block, next enabling tool |
+| Settled | PASS | daily quality and stand persist across ticks; quality history bounded |
+| Repeatable | PASS | second season opens a new stand from the same catalog |
 
-## End-to-end trace
+## Complete trace
 
-| Gate | Trace |
-|---|---|
-| **Exposed** | `get_field_status`, `get_observation`, `get_crop_guide`, `get_soil_report`, `get_nutrient_status`, `get_work_windows`, `scout_field` observe reads. Stand telemetry lives inside `FieldObservation` (`observe.ts#FieldObservation`). |
-| **Reachable** | A planted stand exists after a bound plant order; no hidden prerequisite for the reads. |
-| **Executed** | `agronomy.ts#createAgronomySystem` calls `advanceCropStandTick` each tick, folding soil temperature, trafficability, water/nitrogen stress, pollination factor, heat and hail into `dailyQualityProduct` and `qualityHistory`. `runTick` orders agronomy before observation. |
-| **Effective** | `cumulativeQuality` becomes `biologicalYield` at harvest (`yield.ts#biologicalYield`) and the value factor (`crop-quality.ts#harvestQualityOverlay`). Pollination factor at flowering and at harvest share `canonicalPollinationFactor` (`agronomy-field-weather.ts:8-17`), so a placed hive yields identical service at both gates. |
-| **Observable / recoverable** | Pollination block publishes factor, shortfall %, hives required/effective, `bloomSprayHiveRisk` and `enablingTool: manage_bees`/`spray_field`; yield-limiter block publishes `yieldLimiters`, `qualitySplit`, `pollinationPct` (advisory, observation-only). No missing bloom/pollination observation for pumpkin. |
-| **Settled / durable** | Stand telemetry and quality history are persisted and validated by `state/invariants.ts:1199-1222` (bounded pollination factor accumulator). |
-| **Repeatable** | Same seed/day advances identically; `stageForStandGdd` is a pure function of persisted GDD and target. |
+- Stage: `phenology.ts#stageForGdd` (fractions), `stageForStandGdd` (vernalization guard, no-op for pumpkin); aliases published in `observability.ts` ("vine = vegetative, fruit set = flowering...").
+- GDD: `gddForDay`, `quarterlyCropGdd` (growingSeasonShiftDays, solar modifier), `effectiveGddForDay`, `photoperiodFactor` (pumpkin is day-neutral; `photoperiodResponseClassForStand` returns neutral).
+- Stand: `phenology.ts#createCropStand`; `advanceCropStandTick` (live; `advanceStandDayWithClimate` is test-only, L-01).
+- Stress: `dailyQualityProduct` (six-channel geometric product, `sensitivitiesForCrop('pumpkin')`), `cumulativeQuality = seasonQualityIndex`.
+- Pollination: `agronomy.ts` calls `canonicalPollinationFactor` only at `stage === 'flowering'` (line ~1435), stores on the quality tick; `phenology.ts:871-877` folds it into `biologicalYieldPerAcre` increment; **live harvest** uses `biologicalYield(stand.yieldPotentialPerAcre, stand.cumulativeQuality)` (`crop-completion-harvest.ts:752`, `yield.ts:29`) and does not read `stand.biologicalYieldPerAcre`; the zoned path does read `stand.biologicalYieldPerAcre` as a fallback (`crop-zones.ts:1288`). Harvest `settledValueFactor` multiplies `harvestPollination` (`crop-completion-harvest.ts:1408-1462`), so the pollination effect is ±15% on price per lb, not on pounds.
+- Observation: `observe-views.ts` `harvestExplainView` publishes `pollinationPct`, `yieldLimiters`, `qualitySplit`; `observe-alerts.ts` publishes pumpkin frost alerts and the bloom-drift alert; field decision projection mirrors `pollinationDeficit`.
 
-No open finding specific to this stage.
+## Outstanding
+
+- **M-04**: whole-field yield does not include pollination; only the zoned path picks up the accumulated biologicalYield. Economic effect is preserved only through value.

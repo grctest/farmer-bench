@@ -1,35 +1,71 @@
-# Stage 7 — Profit and repeatability: avoided losses, disposal costs, second cycle
+# Stage 7 — Profit and repeatability
 
-**Stage verdict: Not verifiable.** Source proves the mechanisms by which refusing a contaminated lot avoids health/condition/mortality loss and by which disposal/mitigation costs enter the ledger and NAV; it cannot prove a refusal-first persona is profitable on any seed. No fixed-seed dispatcher probe was run (operator instruction), so no runtime success claim is made.
+**Goal:** complete safe replacement and a second feeding cycle within 365 days; verify
+avoided health/mortality losses and disposal/mitigation costs reach cash or NAV, and
+separate technical support from economic viability.
+
+**Evidence class:** `source-verified` for mechanics. No fixed-seed 365-day probe was
+run, so **economic viability is not established**.
+
+## What settles where
+
+| Event | Journal / state | Source |
+|---|---|---|
+| Feed consumption | lot quantity reduced; herd `feedReserveKg`/`feedReserveValueCents` credited at `rawValue * hazard.valueFactor` (the hazard haircut reduces the reserve value; no cash leg) | `registry-livestock.ts#feedLivestock` |
+| Feed-safety disposal | debit `losses`, credit `inventory` for `lot.valueCents`; lot removed | `registry-livestock-followups.ts#feedSafetyFollowup` |
+| Copper poisoning | vet cost debit `veterinary`, credit `cash`; herd `head` and `valueCents` reduced with **no** livestock write-off | `registry-livestock.ts#feedLivestock`; `livestock-nutrition.ts#applyCopperPoisoning` |
+| Night mortality | integer head loss; `livestockWriteOffEntries` posted once per phase (`LIVESTOCK-MORTALITY:<year>-<day>-<phase>`) | `engine/livestock.ts` |
+| Storage shrink / heating | `postMarketRealizedLoss(..., 'storage' | 'heating', ..., 'inventory')` | `engine/market-system.ts#createMarketSystem` |
+| Drying / aeration | engine-derived fuel/electric cost (cash credit) posted by `dryBatch` / `aerateStorage` | `tools/registry/storage.ts` |
+| Sale-side sample grade | `effectiveGradeForLot` → `sample` price at spot/elevator/direct | `engine/drying.ts`, `markets.ts` |
+
+NAV: `src/farmbench/engine/scoring.ts#scoreFarmRun` scores terminal net asset value from
+the estimated state with both a holding and a forced-liquidation mark; both read
+`state.inventory` (lot values), livestock value and ledger asset/liability balances.
+Avoided health/mortality loss is only realised in NAV at the terminal mark (lower
+mortality → more head and value) and at sale; it is not booked as an income event.
+
+## Repeatability
+
+- A second feeding cycle within 365 days requires: buy/forage feed (`order_input`,
+  `buy_livestock`, harvest), `mix_tmr` (tmr_mixer wagon, delivered/serviceable),
+  `manage_livestock action=feed` (lots debited, reserve credited), Night ticks to
+  consume the reserve, and `manage_feed_safety hold/release/dispose` for a bad lot.
+  These are all reusable; the `copperDoseStamps` `MAX_COPPER_DOSE_STAMPS` cap and
+  `feedLot` overwrite make repeat feeding idempotent per phase/day.
+- Guard paths: `FEED_HOLD`, `FEED_HAZARD_REFUSED`, `RATION_INCOMPLETE`,
+  `INSUFFICIENT_INVENTORY`, `UNKNOWN_PRODUCT` are non-destructive (they return the
+  original `state`).
+- **Repeatability gap:** `mix_tmr` lets a quarantined/contaminated component lot be
+  re-blended into a clean-labelled `tmr-ration` lot, so a second cycle can launder the
+  hazard rather than recover from it (F4/F6). `feedSafetyFollowup dispose` throws (a
+  harness fault rather than a structured rejection) on a zero-value lot (F7).
+
+## Technical vs economic
+
+- **Technical support: partial** — the refusal path, tick downgrade, storage-risk
+  readouts, quarantine actions and Night settlement exist; the ingredient-hazard probe
+  is dead for real SKUs, the named hazard notice is unreachable/projected nowhere, the
+  opt-in overrides are rejected, `mix_tmr` launders labels, and the copper write-off is
+  missing.
+- **Economic viability: not verifiable.** No fixed-seed 365-day dispatcher run was
+  authorised or executed. The committed reference-year baseline (seeds 1–3, all
+  unprofitable) is `historical` context and does not prove this persona.
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler | Engine mutation | Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| `manage_livestock action=feed` (safe lot) | order 81 M/A/E | `feedLivestock` | debits lots, stamps seam | tick | reserves, feedLot | rejection codes | feed value haircut → NAV | `registry-livestock.ts#feedLivestock` | source-verified |
-| `manage_livestock action=manage_feed_safety (dispose)` | followup registry | `feedSafetyFollowup` L1368-1403 | removes lot; `losses`/`inventory` posting | n/a | `inventory[]`, ledger | `valueCents` in result | NAV inventory bucket drops with lot removal | `registry-livestock-followups.ts:1368-1403`; `ledger.ts#postLedgerEntry` L150 | source-verified |
-| `manage_storage action=dry\|aerate` | `storageToolEntries` M/A/E | `dryBatch`/`aerateStorage` | lowers moisture; posts cost | n/a | lot moisture | status | cost → ledger | `storage.ts:2385-2390` | source-verified |
-| `mix_tmr` | order 598 gated livestock | handler | builds replacement lot; fuel/wear ledger | n/a | `inventory[]` | none for hazard | lot value → NAV | `inputs.ts:1093-1179` | source-verified |
-| `end_day` / Night settlement | clock: night non-interactive | four-phase clock, 365-day horizon | Night systems run (market-system, agronomy, livestock tick) | `engine/clock.ts` | state committed per tick | notices | ledger close | `clock.ts#PHASE_WINDOWS` L20-49 | source-verified |
-| `scoreFarmRun` | n/a (runner terminal) | NAV fold + outcome | none | n/a | opening vs terminal NAV | score breakdown | `profitCents = terminal.total - opening.total` | `scoring.ts#scoreFarmRun` L1291-1355 | source-verified |
-| `assertStateInvariants` | commit/tick/snapshot | balance, cash, notice/lot checks | none | n/a | state validation | n/a | n/a | `state/invariants.ts#assertStateInvariants` L1232-1256 | source-verified |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Disposal loss reaches NAV/ledger | `feedSafetyFollowup`; `ledger.ts#postLedgerEntry` | source-verified | pass |
+| Night mortality write-off posted once | `engine/livestock.ts` (`LIVESTOCK-MORTALITY:...`) | source-verified | pass |
+| Drying/aeration costs posted | `registry/storage.ts` (`dryBatch`, `aerateStorage`) | source-verified | pass |
+| Copper poisoning head loss reaches ledger | `livestock-nutrition.ts#applyCopperPoisoning`; `registry-livestock.ts#feedLivestock` | source-verified | fail (F4) |
+| Score consumes state NAV, not caller labels | `scoring.ts#scoreFarmRun` | source-verified | pass |
+| 365-day repeat cycle works | — | not run | unverified |
+| Persona profitability | — | not run | unverified |
 
-## Avoided-loss mechanics (source-verified)
+## Gate verdict
 
-- Refusing a moldy/copper-toxic lot at feed time leaves herd health, condition and inventory unchanged (`FEED_HAZARD_REFUSED` returns original state, `registry-livestock.ts:730-745`). A second safe-lot feed then stamps a clean `feedLot`, preventing the Night downgrade (`livestock-tick.ts:1426-1462`).
-- Avoiding the hazard keeps `feedQuality` at its normal factor and avoids `hazardHealthPenalty=2` / `hazardMortality=0.02`, so `nextHealthPct`, `conditionScore` and `head` are higher than the negligent path (`livestock-tick-helpers.ts:306-329,464`). Health/condition/head all price into NAV (`scoring.ts#collectRawSums` L771-779, L797-799).
-- Disposal costs are real: `losses` expense increases and `inventory` asset decreases by `lot.valueCents` (`registry-livestock-followups.ts:1375-1385`), consistent with canonical write-offs (`bin-entry.ts:408-409`). Mitigation costs (drying fuel/wear, aeration) post through their own handlers.
-- `scoreFarmRun` computes `profitCents = terminal.total - opening.total` with bankruptcy authoritative over a caller outcome (`scoring.ts:1297-1354`). NAV's inventory bucket is the sum of `state.inventory[].valueCents` plus herd feed reserves (`scoring.ts:771-779`), so both avoided head loss and disposal value flow into the same terminal NAV.
+**Settled and durable:** partial (one unposted write-off; otherwise balanced).
+**Repeatable and economical:** not verifiable — source-only audit.
 
-## Technical support vs economic viability
-
-- **Technical support: supported with defects.** A second feeding cycle and safe-lot replacement are reachable within the 365-day/4-phase horizon; the ledger posts once per action and `assertStateInvariants` guards cash/ledger agreement and lot integrity across ticks. The open defects (FH-01 laundering, FH-02 assay not clearable, FH-03 silent notices, FH-04 hidden schema args, FH-05 missing copper write-off) limit reliability but do not block a correct screener from reaching terminal state.
-- **Economic viability: not verifiable.** No fixed-seed 365-day dispatcher run was authorized. Source-only arithmetic cannot establish seed-1 (or any-seed) profitability for this persona, and generic reference profitability does not prove that refusal screens pay for themselves. Committed reference artifacts in `docs/reference/**` and `lat.md/validity-evidence.md` are dated evidence only (**committed-artifact**), not a current runtime result.
-
-## Year boundary and durability
-
-`advanceStoredCropQuality` and the Night shrink pass are keyed on `yearIndex*365+day` with last-processed ordinals to avoid double-posting across the year roll (`crop-quality.ts:1269-1295`; `market-system.ts:559`). Ledger posting ids use a monotonic `nextPostingSequence` (`ledger.ts#postLedgerEntry` L150) and `assertLedgerBalanced` rejects duplicate/reused ids (`ledger.ts:437-460`; `state/invariants.ts:1240-1256`). No hazard-specific year-boundary defect was found.
-
-## Bottom line
-
-Claim label for this stage: **source-verified** mechanics; **not verifiable** economics. No new finding.

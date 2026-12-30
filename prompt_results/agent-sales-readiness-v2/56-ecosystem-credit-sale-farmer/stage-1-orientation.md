@@ -1,26 +1,65 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-- Status: **partial**. Enrolled records are visible; the programs, prices, contract terms and evidence status an agent needs *before* enrolling are not.
-- Evidence: source-verified; no dispatcher probe.
+## Scope
+
+Does `buildObservation` surface programs, evidence status, credit units and payment terms before an agent commits to an ecosystem-credit sale?
 
 ## What works
 
-- `get_ecosystem_markets` is a registered, read-only, `*`-phase tool (`src/farmbench/tools/registry/advanced-systems.ts#ecosystemTool`, lines 307-350; assembled through `advancedSystemsToolEntries` in `src/farmbench/tools/registry.ts`). It returns each record plus `navCents` from `ecosystemNavCents` and `pendingClawbackCents` from `ecosystemPendingClawbackCents`, and totals both.
-- The sales observation carries an `ecosystem` slice: record id, programId, status, creditsIssued and `enablingTool: settle_ecosystem_credits` (`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, lines 1803-1821).
-- `namedDeadlines` pushes an `ecosystem_contract_end` deadline from the persisted `endsYearIndex`/`endsDay` with `settle_ecosystem_credits` as the enabling tool (`src/farmbench/engine/observe-alerts.ts#namedDeadlines`, lines 1026-1043).
-- The `sell_ecosystem_credits` profit opportunity is wired to `settle_ecosystem_credits` and appears once a verified record with credits exists (`src/farmbench/engine/profit-opportunities.ts`, lines 360-363 and 646-650), and it is in the persona-critical protected set (`src/farmbench/engine/observe.ts`, lines 133-147).
+- `observe-views.ts#ecosystemProgramCatalogue` (bound from `boundObservationCatalog`) is
+  published at `observation.catalogues.ecosystemPrograms`. A seed-1 `get_observation`
+  returns all three shipped programs with `kind`, `practice`, `creditUnit`,
+  `creditPriceCents`, `registryFeeCentsPerAcre`, `contractYears` and
+  `creditRatePerAcreYear` (`lat.md/marketing-channels.md#Ecosystem markets`).
+- Once a record is verified, `profit-opportunities.ts` emits the
+  `sell_ecosystem_credits` opportunity pointing at `settle_ecosystem_credits`
+  (probe: `opportunityPresent: true` after verification, `false` before).
+- `get_ecosystem_markets` is a live read tool
+  (`advanced-systems.ts:323`) that returns every record with status, credits,
+  `settlementQuoteCents`, `navCents` and `pendingClawbackCents`.
+- `observe-alerts.ts:1257` publishes a named `ecosystem_contract_end` deadline
+  with `enablingTool: 'settle_ecosystem_credits'`.
 
 ## What is broken or missing for an AI agent
 
-1. **No program catalog is readable anywhere.** `get_ecosystem_markets` returns records only, never the available programs (`ecosystemTool` lines 319-346). `buildObservation` has no program list either. The only place program ids, practices, eligible crops, contract years, credit prices, registry fees, measurement kinds and permanence exist is the catalog file `src/farmbench/catalog/data/ecosystem-markets/programs.json`. An `UNKNOWN_PROGRAM` rejection echoes only the attempted id (`advanced-systems.ts` line 2058), so an agent cannot discover `eco-carbon-cover`, `eco-water-quality` or `eco-biodiversity` from the tool surface at all.
-2. **Declared payment-term fields are never populated.** The observation type declares per-record `settlementQuoteCents` and `evidenceLogged` (`src/farmbench/engine/observe.ts`, lines 2402-2416), but the projection maps only id/programId/status/creditsIssued/enablingTool (`observe-views.ts`, lines 1805-1813). The agent sees neither the quote nor how much evidence is on file.
-3. **The ecosystem slice can be pruned from the observation entirely.** The whole sales projection is capped at `SALES_SLICE_CHAR_BUDGET = 900` characters and pruned in `SALES_SLICE_PRUNE_ORDER`, where `ecosystem` is 12th of 18 (`src/farmbench/engine/observe-views-slices.ts`, lines 48-69, applied by `boundSalesSlices` lines 82-92). On a mid-season farm with marketing, contracts, elevator and buyer-term slices present, the ecosystem rows are deleted before the agent sees them; `get_ecosystem_markets` is the only reliable read.
-4. **The advanced-systems ecosystem tools can fall past the text-prompt 200-name slice.** `MAX_PROMPT_TOOL_NAMES = 200` (`src/farmbench/providers/prompt.ts`, line 217) and `visibleToolNames` (lines 321-371) prioritises alert/deadline/notice enabling tools, `EXPANSION_TOOL_NAMES` and `INFORMATION_DOMAIN_TOOL_NAMES`. `get_ecosystem_markets`, `enroll_ecosystem_market`, `verify_ecosystem_credits` and `settle_ecosystem_credits` sit at registry indices 432-450 (probe: `TOOL_REGISTRY` length 517; `bun -e` import, no simulation), and none is in a priority set, so they survive only if the tail budget reaches them. Native schemas remain complete, but a text-only caller may not see them. `enroll_ecosystem_market_season` and `cancel_ecosystem_enrollment` sit at indices 98/101, much safer but still unprotected.
-5. **The contract-end deadline is horizon-unfiltered.** Unlike other named deadlines gated by `NAMED_DEADLINE_HORIZON_DAYS` (60), the ecosystem deadline is pushed unconditionally (`namedDeadlines` lines 1026-1043), so a deadline one year away is shown from day 1 with `daysUntil` up to 365.
+1. **The per-record `sales.ecosystem` slice is always pruned.**
+   `buildSalesObservationSlices` builds the slice
+   (`observe-views.ts:2673-2722`) but `boundSalesSlices`
+   (`observe-views-slices.ts:165`) enforces `SALES_SLICE_CHAR_BUDGET = 900`
+   (line 117) and prunes in `SALES_SLICE_PRUNE_ORDER` — `ecosystem` is at
+   position 12 of 17. The base sales view already exceeds 900 characters
+   (seed-1 probe: bounded length 5,033c), so `sales.ecosystem` is `null` in
+   `get_observation` both before and after verification, while
+   `buildSalesObservationSlices(state, false)` shows the full records
+   (`terms`, `evidenceLogged`, `settlementQuoteCents`).
+2. **Evidence status is not surfaced by any live read.**
+   `get_ecosystem_markets` returns the persisted record but no
+   `evidenceLogged`/required actions. `evidenceLogged` exists only in the
+   pruned slice, and there it counts any `filedByAgent` log entry on the field
+   with a matching action (`observe-views.ts:2681-2695`) without requiring a
+   completed work order — so it can overstate readiness relative to the
+   verifier's corroboration rule (`ecosystem-markets.ts#corroboratedPracticeAction`).
+3. **The one-season contract option is not discoverable.**
+   The catalogue exposes `contractYears: 5/3/5` and
+   `enablingTool: 'enroll_ecosystem_market'` (the multi-year tool). The
+   registered `enroll_ecosystem_market_season` tool is never named in the
+   observation, so an agent reading only the observation will choose a term
+   that cannot end inside the season (see [stage-6-expiry.md](stage-6-expiry.md)).
 
-## Fix
+## Evidence
 
-- Extend `get_ecosystem_markets` (or add a `get_ecosystem_programs` read) with the catalog program rows: id, kind, practice, eligible crop ids, contract years, credit unit and price, registry fee per acre, measurement/evidence kind and permanence years. For each record add `nextAction` (`file_log_entry`, `verify_ecosystem_credits`, `settle_ecosystem_credits`, `cancel_ecosystem_enrollment`) derived from status.
-- Populate `settlementQuoteCents` and `evidenceLogged` in `buildSalesObservationSlices`, or delete the declaration so the published type cannot promise unproduced data.
-- Raise `SALES_SLICE_CHAR_BUDGET` or move `ecosystem` ahead of the generic slices in the prune order while a record is active.
-- Add the ecosystem tool names to the priority set in `visibleToolNames` whenever `state.ecosystemMarkets.records` is non-empty.
+- `lat.md/marketing-channels.md#Ecosystem markets` — published rates, programs, evidence.
+- `src/farmbench/engine/observe-views.ts:110` (`ecosystemProgramRows`), `:122` (`ecosystemProgramCatalogue`), `:2673` (`buildSalesObservationSlices`).
+- `src/farmbench/engine/observe-views-slices.ts:117` (`SALES_SLICE_CHAR_BUDGET`), `:120-138` (`SALES_SLICE_PRUNE_ORDER`).
+- `src/farmbench/tools/registry/advanced-systems.ts:323` (`get_ecosystem_markets`).
+- `runtime-probed`: seed-1 probe `ORIENTATION`, `ORIENTATION_AFTER_VERIFY`, `boundSales / unboundedEcosystem` blocks.
+
+## How to fix
+
+- Move `ecosystem` into `SALES_SLICE_FLOOR` (or raise `SALES_SLICE_CHAR_BUDGET`
+  / prune `gradeDiscountLadder` first) so the slice reaches `get_observation`.
+- Add state-corroborated `evidenceLogged` and `requiredActions` to
+  `get_ecosystem_markets`, computed through the same
+  `corroboratedPracticeAction` seam as `verifyEcosystemCreditsFromState`.
+- Publish `enablingTool: 'enroll_ecosystem_market_season'` (and
+  `seasonContractYears: 1`) in `ecosystemProgramCatalogue`.

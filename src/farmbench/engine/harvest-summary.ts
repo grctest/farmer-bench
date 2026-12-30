@@ -36,6 +36,20 @@ export interface HarvestSummaryInput {
   readonly testWeightLbPerBu?: number | null;
   readonly revenueCents: number;
   readonly costCents: number;
+  /** Cumulative crusting emergence-loss share (0..1), when known. */
+  readonly crustingLossShare?: number;
+  /** Harvest-exported nutrients (kg/ha) for the year-over-year balance. */
+  readonly nutrientExportKgHa?: {
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
+  };
+  /** Nutrients returned to the soil pool rather than exported. */
+  readonly nutrientReturnedKgHa?: {
+    readonly nitrogenKgHa: number;
+    readonly phosphorusKgHa: number;
+    readonly potassiumKgHa: number;
+  };
 }
 
 function compareHarvestSummaries(
@@ -58,8 +72,46 @@ function mergeHarvestSummary(
   const costCents = prior.costCents + input.costCents;
   const testWeight =
     input.testWeightLbPerBu ?? prior.testWeightLbPerBu ?? undefined;
+  const crustingLossShare = input.crustingLossShare ?? prior.crustingLossShare;
+  const sumNutrients = (
+    priorValue:
+      | {
+          readonly nitrogenKgHa: number;
+          readonly phosphorusKgHa: number;
+          readonly potassiumKgHa: number;
+        }
+      | undefined,
+    nextValue:
+      | {
+          readonly nitrogenKgHa: number;
+          readonly phosphorusKgHa: number;
+          readonly potassiumKgHa: number;
+        }
+      | undefined,
+  ) =>
+    priorValue === undefined && nextValue === undefined
+      ? undefined
+      : {
+          nitrogenKgHa:
+            (priorValue?.nitrogenKgHa ?? 0) + (nextValue?.nitrogenKgHa ?? 0),
+          phosphorusKgHa:
+            (priorValue?.phosphorusKgHa ?? 0) +
+            (nextValue?.phosphorusKgHa ?? 0),
+          potassiumKgHa:
+            (priorValue?.potassiumKgHa ?? 0) + (nextValue?.potassiumKgHa ?? 0),
+        };
+  const nutrientExportKgHa = sumNutrients(
+    prior.nutrientExportKgHa,
+    input.nutrientExportKgHa,
+  );
+  const nutrientReturnedKgHa = sumNutrients(
+    prior.nutrientReturnedKgHa,
+    input.nutrientReturnedKgHa,
+  );
   return {
     ...prior,
+    ...(nutrientExportKgHa === undefined ? {} : { nutrientExportKgHa }),
+    ...(nutrientReturnedKgHa === undefined ? {} : { nutrientReturnedKgHa }),
     day: Math.max(prior.day, input.day),
     bushels: prior.bushels + input.bushels,
     quantity: prior.quantity + input.quantity,
@@ -67,6 +119,7 @@ function mergeHarvestSummary(
     moisturePct: input.moisturePct,
     grade: worstGrade([prior.grade, input.grade]),
     ...(testWeight === undefined ? {} : { testWeightLbPerBu: testWeight }),
+    ...(crustingLossShare === undefined ? {} : { crustingLossShare }),
     revenueCents,
     costCents,
     netCents: revenueCents - costCents,
@@ -115,6 +168,15 @@ export function upsertHarvestSummary(
         input.testWeightLbPerBu === null
           ? {}
           : { testWeightLbPerBu: input.testWeightLbPerBu }),
+        ...(input.crustingLossShare === undefined
+          ? {}
+          : { crustingLossShare: input.crustingLossShare }),
+        ...(input.nutrientExportKgHa === undefined
+          ? {}
+          : { nutrientExportKgHa: input.nutrientExportKgHa }),
+        ...(input.nutrientReturnedKgHa === undefined
+          ? {}
+          : { nutrientReturnedKgHa: input.nutrientReturnedKgHa }),
         revenueCents: input.revenueCents,
         costCents: input.costCents,
         netCents: input.revenueCents - input.costCents,
@@ -206,6 +268,14 @@ export function assertHarvestSummaryState(state: FarmState): void {
         record.testWeightLbPerBu < 0)
     ) {
       throw new TypeError(`harvest summary ${key} has invalid test weight`);
+    }
+    if (
+      record.crustingLossShare !== undefined &&
+      (!Number.isFinite(record.crustingLossShare) ||
+        record.crustingLossShare < 0 ||
+        record.crustingLossShare > 1)
+    ) {
+      throw new TypeError(`harvest summary ${key} has invalid crusting share`);
     }
     if (
       !Number.isSafeInteger(record.revenueCents) ||

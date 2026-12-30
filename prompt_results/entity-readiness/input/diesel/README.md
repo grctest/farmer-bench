@@ -1,68 +1,63 @@
-# diesel — FarmBench individual-entity readiness audit
+# Diesel (input product entity) — individual-entity audit
 
-Input entity: `diesel` fuel product. Prompt: `prompts/plan-prompt/input-12-diesel.md`.
-This is a **source-verified re-audit of the current codebase**; the prior report in
-this folder was treated as a historical lead only and overwritten.
+Source-first audit for `prompts/plan-prompt/input-12-diesel.md`, re-derived from the current tree on 2026-12-29.
 
-## Persona / lens (declared, not runtime-probed)
+## Audit profile
 
-| Item | Value |
-|---|---|
-| Fixed seed | `1` |
-| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`, `rulesetId: 'realism_v1'`) |
-| Opening scenario | canonical opening, `standard` difficulty (1,000 L summer clean diesel lot `L-001`, `src/farmbench/engine/scenario.ts#OPENING_DIESEL_LOT`; 10,000,000c starting cash) |
-| Horizon | 365-day crop year, four phases/day |
-| Runtime probe | **Skipped** — no explicit operator authorization. No `bun test`, no check chain, no live provider. Runtime behavior was **not re-probed**; all evidence is static source/committed-artifact/historical. |
+| Field | Value |
+| --- | --- |
+| Seed | `3` (fixed; recorded for any future probe, no dispatcher probe executed) |
+| Ruleset | `realism_v1` (the only ruleset) |
+| Opening scenario | `standard` canonical opening |
+| Horizon | 365 days / 1,460 ticks |
+| Opening fuel state | `OPENING_DIESEL_LOT`: `L-001`, 1,000 L, `summer`, clean, `fuel_tank`, value 120,000 cents |
+| Evidence classes | `source-verified` on today's code; `historical` for the prior caveat list; **no `runtime-probed` claims** |
 
-No seed-1 profitability claim is made. Economic attribution is itself a finding
-(D-06), so the economic result is reported as *not established*, not as a pass.
+No fixed-seed public-dispatcher probe was run (operator authorization was not supplied), so runtime success is not claimed. A read-only catalog load of `loadCatalogBundle()` was exercised to confirm the `diesel` row; that is not a dispatcher/session probe.
 
-## Overall verdict
+## Verdict
 
-**Partially functional.**
+**Partially functional (source-verified; runtime not re-probed).**
 
-- **Technical support: Partially functional.** Catalog price authority, volume-only
-  bulk tiers with a 120c/L floor, one-time delivery posting under a unique lot id,
-  shock expiry, reserve-bounded burn and cold-weather authorities are live in the
-  current source. But a fractional delivery shortfall throws a harness error
-  (D-02), machine-tank overfill is silently truncated (D-03), burn is priced with
-  the delivery fee and bulk-tier function (D-04), active rationing does not cap new
-  fuel deliveries (D-08), and winter grade is a boolean overwrite rather than a
-  settled swap (D-07).
-- **Economic result: Not established (not attributable).** Fuel moves through the
-  ledger and NAV, but no per-enterprise/per-operation fuel attribution exists
-  (D-06), and no fixed-seed dispatcher run was executed.
+- **Technical support: partial.** The main diesel loop is exposed, reachable, wired through engine helpers, observable and ledger-backed. The published tiers, catalog base quote, one-shot delivery and active-only shock filtering are present. Three High findings break the stated gate contract: a fractional refuel shortfall throws a harness error (D-02), tankless burn is priced at the delivered price including the delivery fee and bulk tier (D-04), and a second diesel order path (`order_input`) bypasses the 2,000 L yard cap and mints ungraded diesel lots that `refuel` refuses (D-05). Medium findings cover silent overfill truncation (D-03), catalog/code duplication of delivery fees and bulk tiers (D-07), and an observation quote that omits the catalog diesel row (D-08). D-01 (full-tank winter swap destroying litres) is **not reproducible** in current source.
+- **Economic result: not re-probed.** Source arithmetic on the catalog base (120 c/L): a 500 L yard delivery costs 66,150 c (132.30 c/L), a 1,000 L delivery costs 128,250 c (128.25 c/L), the elevator pump is 140 c/L, and the opening 1,000 L lot is 120,000 c. D-04 overstates a tankless 7 L/h tractor hour by 15 c/L (945 c instead of 840 c), and D-05 permits up to `INPUT_STOCK_CAPS.fuel = 50,000` L of ungraded diesel outside the 2,000 L tank, so the entity's economics are not proven end-to-end.
 
-## Stage index (section 3)
+## Stage results
 
-One document per entity-specific stage. Gates are E=Exposed, R=Reachable,
-X=Executed, F=Effective, O=Observable/recoverable, S=Settled/durable,
-P=Repeatable/economical.
+| # | Stage | Verdict | Key evidence |
+| --- | --- | --- | --- |
+| 1 | Catalog identity | Partially functional | `fuel.json` diesel row loads; `dieselQuoteCentsPerL` uses catalog base; caller price not in schemas. Fees/tiers duplicated in code (D-07); observation omits catalog (D-08); `order_input` bypasses the yard path (D-05). |
+| 2 | Delivery pricing | Partially functional | `fuelBulkDiscountRate`/`fuelDeliveryCostCents` apply to delivered volume with a 120 c/L floor; fractional shortfall throws (D-02); burn also uses delivered price (D-04); catalog fee/tier not read (D-07). |
+| 3 | Tank bound | Partially functional | `refuelTank` clamps at capacity, `fuelBurnAgainstReserve` holds the 5 L floor; overfill is silently truncated (D-03); `order_input` ignores the 2,000 L cap (D-05). |
+| 4 | Burn authority | Partially functional | Scheduler/machinery burn is derived from persisted machine rate and work hours, debited from `fuelTankL`; tankless/TMR burn is overpriced (D-04). |
+| 5 | Shock behaviour | Functional (source-verified) | Active shock filter and expiry sweep work on the end date; quote/rationing read active records; `supplyShockRationingPct` itself has no clock (D-09, Low). |
 
-| # | Stage | Document | Gate result |
-|---|---|---|---|
-| 1 | Catalog identity | [stage-1-catalog-identity.md](stage-1-catalog-identity.md) | fully functional (parity caveats D-09, D-10) |
-| 2 | Delivery pricing | [stage-2-delivery-pricing.md](stage-2-delivery-pricing.md) | partially functional (D-02, D-09) |
-| 3 | Tank bound | [stage-3-tank-bound.md](stage-3-tank-bound.md) | partially functional (D-02, D-03, D-07) |
-| 4 | Burn authority | [stage-4-burn-authority.md](stage-4-burn-authority.md) | partially functional (D-04) |
-| 5 | Shock behaviour | [stage-5-shock-behaviour.md](stage-5-shock-behaviour.md) | partially functional (D-08) |
+## Findings
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+| ID | Severity | Status | Summary |
+| --- | --- | --- | --- |
+| D-02 | High | open | Fractional refuel shortfall passes a non-integer to `fuelDeliveryCostCents` → `RangeError` → `HARNESS_ERROR` |
+| D-04 | High | open | Tankless-machine and TMR burn is charged at the delivered price (delivery fee + bulk tier on per-operation litres) |
+| D-05 | High | open | `order_input` accepts diesel, bypasses the 2,000 L yard cap, and delivers an ungraded lot `refuel` rejects |
+| D-03 | Medium | open | Machine overfill is silently truncated with `OK` instead of a `TANK_OVERFILL` rejection; `TANK_OVERFILL` is unregistered |
+| D-07 | Medium | open | Catalog `quote_adjustments` and `fuel_terminal` bulk tiers are duplicated as code constants and not read by the refuel path |
+| D-08 | Medium | open | `get_observation` `fuel.quoteCentsPerL` calls the quoter without the catalog diesel product and can diverge from settlement |
+| D-06 | Low | open | Fuel spend is split across `fuel` and `fuel_expense` and collapsed into one cost, weakening attribution |
+| D-09 | Low | open | `supplyShockRationingPct` ignores the clock and relies on caller-side active filtering |
+| D-01 | — | not reproducible | No full-tank winter swap path exists; a full tank returns `TANK_FULL` |
 
-## Entity anchors (source-verified)
+## Files
 
-- `src/farmbench/catalog/data/products/fuel.json#diesel` — base 120c/L, `price_index: diesel`, supplier `fuel_terminal`, two `quote_adjustments`.
-- `src/farmbench/engine/fuel-pricing.ts` — `#FUEL_BULK_DISCOUNT_TIERS` (1,000 L/5%, 500 L/2%), `#FUEL_DELIVERY_FEE_CENTS_PER_L` (15), `#DIESEL_PRICE_CENTS_PER_L` (120 fallback), `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`.
-- `src/farmbench/engine/machinery.ts` — `#refuelTank`, `#YARD_TANK_CAPACITY_L` (2,000), `#FUEL_TANK_RESERVE_L` (5), `#fuelBurnAgainstReserve`, `#machineFuelBurnL`, `#dieselQuoteCentsPerL`, `#deliveredFuelPriceCentsPerL`, `#COLD_WEAR_MULTIPLIER` (4), `#COLD_START_UPSET_PCT` (0.25).
-- `src/farmbench/tools/registry/machinery-logistics.ts` — `refuelToolEntry` (`refuel`), `#orderYardFuel`, `#scheduleFuelDelivery`, `TANK_FULL`, `TANK_CAPACITY`.
-- `src/farmbench/engine/machinery-system.ts` — `#deliverDueFuel`, burn/reserve pass, `#createMachinerySystem`.
-- `src/farmbench/engine/supply-shocks.ts` — `#supplyShockRationingPct`, `#expireSupplyShocks`, `#activeSupplyShocks`, `#revalidateSupplyShockExposure`.
-- `src/farmbench/engine/scoring.ts#computeNav` via `#collectRawSums` (inventory lots, including diesel, enter NAV).
+- [stage-1-catalog-identity.md](stage-1-catalog-identity.md)
+- [stage-2-delivery-pricing.md](stage-2-delivery-pricing.md)
+- [stage-3-tank-bound.md](stage-3-tank-bound.md)
+- [stage-4-burn-authority.md](stage-4-burn-authority.md)
+- [stage-5-shock-behaviour.md](stage-5-shock-behaviour.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
 
-## Resolved since prior audit (source-checked, not re-reported as open)
+## Method
 
-- **Catalog price authority** — `dieselQuoteCentsPerL` reads the catalog base; no caller price key is exposed on `refuel` (`input-schema-fallbacks.json`).
-- **Volume-only tiers and floor** — `fuelBulkDiscountRate(litres)` selects the highest qualifying tier with no stacking; `fuelDeliveryCostCents` floors at `Math.max(120, quote)`.
-- **One-time delivery posting and unique lot** — `scheduleFuelDelivery` stamps a unique `FUEL-`/`FUEL-LOT-` id; `deliverDueFuel` skips a lot id already present.
-- **Active-only shock expiry** — `activeSupplyShocks` filters on `status === 'active'` and the expiry date; `createSupplyShockSystem` is registered in `systems.ts`.
-- **D-01 (prior) — full-tank winter swap destroys litres: resolved as stated.** The live `refuel` handler returns `TANK_FULL` before any grade write when `space <= 0` (`machinery-logistics.ts:903-916`), and there is no tool that zeroes on-board diesel to switch grade. The residual grade-consistency caveat is re-reported as new finding **D-07**, not as D-01.
+- Read the required `lat.md/` docs (non-test Markdown directly under `lat.md/`), `README.md` and `CHANGELOG.md`, then re-derived current behaviour from `TOOL_REGISTRY` through handlers, engine mutations, tick callers, observation, ledger and NAV.
+- No source, test, catalog, config or `lat.md/` files were modified.
+- Prior reports in this folder were replaced; no `prior/` or `probes/` directory was touched.

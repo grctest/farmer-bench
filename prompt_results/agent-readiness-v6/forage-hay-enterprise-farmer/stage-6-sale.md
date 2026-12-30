@@ -1,44 +1,58 @@
 # Stage 6 — Sale
 
-**Persona/evidence header:** seed `'1'` (not dispatched), ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks. Evidence: `source-verified` unless marked `committed-artifact`. Runtime behavior was **not re-probed**.
+Audit run header: seed=1 (`--seed 1`) | ruleset=realism_v1 (standard) |
+opening=standard `buildStartingState` (F-001, 40 ac, $100,000 cash) |
+horizon=365 days (Y0 D1..D365) | runtime=not re-probed.
 
-**Stage verdict: Partially functional.** `sell_forage` is a single registered tool that settles a kg quantity at the catalog price adjusted by persisted RFV and certification, ignores caller prices, enforces hold/lien/contract/wet-bale gates, consumes inventory and posts cash through `sellSpotLot`. F23-01 (caller `cropId` overriding provenance) is **fixed**. The stage is reduced by the advertised `product`/`quantity` arguments being absent from the provider schema, by first-lot selection when `lotId` is omitted, and by the wet-bale gate living only in this tool rather than the shared settlement path.
+## Scope
 
-## Gate summary
+`sell_forage` for `hay` or `silage`; verify lot selection, quantity units,
+catalog price, tested RFV adjustment, caller-price rejection, lien gate,
+inventory consumption and cash posting. Do not assume `sell_spot` handles hay.
 
-| Gate | Result | Evidence |
+## Trace
+
+| Gate | Finding | Evidence class |
 |---|---|---|
-| Exposed | **Fail** | generated `inputSchema` for `sell_forage` omits `product`, `productId`, `crop`, `lotId`, `quantity`, `quantityKg` and instead advertises `priceCentsPerBu` it never reads (`registry.ts#mutationToolArgKeys:391-413`) |
-| Reachable | Pass | one registration, order 51.9, `markets`, `M/A/E`; no domain/opening prerequisite; gates are inside the handler |
-| Executed | Pass (static) | `markets.ts:706-906` → gates → `sellSpotLot` (`engine/markets.ts:932-1138`) |
-| Effective | Pass (static) | catalog price × RFV × spoilage × grade × certification; inventory consumed; cash posted; forage lot depletion synced |
-| Observable / recoverable | Pass | specific codes (`INVENTORY_SHORT`, `SALE_REQUIRES_LIEN_RELEASE`, `WET_BALING_COMBUSTION_RISK`, hold/contract codes) with `enablingTool` where relevant |
-| Settled / durable | Pass (static) | `sellSpotLot` posts `cash`/`crop_sales` once, consumes quantity, syncs forage lot quantity/depleted |
-| Repeatable / economical | Pass | second lot sale works with explicit `lotId`; caller prices echoed as ignored; no duplicate cash |
+| Exposed | `sell_forage` is registered once in `src/farmbench/tools/registry/markets.ts#marketsToolEntries` at order 51.9 (`markets` domain, phase `M/A/E`), exported through `TOOL_REGISTRY`. Its schema is generated from `fallbackArgKeysFor` (keys include `product`, `productId`, `quantityKg`, `quantity`, `lotId`, `inventoryLotId`, `crop`, plus COMMON keys). | source-verified |
+| Reachable | `availableToolsForState` has no prerequisite/availability predicate. The lot must exist in `state.inventory` with `productId` = `hay`/`silage` and enough quantity (`INVENTORY_SHORT`). When `lotId` is omitted and more than one eligible lot exists the call is refused with `candidateLotIds`. There is no automatic first-lot sale. | source-verified |
+| Executed | Dispatcher validation → handler: `product` must be `hay`/`silage` (`VALIDATION_ERROR`), positive `quantityKg`, lot selection/lookup, then `lotConsumptionBlock` (`requireTraceability = residueTestRequired(product)` → false for hay), `lienSaleGuard` (`SALE_REQUIRES_LIEN_RELEASE`), `contractReviewBlock`, `lotSettlementGuard` (graded/byproduct; food safety and lien already checked), `forageLotSaleBlockReason` (`WET_BALING_COMBUSTION_RISK`), catalog lookup (`NOT_FOUND`), pricing via `settledLotPriceCents`, certification via `resolveCertificationSale`, then `sellSpotLot(..., priceIsStateDerived = true)`. | source-verified |
+| Effective — price | Market price = catalog `hay` 18 c/kg or `silage` 6 c/kg (`products/feed.json`) × `clamp(rfv/100, 0.6, 1.2)` where `rfv = inventoryLot.testedRfv ?? 100` × `(1 − clamp(storageQuality.storageLossPct))`. `settledLotPriceCents` then takes `min(book value per kg, grade-adjusted market)` (`lot.valueCents` was itself revalued by the same RFV on resolve), so the tested RFV applies once in the realized price rather than compounding. Grade discounts apply (`US No. 1` 0, `US No. 2` 0.02, `sample` 0.15). Caller price keys (`priceCents`, `price`, `valueCents`, `markCents`, …) are in `IGNORED_SALE_PRICE_ARGS`, excluded from the schema and echoed in `ignoredArgs`. | source-verified |
+| Effective — lot | `sellSpotLot` calls `consumeInventoryQuantity` (pro-rata value write-off), posts `cash` debit and `crop_sales` credit for the revenue (`settlementAccount: 'cash'`, `dryingFeeCents: 0`, `paidQuantity = quantity`), and then synchronizes the forage seam: it sets the matching `ForageLotRecord.quantityKg` to the remaining inventory quantity and marks it `depleted` when zero. `sell_forage` echoes a conflicting caller `cropId`/`crop` when the lot's persisted `storageQuality.cropId` exists (F23-01 fix) and uses the persisted provenance crop for certification. | source-verified |
+| Outlet parity | `sell_spot` is a bushel-only elevator outlet (`bushelOnlyCropBlock` / `bushelOnlyLotBlock`), so hay/silage cannot settle there; `sell_forage` is the intended weight-unit outlet. `sell_product` redirects raw crop lots to `sell_spot`/`sell_direct` rather than accepting hay. | source-verified |
+| Settled/NAV | Cash increases, `crop_sales` credits, inventory decreases; the scoring inventory bucket shrinks with it (stored hay counted once). No ledger `inventory` credit is posted because harvest-side crop lots never debited the ledger inventory account; the double-entry stays balanced (`cash` debit = `crop_sales` credit). | source-verified |
 
-## Evidence matrix
+### Rejection/recovery paths
 
-| Tool/action | Schema & registration | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state & invariants | Observation/alert | Ledger/NAV | Source symbol | Class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| `sell_forage product=hay quantityKg=<n> lotId=<id>` | single entry, order 51.9, `markets`, `M/A/E`; schema lacks product/quantity/lotId | product ∈ {hay,silage}; finite positive qty; live lot with sufficient quantity; hold/lien/contract/wet gates pass | `markets.ts#marketsToolEntries` sell_forage invoke `706-906` | `sellSpotLot` consumes inventory, posts cash, syncs forage lot | none (synchronous) | inventory row removed/pro-rated; `forage.lots[].quantityKg`/`depleted` updated (`engine/markets.ts:1103-1128`); one-to-one invariant | `ignoredArgs` echoes caller price/crop keys; specific refusal codes | `cash`/`crop_sales` ledger once | `src/farmbench/tools/registry/markets.ts#sell_forage`, `src/farmbench/engine/markets.ts#sellSpotLot` | `source-verified` |
-| Lien gate | n/a | pledge + no release/payoff → refuse | `lienSaleGuard(applications, lot.id)` (`markets.ts:764-774`) | none on refusal | n/a | `programsState.applications` markers | `SALE_REQUIRES_LIEN_RELEASE` + `pay_off_lien`/`release_lien` | n/a | `src/farmbench/engine/lender.ts#lienSaleGuard:844-871`, `#lienSaleDecision:856-871` | `source-verified` |
-| RFV adjustment | n/a | `lot.testedRfv ?? 100`, factor clamp [0.6,1.2] | `markets.ts:802-824` | price scaled | n/a | RFV stamped by Night (stage 5) | `priceCentsPerKg`, `quantityKg` in result | cash from settled price | `src/farmbench/engine/market-sale-paths.ts#settledLotPriceCents:476-590` | `source-verified` |
+| Condition | Code / result |
+|---|---|
+| `product` not hay/silage | `VALIDATION_ERROR` with reason |
+| quantity ≤ 0 / non-finite | `VALIDATION_ERROR` |
+| multiple candidate lots, no `lotId` | `VALIDATION_ERROR` + `candidateLotIds` |
+| lot missing / wrong product / short | `INVENTORY_SHORT` |
+| food-safety / graded hold | propagation of the shared block code + `enablingTool` |
+| pledged lot | `SALE_REQUIRES_LIEN_RELEASE` |
+| contract review open | `contractReviewBlock` code + `enablingTool` |
+| wet/unsaleable bale | `WET_BALING_COMBUSTION_RISK` |
+| `settledLotPriceCents` refusal | refusal code with `payableCents: 0` and disposal data |
 
-## Complete trace
+All paths are non-destructive (state returned unchanged on rejection).
 
-The handler accepts `product|productId|crop` but only `hay`/`silage` pass (`markets.ts:708-715`); `quantityKg` (fallback `quantity`) must be finite and positive (`716-731`); `lotId|inventoryLotId` selects the lot, and when absent `.find(product && quantity>0)` picks the **first** matching lot (`732-748`) — with several hay lots this liquidates an arbitrary one (F23-07). Gates, in order: `lotConsumptionBlock` (hold/quarantine/traceability/residue, with its `enablingTool`), `lienSaleGuard`, `contractReviewBlock`, and `forageLotSaleBlockReason` (wet bale / combustion risk) (`749-795`).
+## Defects found in this stage
 
-**Caller-price rejection and F23-01 (fixed):** price comes from `context.catalog.products` `base_price.amount_cents` (hay 18 c/kg, silage 6 c/kg — `committed-artifact` from `catalog/data/products/feed.json:165-195`), scaled by `clamp(rfv/100,0.6,1.2)` and `(1 − storageLossPct)` and passed to `settledLotPriceCents`, whose own grade/refusal logic overrides a caller grade label. Caller price-like keys are never read for pricing and are echoed in `ignoredArgs` (`markets.ts:896-903`). Provenance now wins over caller crop: `provenanceCrop = lot.storageQuality?.cropId` is preferred; a conflicting caller `cropId`/`crop` is echoed as ignored (`markets.ts:841-853`). Bale-minted lots always persist `storageQuality.cropId = windrow.cropId` (`forage.ts:1218-1219`), so the fix covers the normal forage path.
+- **F-09 (Medium)** — argument discoverability: the description does not name
+  the required `product` argument, the schema accepts the common `crop` key
+  (which other sale tools use for the commodity), and the handler deliberately
+  does not treat `crop` as the product. `sell_forage` called with
+  `{crop:'hay', quantityKg: 100}` returns `VALIDATION_ERROR` with
+  `{product: undefined}`, and the `crop` value is only read as provenance after
+  a product has already been supplied.
+- F23-01 is **source-verified fixed** (`storageQuality.cropId` is preferred and
+  a conflicting caller `cropId` is echoed in `ignoredArgs`).
 
-Certification premiums apply on this outlet through `resolveCertificationSale` with the source-derived `cropId` (`markets.ts:854-868`), matching `lat.md/compliance-trade.md:133`.
+## Stage verdict
 
-**Settlement:** `sellSpotLot(..., priceIsStateDerived = true)` (`markets.ts:869-884`) honors the catalog-derived price rather than substituting a second quote. It caps by available/reserved quantity, calls `consumeInventoryQuantity`, posts a balanced `cash`/`crop_sales` entry, and explicitly syncs `extendedSystems.forage.lots[].quantityKg`/`depleted` from the remaining inventory row (`engine/markets.ts:1053-1128`). Storage occupancy is derived from inventory lots, so removing a lot frees capacity implicitly. Forage quantity is not separately decremented twice.
-
-**Wet-bale gate is tool-local:** `forageLotSaleBlockReason` has exactly one caller, this handler (`markets.ts:788`); `sellSpotLot` itself has no wet-bale check (`engine/markets.ts:991-999` checks only graded/unsafe via `gradedLotSettlementBlock`). Other `sellSpotLot`-backed outlets would not refuse a wet hay lot, though today hay/silage have no crop/market quote so `sell_spot` returns `INVALID_SALE` before settlement (`markets-tool-sell-spot.ts:271-285`) — defense-in-depth gap, Low (F23-08).
-
-`lienSaleGuard` checks `collateral_pledge:<lotId>`, `lien_release:<lotId>` and `lender_payoff:<lotId>` markers in `programsState.applications` and returns `SALE_REQUIRES_LIEN_RELEASE` with the correct enabling tool (`lender.ts:844-871, 893-957`). `warehouseReceiptKey`/`recordWarehouseReceipt` (`lender.ts:164-198`) write a separate receipt marker that the guard does not consult — informational, not a bypass.
-
-## Regression scenarios
-
-- **Positive:** bale a lot, test it so `testedRfv = 110`, sell 1,000 kg with no caller price → catalog price scaled by 1.10, `cash` debited once, inventory quantity reduced, provenance lot quantity synced, no `cropId` in `ignoredArgs` when it matches provenance.
-- **Negative:** caller supplies `priceCentsPerKg: 1` and a conflicting `cropId` → price unchanged and both keys echoed in `ignoredArgs`; pledged lot → `SALE_REQUIRES_LIEN_RELEASE`; wet lot → `WET_BALING_COMBUSTION_RISK`; two lots with no `lotId` → after the fix `AMBIGUOUS_LOT` listing both ids, with one lot still settling normally.
+**Functional in source; runtime not re-probed.** Lot selection, RFV pricing
+(once), caller-price rejection, lien/contract/settlement gates, inventory
+consumption, seam synchronization and cash/sales posting are all in the current
+source. The `product` vs `crop` argument trap is a real agent-friction defect.

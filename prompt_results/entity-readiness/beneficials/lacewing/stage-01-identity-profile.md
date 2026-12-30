@@ -1,52 +1,64 @@
-# Stage 1 - Identity and profile
+# Stage 1 — Identity and profile
 
-Scope: is `lacewing` a bounded, priced release with a published profile, and does scouting expose it from state?
+**Verdict: Fully functional (source-verified; runtime not re-probed).**
 
-Scenario: `beneficial-02-lacewing`, ruleset `realism_v1`, opening `buildStartingState` (F-001, 40 acres, 10,000,000¢ cash), soybean stand day 130, release day 140, horizon 365. Not run.
+## Audited entity and scenario
 
-## Evidence matrix
-
-| Gate | Evidence | Class | Verdict |
-|---|---|---|---|
-| Exposed | `BENEFICIAL_PROFILES.lacewing` = Green lacewings, targets `soybean_aphid` + `corn_rootworm`, efficacy 0.3, 2,200¢/acre, 35 days | source-verified | Pass |
-| Exactly one registry entry | one `release_beneficials` entry in `fieldWorkToolEntries`; `TOOL_BY_NAME` rejects duplicates at construction; no alias | source-verified | Pass |
-| Reachable | no `available` predicate and no `prerequisite` on the entry; phase `M/A/E` | source-verified | Pass (requires a planted compatible stand in the handler) |
-| Executed | `releaseBeneficials` prices and records the release | source-verified | Pass |
-| Effective | profile drives suppression through `beneficialSuppression` | source-verified | Pass (see stage 3) |
-| Observable | `catalogues.beneficials` and per-field `beneficialReleases` | source-verified | Pass |
-| Settled | provisional band registered in `PROVISIONAL_REGISTER` and `SOURCE_REGISTER` | source-verified | Pass |
-| Provenance visible | `beneficialProvenanceId` returned by the release tool only; confidence/tolerance are not published anywhere agent-reachable | source-verified | Low gap (BEN-W14) |
+- Entity: `lacewing` (`Green lacewings`).
+- Source profile: efficacy `0.3`, `costCentsPerAcre: 2200`,
+  `persistenceDays: 35`, `targetPestIds: ['soybean_aphid', 'corn_rootworm']`.
+- Probe coordinates (recorded, not executed): seed `lacewing-audit-2026`,
+  ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
 ## Trace
 
-| Field | Reading |
+| Gate | Evidence | Result |
+|---|---|---|
+| Profile loaded | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` (line 21; `lacewing` at line 31) | yes — `lacewing` row present with every required value |
+| Cap constant | `src/farmbench/engine/beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD` (line 60) | `6` |
+| Suppression floor | `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` (line 63) | `0.4`, exported |
+| Input-product id | `src/farmbench/engine/beneficials.ts#beneficialInputProductId` (line 69) | `beneficial:lacewing` |
+| Catalogue surfaced | `src/farmbench/engine/observe.ts#buildObservation` → `catalogues.beneficials` (line 490) | publishes `id`, `name`, `targetPestIds`, `targetKind`, `efficacy`, `costCentsPerAcre`, `persistenceDays`, `provenanceId`, `provisional: true`; `maxActivePerField: 6`, `enablingTool: 'release_beneficials'` (lines 501–502) |
+| Field-level profile disclosure | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` (line 4353) | `beneficialReleases`, `beneficialCap`, `beneficialEligibility`, `strongestBeneficialRelease` |
+| Scouting disclosure | `src/farmbench/tools/registry/field-work.ts#scout_field` (line 1033) | returns `beneficialReleases: activeBeneficialReleaseView(field, state.clock)` |
+| Provisional provenance registered | `src/farmbench/catalog/provisional.ts` (line 910) and `src/farmbench/catalog/source-register.ts` (lines 1478, 1683) | `beneficial-lacewing-release-band` present, tolerance 25%, unit `fraction; cents/acre; days`, owner `beneficials` |
+| Provenance id resolver | `src/farmbench/engine/beneficials.ts#beneficialProvenanceId` (line 233) | returns `beneficial-lacewing-release-band` |
+| Purchasable input row | `src/farmbench/catalog/data/products/bee_supply.json` (line 81) | `beneficial:lacewing`, name `Green lacewings (release)`, `2200` cents, unit `each` (note the unit drift, LW-04) |
+| Target pests published | `src/farmbench/engine/pests.ts#PEST_PROFILES` (lines 340, 354) | `corn_rootworm` (corn/corn_early, `maxYieldLossPct: 0.25`) and `soybean_aphid` (soybean, `maxYieldLossPct: 0.2`); both insect profiles, non-provisional, with `susceptibleStages` |
+
+## Evidence matrix
+
+| Claim | Class | File / symbol |
+|---|---|---|
+| `lacewing` profile is 0.3 / 2,200¢ / 35d / `soybean_aphid` + `corn_rootworm` | `source-verified` | `src/farmbench/engine/beneficials.ts:31` |
+| `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` | `source-verified` | `src/farmbench/engine/beneficials.ts:60` |
+| `MIN_SUPPRESSION = 0.4` is exported | `source-verified` | `src/farmbench/engine/beneficials.ts:63` |
+| Profile is discoverable from observation state | `source-verified` | `src/farmbench/engine/observe.ts:490` |
+| Profile is discoverable from field eligibility | `source-verified` | `src/farmbench/engine/observe-alerts.ts:4357` |
+| Efficacy/cost/persistence has a provisional provenance row | `source-verified` | `src/farmbench/catalog/provisional.ts:910`; `src/farmbench/catalog/source-register.ts:1478` |
+| Catalogue product row exists for the lot path | `source-verified` | `src/farmbench/catalog/data/products/bee_supply.json:81` |
+| A test covers the provisional provenance for lacewing | `committed-artifact` | `tests/unit/midfixes-rest-beneficials.test.ts` |
+
+## Required trace summary
+
+| Trace item | Value |
 |---|---|
-| Tool / schema | `release_beneficials` (`src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, order 24.6); `scout_field` (`order 17.5`) |
-| Registration / availability | `TOOL_REGISTRY` (`src/farmbench/tools/registry.ts`); `providerVisibleTools` admits it (not a placeholder, `agentSafe !== false`); `availableToolsForState` has no state predicate for it; `isToolAvailableInPhase` admits morning/afternoon/evening |
-| Handler | `release_beneficials.invoke` reads `fieldId`/`field_id`, `beneficialId`/`beneficial_id`, optional `lotId`/`lot_id` |
-| Engine mutation | `src/farmbench/engine/beneficials.ts#releaseBeneficials` |
-| Scheduler / Night caller | none for identity; `createAgronomySystem` consumes the profile in settlement (stage 3) |
-| Persisted state / invariants | `FieldState.beneficials?: readonly BeneficialRelease[]` (`src/farmbench/engine/state/field-state.ts`); `assertCropAnimalCareState` caps active records, checks unique ids, valid ids and `untilDay <= 365` |
-| Observation | `src/farmbench/engine/observe.ts#buildObservation` -> `catalogues.beneficials` (id, name, targetPestIds, efficacy, costCentsPerAcre, persistenceDays, maxActivePerField, enablingTool); `activeBeneficialReleaseView` in the field projection and `scout_field` |
-| Ledger / NAV settlement | none in this stage; see stage 2 |
-| Exact source symbols | `BENEFICIAL_PROFILES`, `MAX_BENEFICIAL_RELEASES_PER_FIELD`, `MIN_SUPPRESSION`, `beneficialProvenanceId`, `beneficialInputProductId`, `activeBeneficialReleaseView` |
-| Evidence class | source-verified; no runtime probe |
+| Public tool / action | static profile read via `get_observation` catalogue and field eligibility projection; `release_beneficials` acts on it (stage 2) |
+| Exact schema | n/a (profile is static catalogue data) |
+| Registration / availability | `TOOL_REGISTRY` (`field-work.ts`, order 24.6) provides the action; the catalogue is published on every `buildObservation` |
+| Handler | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` / `#beneficialProvenanceId` |
+| Engine mutation | none (static) |
+| Scheduler / Night caller | none needed |
+| Persisted state / invariants | `FieldState.beneficials`; `invariants-extra.ts:537` |
+| Observation / alert | `observe.ts:490` catalogue; `fieldDecisionProjection`; `beneficialExpiryAlerts` |
+| Ledger / NAV settlement | n/a for identity; settlement in stage 2 |
+| Evidence class | `source-verified` |
 
-## Checks performed
+## Notes
 
-1. `BENEFICIAL_PROFILES.lacewing` matches the prompt's identity exactly: name `Green lacewings`, `targetPestIds: ['soybean_aphid', 'corn_rootworm']`, `efficacy: 0.3`, `costCentsPerAcre: 2200`, `persistenceDays: 35`.
-2. Both target ids exist in `PEST_PROFILES` and are `kind: 'insect'`: `soybean_aphid` (`cropIds: ['soybean']`, `maxYieldLossPct: 0.2`, susceptible `vegetative`/`flowering`) and `corn_rootworm` (`cropIds: ['corn', 'corn_early']`, `maxYieldLossPct: 0.25`, susceptible `emergence`/`vegetative`). A release is therefore crop-relevant on soybean (aphid) and corn (rootworm) and refused on e.g. winter wheat (`beneficialTargetsCrop` false).
-3. `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` and `MIN_SUPPRESSION = 0.4` are exported constants; the cap is published in the observation as `maxActivePerField`.
-4. The observation catalogue is built from `BENEFICIAL_PROFILES` itself (`Object.values`), so the scout/observation view cannot drift from the profile table on the fields it publishes.
-5. The catalog product row `beneficial:lacewing` exists in `src/farmbench/catalog/data/products/bee_supply.json` with `base_price.amount_cents: 2200` and `unit: 'each'`, so the input-lot path is orderable (`order_input` accepts any catalog product).
-6. Provenance: `beneficialProvenanceId('lacewing')` = `beneficial-lacewing-release-band`, present in both `PROVISIONAL_REGISTER` (efficacy 0.30, 2,200¢/acre, 35 days, tolerance 25%) and `SOURCE_REGISTER` (internal provisional band, confidence low, no field efficacy trial).
-
-## Findings
-
-- **BEN-W14 (Low)** - provenance is only an opaque id returned by a paid mutation; confidence/tolerance are unpublished. See `findings-and-fixes.md`.
-- **BEN-W15 (Low)** - `MIN_SUPPRESSION` is math-correct but unreachable with the published efficacy bands. See `findings-and-fixes.md`.
-- **BEN-W16 (Low)** - `cropRelevantPestIds` admits provisional profiles that settlement excludes; not reachable for lacewing today. See `findings-and-fixes.md`.
-
-## Verdict
-
-Identity and profile: **Pass** with three Low gaps. The profile is bounded and priced, both targets are published insect guilds, the cap and floor exist, and scouting/observation expose the profile from the same table the engine uses. Nothing here was runtime-probed.
+- The summary description "0.3 efficacy, 2,200¢ release, 35 days" matches the
+  per-acre band, but the catalog input lot is priced `2200` per `each`. Recorded
+  as LW-04.
+- `targetKind` is `'pest'` for every published profile
+  (`beneficials.ts#beneficialTargetKind`); no disease-targeted beneficial is
+  published.

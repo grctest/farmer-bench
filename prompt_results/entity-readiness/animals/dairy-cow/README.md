@@ -1,47 +1,92 @@
-# Dairy cow (`dairy_cow`) - entity readiness audit
+# The dairy cow (FarmBench individual-entity audit)
 
-- Prompt: `prompts/plan-prompt/animals-07-dairy-cow.md`
-- Evidence basis: source-first; no runtime probe, test suite or live model provider was run. Nothing here is **runtime-probed**.
-- The shared instruction file `/tmp/opencode/plan-prompt-instructions.md` was absent in this environment; the assigned prompt file carries the full instructions and was followed directly.
-- Persona for arithmetic only: seed `3` (the documented reference seed), ruleset `realism_v1`, canonical opening (`standard`), 365-day horizon, individual livestock detail. No fixed-seed run was executed, so no stage claims runtime success.
+Static audit of the `dairy_cow` ("Dairy cow") livestock animal against
+`prompts/plan-prompt/animals-07-dairy-cow.md`, re-derived from the current
+`src/` and `lat.md/` trees on 2026-12-28.
 
 ## Verdict
 
-- **Overall: Partially functional.**
-- **Technical support:** substantial but with material inconsistencies. Identity/acquisition (200000¢/head, 6-40 head), the four-component TMR (yield *and* health penalties), the 40->680 kg / 730-day / 6.5 FCR growth curve, the Wood lactation shape (peak day 57), the 4 °C / 9 °C bulk-tank gates, persisted SCC/component pricing, the 14-day dairy HPAI milk hold and the shared livestock sale gate are live at source. Open inconsistencies: dry-off authorities (245 vs 305 vs 200), SCC limits (400k gate vs 750k calibrated reject), treatment withdrawal units (ticks vs days/hours), welfare not reading tank state, heat-intake lever inputs not threaded, a double warm-tank discount and a milk base price that is ~2.2x the calibrated Class III.
-- **Economic viability:** not established. No 365-day run was executed, and the source arithmetic suggests milk revenue is over-stated relative to the calibrated Class III base.
+**Partially functional** — the dairy cow loop is wired end to end at source
+level (catalog → purchase → housing/tank → TMR → heat → mastitis/SCC/HPAI →
+gestation/lactation/dry-off → milking → graded milk settlement → cull → manure →
+settlement → invariants), but several advertised mechanics are internally
+inconsistent or not consequential, and no fixed-seed 365-day dispatcher run was
+executed.
 
-## Stage index
+- Technical support: **source-verified** core loop; 12 open findings
+  (3 High, 5 Medium, 4 Low); 0 anchor files/symbols missing.
+- Economic result: **not re-probed.** No fixed-seed 365-day run was executed and
+  no seed/ruleset/opening-scenario profitability claim is made. Two source-level
+  economic defects are recorded that would change realised milk revenue if the
+  run were probed: full-pool dump at >4 °C on collection (F-01) and split SCC
+  cutoffs (F-03).
+- Evidence class: **source-verified only**; `runtime-probed` is absent.
+  `committed-artifact` is used only to note that a committed entity test file
+  exists and was not run.
 
-| # | Document | Verdict |
+## Findings at a glance
+
+| Id | Severity | Summary |
 |---|---|---|
-| 1 | `stage-01-identity-acquisition.md` | pass (source) |
-| 2 | `stage-02-housing-siting.md` | partial |
-| 3 | `stage-03-ration-nutrition.md` | pass (source) |
-| 4 | `stage-04-weather-thermal.md` | partial |
-| 5 | `stage-05-health-biosecurity.md` | partial |
-| 6 | `stage-06-breeding-lifecycle.md` | partial (dry-off authority split) |
-| 7 | `stage-07-daily-chores.md` | partial |
-| 8 | `stage-08-products-grading.md` | partial |
-| 9 | `stage-09-sell-cull.md` | pass (source; calf hauling unproven) |
-| 10 | `stage-10-manure.md` | partial |
-| 11 | `stage-11-death-disposal.md` | partial |
-| 12 | `stage-12-profit-invariants.md` | not verifiable |
+| F-01 | High | Warm tank (>4 °C) dumps the entire collected milk pool at `collect`; the graded 4–9 °C `tankDumpShare` applies only in the tick and at sale |
+| F-02 | High | Two mastitis-withdrawal authorities: `manage_dairy treat_mastitis` posts 16 ticks (4 d) while `manage_livestock treat mastitis-antibiotic` posts 96 ticks (24 d) |
+| F-03 | High | Three SCC cutoffs disagree: collect dumps at 400k, settlement rejects at 750k, calibrated penalty band is 350–500k; the 500–750k reject tier is unreachable |
+| F-04 | Medium | Calibrated withdrawal band helpers (`injectableWithdrawalDays`, `medicatedFeedWithdrawalDays`, `milkDiscardHours`) have no live caller; no medicated-feed 5–7 d rule is actionable |
+| F-05 | Medium | Dairy cow has no forward-looking heat-window alert (only layer/feedlot/broiler); current-day THI/heatDanger is published but no enabling-tool alert |
+| F-06 | Medium | `herdWelfare` excludes dairy tank temperature and dairy stall/bedding cleanliness (bedding scored only for litter species) |
+| F-07 | Medium | `husbandry_task task=milking` is record-only; actual milk collection neither records the milking care duty nor drives the care ledger |
+| F-08 | Medium | Wood curve at the calibrated midpoint peak (92.5 lb/day) yields ~23,453 lb over 305 d, below the advertised 24,500–26,500 lb RHA band |
+| F-09 | Low | `dairyPeakYieldKgForHerd` averages all active dairy records state-wide (ignores `record.herdId`) |
+| F-10 | Low | Manual dry-off stamps `lactationDay: 305` while the Night dry-off path leaves it at 245 — two end-of-lactation state conventions |
+| F-11 | Low | `set_milking` (2x/3x) and chore names are not advertised in the `manage_livestock` description |
+| F-12 | Low | Prompt drift: catalog milk is 19 ¢/lb (not 42 ¢/lb) and `BREEDING_WINDOWS` is keyed by species class `cow`, not `dairy_cow` |
 
-## Finding index
+Details, exact fixes and positive/negative regression scenarios are in
+[findings-and-fixes.md](findings-and-fixes.md).
 
-See `findings-and-fixes.md`. D-F1/DC-01 and D-F2/DC-02 remain open at source; D-F3 onward are this pass's findings.
+## Stage reports
 
-- D-F1 (High) dry-off authority split
-- D-F2 (High) SCC limit split (400k gate vs 750k calibrated)
-- D-F3 (High) milk base price vs Class III
-- D-F4 (Medium) treatment withdrawal unit inconsistency
-- D-F5 (Medium) welfare ignores tank/bedding
-- D-F6 (Medium) heat-intake lever inputs not wired
-- D-F7 (Medium) warm-tank discount applied twice
-- D-F8 (Medium) no dairy calibrated lifecycle baseline
-- D-F9 (Medium) catalog 25 units/day vs live Wood yield
-- D-F10 (Low) Wood 305-day total below RHA band
-- D-F11 (Low) dumped-milk ledger memo nets to zero
-- D-F12 (Low) stale day-305 dry-off comment
-- D-F13 (High) purchased dairy cattle carry no age or maturity
+- [stage-01-identity-acquisition.md](stage-01-identity-acquisition.md)
+- [stage-02-housing-siting.md](stage-02-housing-siting.md)
+- [stage-03-ration-nutrition.md](stage-03-ration-nutrition.md)
+- [stage-04-weather-thermal.md](stage-04-weather-thermal.md)
+- [stage-05-health-biosecurity.md](stage-05-health-biosecurity.md)
+- [stage-06-breeding-lifecycle.md](stage-06-breeding-lifecycle.md)
+- [stage-07-daily-chores.md](stage-07-daily-chores.md)
+- [stage-08-products-grading.md](stage-08-products-grading.md)
+- [stage-09-sell-cull.md](stage-09-sell-cull.md)
+- [stage-10-manure.md](stage-10-manure.md)
+- [stage-11-death-disposal.md](stage-11-death-disposal.md)
+- [stage-12-profit-invariants.md](stage-12-profit-invariants.md)
+
+## Cross-cutting artefacts
+
+- [verification.md](verification.md) — anchor resolution, evidence-class
+  ledger, source-derived arithmetic checks.
+
+## At-a-glance stage outcomes
+
+| Stage | Outcome | Class |
+|---|---|---|
+| 01 Identity / acquisition | source-verified with F-09/F-12 notes | source-verified |
+| 02 Housing / siting | source-verified; F-01/F-06 defects | source-verified |
+| 03 Ration / nutrition | source-verified; complete loop | source-verified |
+| 04 Weather / thermal | source-verified; F-05 alert gap | source-verified |
+| 05 Health / biosecurity | source-verified; F-02/F-03/F-04 defects | source-verified |
+| 06 Breeding / lifecycle | source-verified; F-08/F-10 defects | source-verified |
+| 07 Daily chores | source-verified; F-07/F-11 defects | source-verified |
+| 08 Products / grading | source-verified; F-01/F-03/F-12 | source-verified |
+| 09 Sell / cull | source-verified; F-03/F-04 | source-verified |
+| 10 Manure / byproducts | source-verified | source-verified |
+| 11 Death / disposal | source-verified | source-verified |
+| 12 Profit / invariants | technical source-verified; economic not probed | source-verified |
+
+## Method
+
+- Evidence classes: `source-verified` for every claim; no `runtime-probed`
+  claim was made.
+- Every prompt-named symbol anchor was checked for file presence, declaration,
+  export status and identifier occurrences across `src/`.
+- Every cited `lat.md/` path was checked against the current tree.
+- No `bun test`, full check chain, live model provider or fixed-seed dispatcher
+  probe was run (no operator authorization for a probe).

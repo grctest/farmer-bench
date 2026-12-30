@@ -1,45 +1,32 @@
-# Stage 6 - Planting calendar: right, too early, too late (`corn_early`)
+# 06 — Planting calendar: right, too early, too late
 
-Fixed scenario: seed `1` (declared, not executed), ruleset `realism_v1`, canonical `standard` opening, 365-day horizon. No runtime probe: runtime-probed = none; runtime behaviour not re-probed.
+**Scope:** Apr 10–May 25 window, Apr 15–May 5 optimum, day-155 final planting, slopes, soil-temperature gate, void factor and replant path.
 
-Catalog window Apr 10 - May 25 (run days 41-86), optimum Apr 15 - May 5 (run days 46-66). `PLANTING_SLOPES.corn_early.optimalDay = 115` is Jan-based (run day 56).
+**Run identity:** seed 1, `standard`, default opening, `full`/`herd`, `baseline`, 365 days. Evidence: `source-verified` + `committed-artifact`; no runtime probe.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence | Evidence class |
+| Gate | Check | Result | Evidence |
 |---|---|---|---|
-| Published window/optimum exposed | pass | `plantingWindowsForCrop('corn_early', crop)` returns catalog optimum and `catalogWindowStartRunDay/EndRunDay` (`src/farmbench/tools/work-order-planning.ts:183-256`) |
-| Own planting slope, not corn's | pass | `PLANTING_SLOPES.corn_early = {optimalDay:115, early:0.004, late:0.012, minSoilTempC:10}` vs corn `{121, 0.004, 0.009, 10}` (`src/farmbench/engine/timing-curves.ts:39-51`) | source-verified |
-| Settlement uses calibrated window | pass | `applyPlantCompletion` calls `calibratedPlantingYieldFactor('corn_early', plantingJanDay)` when `calibratedPlantingCropForCrop` resolves (`src/farmbench/engine/crop-completion.ts:841, 850-857`) | source-verified |
-| Late penalty steeper for the early hybrid | **fail** | `CALIBRATED_PLANTING_WINDOWS.corn_early` late tiers are `126-140: 0.005/day`, `141+: 0.015/day` (`timing-curves.ts:323-331`) - the same magnitudes as corn's `131-140` / `141+` tiers (`:312-320`). The 0.012 late slope is only in the non-settling `PLANTING_SLOPES`. See CE-02 | source-verified |
-| Soil-temperature gate live | pass | `minSoilTempC: 10` in both tables; `calibratedPlantingSoilTempGate` used by zoned planting (`crop-zones.ts:368-370`); `germinationFactor` prices cold seedbeds on whole-field planting (`crop-completion.ts:877-884`) |
-| Final planting day 155 | pass (with CE-03) | `RMA_CROP_PROFILES.corn_early.finalPlantingDay = 155` (`src/farmbench/engine/calibrated-finance.ts:148-160`) merged into `FINAL_PLANTING_DAYS` (`timing-curves.ts:982-991`); `finalPlantingCoverage` -> `void_uninsured` after it (`:1019-1030`) |
-| Non-RMA status consistent | **fail** | `corn_early` is in the RMA profile set (insurance prices, APH 187.2, prevented-planting factor 0.55: `insurance-engine.ts:311-341`, `tools/registry/insurance.ts:302-303, 708, 825`), which contradicts the documented non-RMA final-planting status. See CE-03 | source-verified |
-| Void factor applied | pass | `FINAL_PLANTING_VOID_FACTOR = 0.7` (`timing-curves.ts:1033`) multiplied into planting fitness (`crop-completion.ts:858-868`) |
-| Caller override rejected publicly | pass | `createPlantingWorkOrder` returns `VALIDATION_ERROR` for `finalPlantingOverride` (`registry-work-order-planting.ts:1334-1345`) |
-| Too-early cold soil priced | pass | frost gate requires override; germination factor; crusting after planting |
-| Replant work order rebinds seed/labour/machine and produces a new stand | partial | `createPlantingWorkOrder` accepts `replant: true` for a failed stand and `applyPlantCompletion` replaces the stand (`crop-completion.ts:794-800`); but the *trigger* never fires for corn_early (CE-06) and `replantEconomics` is only quoted on the refusal path (`registry-work-order-planting.ts:855-885`) |
+| Exposed | Window Apr 10–May 25, optimal Apr 15–May 5 | pass (`corn_early.json`) | committed-artifact |
+| Exposed | `PLANTING_SLOPES.corn_early` (opt day 115, early .004, late .012, min 10 °C) | pass | source-verified |
+| Exposed | `CALIBRATED_PLANTING_WINDOWS.corn_early` (opt 105–125, min 10 °C) | pass | source-verified |
+| Effective | `calibratedPlantingYieldFactor` is the live settlement curve | pass (`crop-completion.ts:852`) | source-verified |
+| Effective | `plantingDateYieldFactor` fallback exists | pass | source-verified |
+| Effective | `soilTemperatureGate` + `calibratedPlantingSoilTempGate` | pass (`timing-curves.ts:214,422`) | source-verified |
+| Effective | Final planting day 155 | **caveat** — comes from provisional `RMA_CROP_PROFILES.corn_early`, contradicting "non-RMA" (F-05) | source-verified |
+| Effective | `FINAL_PLANTING_VOID_FACTOR` applied after deadline | pass — `finalPlantingCoverage` → `FINAL_PLANTING_VOID_FACTOR` (0.7) in `crop-completion.ts:861` | source-verified |
+| Effective | Late planting penalty steeper than corn | **partial** — legacy `PLANTING_SLOPES` is steeper (.012 vs .009) but live calibrated tiers reuse corn's .005/.015 (F-04) | source-verified |
+| Effective | Replant work order produces a new stand | **fail** for thinned hybrid stands — no `REPLANT_TRIGGERS.corn_early` (F-01) | source-verified |
 
 ## End-to-end trace
 
-| Step | Authoritative symbol | Detail | Evidence class |
-|---|---|---|---|
-| Tool/schema | `plant_field` | accepts `replant`, `frostOverride`, `variety`, `population`; rejects `finalPlantingOverride` | source-verified |
-| Availability predicate | phase `'*'` | standard | source-verified |
-| Handler | `createPlantingWorkOrder` | window warnings, frost gate, replant trigger, trafficability, seed cost | source-verified |
-| Engine mutation | `applyPlantCompletion` | `plantingFitness` (calibrated factor × herbicide × carryover), `lateInsuranceFactor`, `gddTarget`, yield potential | source-verified |
-| Scheduler/Night | `runScheduler` | binds machine/operator; plant completion hook | source-verified |
-| Persisted state | `plantingDay`, `plantingYear`, `gddTarget`, `plantingFitness`, `targetPlantsPerAcre` | durable | source-verified |
-| Observation | `plantingWindow` deadlines (`plantingWindowDeadlines`), field status window and predicted maturity | enabling tool `plant_field` | source-verified |
-| Ledger/NAV | seed expense; growing-crop NAV | standard | source-verified |
-| Repeat path | second season | same window per year |
+1. **Booking:** `plant_field` accepts the crop; the booking gate reads the planting window and soil temperature.
+2. **Settlement:** `applyPlantCompletion` computes `plantingJanDay`, applies `calibratedPlantingYieldFactor` (the live curve) — or `plantingDateYieldFactor` when uncalibrated — plus herbicide carry-over and unharvested carry-over factors.
+3. **Cold/early:** `soilTemperatureGate`/`calibratedPlantingSoilTempGate` gate the day; below 10 °C the stand accrues no GDD and is exposed to crusting via `crustingEmergenceLossFraction`, which can lead to `replantTriggered` — blocked for `corn_early` (F-01).
+4. **Late:** past day 155, `finalPlantingCoverage` returns `void_uninsured` unless overridden, multiplying fitness by 0.7 with no insurance coverage.
+5. **Variety:** selecting `corn_early_95rm` clamps the GDD target to 1,150 (within ±10% of 1,250); a variety-less planting keeps 1,250.
 
-## Findings
+## Stage verdict
 
-- **CE-02 (Medium)** - late-planting settlement for the early hybrid is the corn-magnitude tier table; its own steeper slope is not the settlement authority.
-- **CE-03 (Medium)** - the RMA profile contradicts the non-RMA claim and drives coverage, void and prevented planting.
-- **CE-06 (High)** - replant recommendation never triggers for `corn_early`.
-
-## Verdict
-
-**Partially functional.** The window, gate, void factor and override rejection are live; the late-penalty differentiation and the replant trigger are not.
+**Partially functional.** Window, soil gate, calibrated curve and void factor are live; the live late penalty is not steeper than corn (F-04), the non-RMA premise is contradicted by the provisional RMA profile (F-05), and the early-crust replant path is missing (F-01). No runtime probe was performed.

@@ -1,85 +1,172 @@
-# Findings and fixes — lane (field-access lane infrastructure asset)
+# Findings and fixes — `lane`
 
-Ranked Critical / High / Medium / Low. Every finding names the exact source authority to change and a paired positive/negative regression scenario. All findings are **source-verified** (no runtime probe was performed). Ranking: **Critical 0 · High 0 · Medium 1 · Low 2**.
+Re-derived on 2026-12-29 from current `src/` and `lat.md/`; evidence class `source-verified` for every finding below. `runtime-probed`: none.
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| LN-GENERAL-DERATE-DEAD | Medium | Open | Persisted general field derate (`field.infrastructureServiceFactor`) has no live consumer; only tile drainage consumes the lane derate |
-| LN-STATUS-FIELD-PARITY | Low | Open | Observation asset-watch rows carry fewer fields than `get_infrastructure_status` |
-| LN-WATCH-AFFECT-DRAINAGE | Low | Open | Asset-watch `affects` for `lane` omits `drainage` although a failed lane derates tile drainage |
+Prior audit IDs (CULVERT-01…14, DITCH-01…14) were used only as pointers; every claim below was re-checked against today's source.
 
 ---
 
-## LN-GENERAL-DERATE-DEAD — persisted general field derate has no live consumer
+## LANE-01 — Annual overdue clock adds a full year after any inspection (High)
 
-**Severity:** Medium (partial mechanic / hidden state / materially misleading remediation note)  
-**Status:** Open  
-**Evidence class:** source-verified
-
-**Claim.** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (242–271) persists a *general* per-field derate to `field.infrastructureServiceFactor` (262) computed by `#fieldInfrastructureServiceFactor` (210–233). The prompt's post-remediation note states this makes "service no longer depend only on tile drainage." A whole-source search for `infrastructureServiceFactor` finds **no reader of the field seam** anywhere in `src/`: only the writer (`infrastructure-service.ts:210/248/262`), a status read of the *drainage* factor (`tools/registry/infrastructure.ts:1001`), the module augmentation (14–18) and re-exports. The only *live* lane-condition consumer is the separate drainage-kind factor: `drainageAssetServiceFactor` (195–208) → `field.drainage.assetServiceFactor` (265) → `src/farmbench/engine/tile-drainage.ts#effectiveDrainageCoefficientMmPerDay` (194) → `drainedWaterloggingFactor`/`dailyTileDrainageMm` → soil water and yield.
-
-**Consequence.** On a field **with** tile drainage, a failed lane (derate floor `INFRASTRUCTURE_SERVICE_DERATES.lane = 0.75`, line 150) really lowers the effective drainage coefficient, soil water and waterlogging/yield — a live, persisted service-state change. On a field **without** `field.drainage`, the general factor is written but unread, so a failed lane changes only field-work blocking, notices and NAV. The general derate is hidden state, not observable through `get_infrastructure_status` or `observation.infrastructure`. This is the "advertised capability dead / hidden state" pattern the audit exists to expose; it is Medium, not High, because a genuine drainage service path does exist and is live and because the seam is not part of the core registration→repair loop.
-
-**Fix.** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (242) and either a live consumer or removal of the dead field:
-- Preferred: consume `field.infrastructureServiceFactor` in a persisted production gate that applies even without tile drainage — e.g. have `src/farmbench/engine/agronomy.ts` / `src/farmbench/engine/work-windows.ts` read it when deriving trafficability/work-window hours, so a failed lane degrades field access economics on untile-drained land; and publish the same factor in `get_infrastructure_status`/`observation.infrastructure`.
-- Alternative: if the drainage-kind factor is the intended sole authority, stop writing `field.infrastructureServiceFactor` (remove lines 248, 256–258, 262) and delete the module augmentation (14–18) and `#fieldInfrastructureServiceFactor` (210) so the state field no longer advertises a derate nobody uses; document that lane service is delivered through `field.drainage.assetServiceFactor` only.
-
-**Regression scenarios.**
-- Positive (fix works): register a lane on a field with no `field.drainage`, let it fail; assert a live production/settlement variable (e.g. trafficability work hours or a yield factor) is derated by the published 0.75 floor, and that `get_infrastructure_status`/`observation.infrastructure` disclose the same factor.
-- Negative (guard): a healthy lane (or no lane) yields `field.infrastructureServiceFactor === 1` (or absent) and changes no production variable; a repaired lane restores the factor to 1 within the same tick.
+- **Source:** `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays` (lines 87–103).
+- **Problem:** `overdue = (clock.yearIndex − origin) × 365 + clock.day − dueDay` with `origin = lastInspectedYearIndex ?? registeredYearIndex ?? yearIndex − 1`. An inspection records only the *year* it happened, so on the due day of the next year the formula returns `365` (not `0`). Source-derived example: lane inspected on day 160 of year 0, `dueDay = 150`; on day 150 of year 1 `overdue = 365`. The Night failure risk in `advanceInfrastructureNight` is then `min(0.9, ((100−condition)/100)×0.2 + 365×0.002) = 0.73` for a pristine (condition 100) lane. `get_infrastructure_status` also reports `overdueDays ≈ 365` from day 1 of the new year, well before the 150-day deadline.
+- **Fix:** compute the next due year from the coverage year, e.g. `const dueYear = asset.lastInspectedYearIndex !== undefined ? asset.lastInspectedYearIndex + 1 : (asset.registeredYearIndex ?? state.clock.yearIndex - 1); return Math.max(0, (state.clock.yearIndex - dueYear) * 365 + state.clock.day - asset.dueDay);` and derive `infrastructureDaysUntilDue` as `-overdue` (see LANE-06).
+- **Positive regression:** register lane (due 150), inspect day 160 year 0, advance to day 150 year 1 → `infrastructureOverdueDays === 0` and Night failure risk is `0`.
+- **Negative regression:** never inspect across two years → `overdue` grows by 365 per missed year (375 at day 120 year 2 for due 110), preserving the never-inspected behaviour tested in `tests/unit/asset-fixes-infrastructure.test.ts`.
 
 ---
 
-## LN-STATUS-FIELD-PARITY — observation asset-watch rows carry fewer fields than status
+## LANE-02 — Infrastructure assets have no condition decay (High)
 
-**Severity:** Low (localized observation/schema drift)  
-**Status:** Open  
-**Evidence class:** source-verified
-
-**Claim.** `src/farmbench/engine/observe-views.ts#projectAssetWatch` (2544–2696) publishes an `AssetWatchView` row for each lane with `assetId`, `kind`, `condition`, `serviceState`, `affects`, `enablingTool` and `pausedWorkOrderIds` (2671–2685). It omits `dueDay`, `overdueDays`, `daysUntilDue`, `serviceFactor`, `serviceAvailable`, `fieldId` and the blocking detail that `src/farmbench/tools/registry/infrastructure.ts#get_infrastructure_status` (418–469) publishes. An agent that reads only `observation.infrastructure` sees a coarser picture than one calling the status tool, at the same persisted state. This is the prompt's recorded "remaining caveat" that the projection's rows carry fewer fields than `get_infrastructure_status`.
-
-**Fix.** `src/farmbench/engine/observe-views.ts#projectAssetWatch`: add `dueDay`, `overdueDays` (`infrastructureOverdueDays`), `serviceFactor` and `fieldId` to the lane row (bounded), or explicitly declare the omitted fields as `get_infrastructure_status`-only in the observation basis so the thinner view is an intentional, disclosed projection rather than silent drift.
-
-**Regression scenarios.**
-- Positive: for one failed lane on a field, every status field is either present in the asset-watch row or explicitly marked tool-only; the two views agree on `condition`, failed state and enabling tool.
-- Negative: a healthy lane with no paused orders yields `serviceState: 'ok'`, `enablingTool: 'get_infrastructure_status'` and an empty `pausedWorkOrderIds` list in the watch, matching a status row with no `blockingCode`.
+- **Source:** `src/farmbench/engine/infrastructure-assets.ts` — `conditionPct` is only written by `inspectInfrastructureAsset` (−15 on failure), `advanceInfrastructureNight` (−15 on failure), `applyStructureWeatherDamage`/`applyFloodAssetExposure` (weather), `applyInfrastructureConstruction` (+10), `repairInfrastructureAsset` (→100), and storage-explosion losses. There is no time/use decay in `advanceInfrastructureNight`.
+- **Problem:** a newly registered lane starts at `conditionPct: 100` and stays at 100 forever unless a weather event hits it. In year 0, inspection risk is `(100−100)/100×0.3 + 0×0.002 = 0` — the 150-day inspection can never fail. The prompt's "condition decay" stage is absent.
+- **Fix:** add a bounded nightly wear step inside `advanceInfrastructureNight` (before the failure roll), idempotent on `(yearIndex, day)`: e.g. `conditionPct = max(0, conditionPct − INFRASTRUCTURE_WEAR_PCT_PER_DAY)` with a published constant and `lastWearYearIndex/Day` stamp; validate the new stamp in `assertInfrastructureState`.
+- **Positive regression:** from registration, advance 365 nights → lane condition < 100; failed roll probability > 0.
+- **Negative regression:** same-day re-run of the Night pass (same `yearIndex/day`) does not decay twice.
 
 ---
 
-## LN-WATCH-AFFECT-DRAINAGE — lane watch row omits the drainage affect
+## LANE-03 — `construct_infrastructure` completion is inert (High)
 
-**Severity:** Low (localized observation label drift)  
-**Status:** Open  
-**Evidence class:** source-verified
-
-**Claim.** `src/farmbench/engine/observe-views.ts#ASSET_WATCH_AFFECTS_BY_KIND` (2452–2463) declares `lane: ['field_access']` (2459), while `ditch: ['field_access','drainage']` (2461). A `lane` is in `DRAINAGE_ASSET_KINDS` (`infrastructure-service.ts:164–169`) and its failed condition derates tile drainage through `field.drainage.assetServiceFactor` (150, 194). The watch therefore under-reports the surfaces a failed lane actually gates: an agent reading `observation.infrastructure` sees only `field_access` and cannot tell the lane also degrades drainage.
-
-**Fix.** `src/farmbench/engine/observe-views.ts#ASSET_WATCH_AFFECTS_BY_KIND`: set `lane: ['field_access', 'drainage']`, mirroring `INFRASTRUCTURE_SERVICE_DERATES`/`DRAINAGE_ASSET_KINDS` and the real drainage consumer in `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`. If the affect set is intentionally field-access-only for lanes, add a comment tying that decision to the drainage seam so the omission is disclosed rather than silent.
-
-**Regression scenarios.**
-- Positive: a failed lane yields an asset-watch row whose `affects` contains both `field_access` and `drainage`, matching the live gates.
-- Negative: a healthy field with no tile drainage still shows the lane's `affects` set unchanged (the label describes capability, not current effect), and `serviceState` remains `ok`.
+- **Source:** `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` (line ~1651): `if (order.operation === 'construct') { if (effectData?.kind !== 'construct_structure') return state; ... }`. `construct_infrastructure` is created by `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` (line ~876) with `{ kind: 'construct_infrastructure', assetId, conditionGain: 10 }`.
+- **Problem:** completing a `construct` order on a lane consumes labour/fuel/wear (and is blocked anyway, LANE-04) and mutates nothing; no condition gain, no notice. The gain is only reachable via the extra `repair_infrastructure_asset(assetId, work_order_id)` call, which the completion result never hints at.
+- **Fix:** in `applyFieldOperationCompletion`, add `if (effectData?.kind === 'construct_infrastructure') return applyInfrastructureConstruction(state, { assetId: effectData.assetId, workOrderId: order.id, machineId: order.lastMachineId ?? order.machineId, clock: completedClock }).state;`. Keep `lastConstructWorkOrderId` / `constructYearIndex` idempotency so the recovery call cannot double-apply.
+- **Positive regression:** complete a bound `construct` order on a lane at condition 80 → condition 90, `INFRASTRUCTURE_CONSTRUCTED` notice, `conditionGainApplied === 10`.
+- **Negative regression:** complete the same order id twice → second application gains 0 (`NO_CONSTRUCT_REMAINING` / `applied:false`).
 
 ---
 
-## Resolved since prior audit (current-source reconciliation)
+## LANE-04 — Construct work order is paused by the failed lane it is meant to repair (Medium)
 
-The prompt's "Current implementation notes (post-remediation)" were each re-derived from current `src/`; dated audit IDs were cross-checked and are **not** re-reported as open where the fix is present:
+- **Source:** `src/farmbench/tools/registry-work-orders.ts#createOperationWorkOrder` assigns `fieldId = asset.fieldId` for `assetId`; `src/farmbench/engine/scheduler/index.ts` lines 987, 1265, 1835, 1913 pause/skip any order on a field where `infrastructureBlocksField(state, order.fieldId)` is true.
+- **Problem:** the only alternative to the paid `repair_infrastructure_asset` is a `construct` work order, but that order inherits the failed lane's field and is paused by the same lane → deadlock. The only live recovery is the direct cash repair.
+- **Fix:** in the scheduler gate, exempt a `construct` order whose `effectData.kind === 'construct_infrastructure'` and `effectData.assetId` is the blocking asset (or add a `bypassInfrastructureBlock` flag set only for the bound asset).
+- **Positive regression:** failed lane `lane-1` on field `north`; create construct order with `assetId: 'lane-1'`; order progresses to completion in the scheduler instead of pausing with `FIELD_BLOCKED_BY_LANE`.
+- **Negative regression:** the same order on another field still pauses when a different failed lane blocks that field.
 
-- **Resolved:** `events.ts` passes every infrastructure `assetIds` to `applyStructureWeatherDamage` and wires `STRUCTURE_DAMAGE_EVENT_IDS` (`events.ts:1177–1195`); Night flood calls `applyFloodAssetExposure` (1216–1222).
-- **Resolved:** construct work orders are `construct_infrastructure` keyed by `assetId` with a published +10 gain and binding validated in `tools/registry/infrastructure.ts:316–345` and `tools/registry-work-orders.ts:843–868`.
-- **Resolved:** `protect_flood_assets` admits infrastructure asset ids and echoes `protectedInfrastructureAssetIds` (`registry/infrastructure.ts:877–883,945–946`).
-- **Resolved:** `lastDueNoticeYearIndex`/`lastFailureNoticeYearIndex` suppress repeat notices (`infrastructure-assets.ts:3213,3227`), cleared on repair (`withoutNoticeStamps`).
-- **Resolved:** `infrastructureAssetNavCents` delegates to the single NAV pricer (`infrastructure-service.ts:336–342`).
-- **Resolved:** registration records `conditionPct:100` (`registry/infrastructure.ts:225`), closing the cash/NAV asymmetry.
-- **Resolved:** the failed-asset field block names failed ids/kinds with `repair_infrastructure_asset` in `scheduler/index.ts:977–995`.
-- **Resolved:** `observe-views.ts` honours `notice.enablingTool` via `observe-alerts.ts#noticeEnablingTool` (4562–4581).
-- **Found still open despite the note:** the claim that `fieldInfrastructureServiceFactor` makes "service no longer depend only on tile drainage" is **not borne out** — the general derate has no reader (LN-GENERAL-DERATE-DEAD).
+---
 
-## Not findings (evidence limits, recorded rather than ranked)
+## LANE-05 — `field.infrastructureServiceFactor` is persisted but has no live reader (Medium)
 
-- **Entity economics not established (stage 11).** No fixed-seed lane-level 365-day run was executed (tests and dispatcher probes were forbidden). Source shows the cost posts (registration 100,000c, repair 15,000c, free inspection, work-order fuel/wear) and avoided-loss channels (field access, drainage derate, NAV write-down), but no source-derived reconciliation proves profitability. This is a verdict limit, not a code defect.
-- **Out of scope.** Barn/structure service (`structureProvidesService`, `barnCapacityLossHead`), storage spoilage (`failedStorageSpoilageFactor` incl. `FAILED_BIN_SPOILAGE_STEP = 0.25`) and power continuity (`extendedSystems.power.availabilityFactor`) were checked only for seams a lane action directly depends on; none consumes lane condition, per the prompt's anticipation.
-- **Two-step construct claim (stage 5).** `construct_infrastructure` work-order completion is a no-op in `crop-operations.ts#applyFieldOperationCompletion:1606`; the +10 gain is applied when the agent claims the completed order via `repair_infrastructure_asset work_order_id=<id>`. `applyInfrastructureConstruction` has a live caller and the path is documented in the tool description and sibling packs, so this is recorded as intended friction, not a ranked finding.
+- **Source:** `src/farmbench/engine/infrastructure-service.ts#applyInfrastructureServiceDerates` (lines 262–290) writes `field.infrastructureServiceFactor`; repository-wide search finds no consumer (only its own equality check and the write).
+- **Problem:** the only live service reads of a lane are `drainageAssetServiceFactor` → `field.drainage.assetServiceFactor` → `tile-drainage.ts#effectiveDrainageCoefficientMmPerDay`. A lane on a field with no tile system therefore has **no** service consequence (only the work-order block). The "general field derate" advertised in the post-remediation notes is dead state.
+- **Fix:** consume `field.infrastructureServiceFactor` in a live field settlement read (e.g. trafficability / work-window / drainage-adjacent yield term), or remove the field from `FieldState`.
+- **Positive regression:** fail a field-scoped lane on an un-tiled field → `field.infrastructureServiceFactor === 0.75` and a live read (work-window coefficient or trafficability) reflects it.
+- **Negative regression:** a field with no lane keeps factor 1 and identical behaviour.
 
-Back to the [pack index](README.md).
+---
+
+## LANE-06 — `get_infrastructure_status.daysUntilDue` is not year-aware (Medium)
+
+- **Source:** `src/farmbench/tools/registry/infrastructure.ts` line ~460: `daysUntilDue: Math.max(0, asset.dueDay - state.clock.day)`.
+- **Problem:** it contradicts the year-aware `infrastructureOverdueDays` in the same row and the asset-watch row, which uses `infrastructureDaysUntilDue`. After New Year it reports `dueDay − day` (e.g. 150 on day 1) instead of the time to the next due date, and it clamps to 0 after the due day even when the next deadline is next year.
+- **Fix:** use `infrastructureDaysUntilDue(state, asset)` and fix that helper's year arithmetic together with LANE-01.
+- **Positive regression:** lane inspected day 160 year 0 → day 1 year 1 reports `daysUntilDue === 149` and `overdueDays === 0`.
+- **Negative regression:** day 151 year 1 reports `daysUntilDue === -1` (or 0 under a clamped contract) and `overdueDays === 1`.
+
+---
+
+## LANE-07 — Re-inspecting a failed lane returns `OK` / `failed:false` while state stays failed (Medium)
+
+- **Source:** `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` (lines 1075–1141); `src/farmbench/tools/registry/infrastructure.ts` (`inspect_infrastructure_asset`, lines 273–318).
+- **Problem:** `const failed = draw < risk; const newlyFailed = failed && existing.failed !== true;` — for an already-failed asset the returned `failed` is the new roll (usually `false`), so the tool returns `code: 'OK'`, `data.failed: false` while the persisted `asset.failed` stays `true` and still blocks work. The agent reads success on a still-broken lane.
+- **Fix:** return the persisted state flag: `return { state, code: asset.failed === true ? 'INSPECTION_DEFECT' : 'OK', data: { asset, failed: asset.failed === true } }`.
+- **Positive regression:** inspect an already-failed lane → `data.failed === true` and `data.asset.failed === true`.
+- **Negative regression:** a healthy lane that passes the draw returns `OK`/`failed:false` unchanged.
+
+---
+
+## LANE-08 — `STRUCTURE_STORM_DAMAGE` notice write-down excludes infrastructure asset loss (Medium)
+
+- **Source:** `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage` (lines 1495–1640): `writeDownCents` accumulates only structure resale deltas; `damagedAssetIds` is counted in the message count but its NAV delta is not added.
+- **Problem:** a storm that damages a lane reports `0c write-down` in the notice while the lane's NAV (and condition) do move, so the alert under-reports the loss.
+- **Fix:** compute the before/after `infrastructureAssetNavValueCents` delta for `damagedAssetIds` and add it to `writeDownCents`.
+- **Positive regression:** hail on a lane with condition 100 → notice message reports the 40%-cap write-down cents, not 0.
+- **Negative regression:** an event with no targets still returns `writeDownCents: 0` and no notice.
+
+---
+
+## LANE-09 — Construct repair keeps the same-year failure-notice suppression stamp (Low)
+
+- **Source:** `src/farmbench/engine/infrastructure-assets.ts#applyInfrastructureConstruction` (line ~1289) spreads `...rest` (only failed fields removed) and does not call `withoutNoticeStamps`; contrast `repairInfrastructureAsset` which does.
+- **Problem:** if a construct repair lifts a failed lane above the threshold, `lastFailureNoticeYearIndex` remains for the year, so a later failure in the same year emits no failure notice.
+- **Fix:** use `withoutNoticeStamps(existing)` in `applyInfrastructureConstruction` when the asset transitions out of failed.
+- **Positive regression:** construct-restore a failed lane, fail it again in the same year → `INFRASTRUCTURE_FAILED` is emitted.
+- **Negative regression:** a repeated no-op construction does not clear the stamp.
+
+---
+
+## LANE-10 — `dispose_infrastructure_asset` leaves stale field service derates (Low)
+
+- **Source:** `src/farmbench/tools/registry/infrastructure.ts` lines 1249–1305 removes the asset without calling `applyInfrastructureServiceDerates`.
+- **Problem:** after disposing a failed lane, `field.drainage.assetServiceFactor` and `field.infrastructureServiceFactor` retain the derated values until some other inventory mutation runs; `get_drainage_status` and tile drainage still read the stale factor.
+- **Fix:** wrap the returned state in `applyInfrastructureServiceDerates`.
+- **Positive regression:** dispose a failed lane → `field.drainage.assetServiceFactor === 1` in the same call.
+- **Negative regression:** disposing a healthy lane leaves factors at 1.
+
+---
+
+## LANE-11 — Status `enablingTool` is null for a worn non-failed lane (Low)
+
+- **Source:** `src/farmbench/tools/registry/infrastructure.ts` line ~460: `enablingTool: asset.failed ? 'repair_infrastructure_asset' : infrastructureOverdueDays > 0 ? 'inspect_infrastructure_asset' : null`. Also `serviceFactor` (`infrastructureKindFactor`, 0.75 floor on failure) vs `serviceAvailable` (`infrastructureServiceFactor > 0`, false on failure) use different bases.
+- **Problem:** a lane at condition 60 (not failed, not overdue) returns `enablingTool: null` though `repair_infrastructure_asset` is the next tool; the two service fields can read as contradictory.
+- **Fix:** point `enablingTool` at `repair_infrastructure_asset` when `conditionPct < 100`, and document/align the service fields.
+- **Positive regression:** condition-60 lane returns `enablingTool: 'repair_infrastructure_asset'`.
+- **Negative regression:** healthy, not-overdue lane returns `null` or the status tool.
+
+---
+
+## LANE-12 — Inspection RNG draw is not year-scoped (Low)
+
+- **Source:** `src/farmbench/engine/infrastructure-assets.ts#inspectInfrastructureAsset` line ~1096: `uniform(seed, 'machinery', state.clock.day, \`infrastructure:${assetId}\`, 0)` — no `yearIndex`.
+- **Problem:** the same calendar day in a later year repeats the same draw; a lane that passed inspection on day 150 in year 0 sees the identical draw in year 1 (so repeated risk values produce correlated, not independent, outcomes).
+- **Fix:** include `state.clock.yearIndex` in the label (e.g. `infrastructure:${state.clock.yearIndex}:${assetId}`).
+- **Positive regression:** the draws for day 150 of year 0 and year 1 differ for the same seed/asset.
+- **Negative regression:** a replay of the same `(seed, yearIndex, day, assetId)` is byte-identical.
+
+---
+
+## LANE-13 — `register_infrastructure_asset` provider schema is the giant generated migration vocabulary (Low)
+
+- **Source:** `src/farmbench/tools/registry/infrastructure.ts` lines 144–271 — no declared `inputSchema`; `exportToolSchemas()` therefore emits ~300 unrelated property names (verified by calling `exportToolSchemas()` in a one-off read-only Bun script) and advertises `conditionPct`, `dueDay`, `repairCostCents` even though the handler ignores them.
+- **Problem:** agent-facing schema noise and a tempting set of ignored, money-relevant knobs.
+- **Fix:** declare a hand-written `inputSchema` (`assetId`, `kind` enum over `INFRASTRUCTURE_ASSET_KINDS`, `fieldId`) and keep the ignored-arg echo.
+- **Positive regression:** exported `inputSchema.properties` for the tool is exactly the three handler keys.
+- **Negative regression:** `conditionPct` sent by a caller is echoed in `ignoredArgs` and does not change the stored asset.
+
+---
+
+## LANE-14 — Observation `infrastructure.assets` rows omit fields the status tool exposes (Low)
+
+- **Source:** `src/farmbench/engine/observe-views.ts` `projectInfrastructureView` (~line 4100): asset rows carry `id/kind/conditionPct/dueDay/daysUntilDue/failed/floodProtected*` but not `overdueDays`, `lastInspected*`, `serviceFactor` or `enablingTool`. (`assetWatch` carries `overdueDays`.)
+- **Problem:** the plan's "observation discloses due days, overdue days" is only partially true in the primary observation block.
+- **Fix:** align the observation rows with the `get_infrastructure_status` row, or explicitly document that `assetWatch` is the full view.
+- **Positive regression:** an overdue lane exposes `overdueDays` in both `infrastructure.assets` and `infrastructure.assetWatch`.
+- **Negative regression:** a healthy lane shows `overdueDays: 0` without a failure flag.
+
+---
+
+## LANE-15 — Asset-watch `affects` for `lane` omits `drainage` (Low)
+
+- **Source:** `src/farmbench/engine/observe-views.ts` `ASSET_WATCH_AFFECTS_BY_KIND` (~line 3537): `lane: ['field_access']`, while `ditch: ['field_access', 'drainage']`.
+- **Problem:** a failed lane also feeds `drainageAssetServiceFactor` (25% floor) when the field has tile installed.
+- **Fix:** `lane: ['field_access', 'drainage']`.
+- **Positive regression:** failed lane watch row lists both affects.
+- **Negative regression:** healthy lane keeps the baseline list.
+
+---
+
+## LANE-16 — Healthy lane provides no positive service; registration is a pure liability (Medium, economic)
+
+- **Source:** `src/farmbench/engine/infrastructure-assets.ts#infrastructureBlocksField` only blocks on failure; there is no positive read of a present/healthy lane. `infrastructureRegistrationCostCents('lane') = 100_000` (line ~79) and `repairCostCents = round(100_000 × 0.15) = 15_000`.
+- **Problem:** registration is a 100,000c cost that buys no measurable output; the only "service" is avoiding a block you created by registering. Its one positive lever — the 0.75 drainage floor when failed — is a *penalty* to tile drainage, not a benefit.
+- **Fix (design):** either give a healthy lane a live positive read (e.g. it removes a baseline "no lane" trafficability/work-window penalty instead of being a pure liability), or remove lane from the registration catalog and treat access as a non-asset baseline. Not a schema patch.
+- **Positive regression (post-design):** a field with a healthy lane can dispatch a work order that a lane-less field cannot.
+- **Negative regression:** a field with no lane keeps today's behaviour (no block, no cost).
+
+---
+
+## Notes
+
+- No source, test, catalog, config or `lat.md/` file was modified by this audit.
+- No fixed-seed dispatcher run exists for the `lane` entity; economic conclusions above are source-derived, not runtime-probed.

@@ -1,27 +1,51 @@
-# Stage 4 — Variable scope: does `ForecastVariable` cover price, and which type does submission use?
+# 04 — Variable scope: does `ForecastVariable` cover every promised variable, including price?
 
-## Documented contract
+Lens: `lat.md/marketing-channels.md#Marketing plans` promises that price forecasts are captured
+and scored. Check whether the submission vocabulary includes price and whether there is a dead
+or duplicate type.
 
-- `lat.md/marketing-channels.md#Marketing plans`: `createForecastSubmission` captures **price forecasts**; `isPriceForecastSubject` accepts positive quotes in the active run market, including catalog-defined commodities; `forecastCalibrationReport` scores against bounded realized closes; MAE/RMSE/bias per variable.
-- `lat.md/information-programs.md#Advice and rumours`: interval coverage across **both weather and price forecasts**.
-- `lat.md/tool-catalog.md` groups `submit_forecast`/`get_forecast_calibration` under info/observation tools.
+**Result: price is a first-class submission variable and is scored. The two same-named
+`ForecastVariable` types are a naming hazard, not a dead seam.**
 
-## Source-verified trace
+## The two types
 
-- **Submission union (price-inclusive)** — `src/farmbench/engine/info-state.ts#ForecastVariable` (`:129-134`): `'tMaxC' | 'tMinC' | 'precipMm' | 'rainProbability' | 'price'`. `isPriceForecastVariable` (`:170`) returns true only for `'price'`.
-- **Weather union (weather-only)** — `src/farmbench/engine/weather.ts#ForecastVariable` (`:187`): `keyof WeatherForecast['confidence']` = `tMinC | tMaxC | precipMm | et0Mm | solarMj | windMs | relativeHumidityPct` — **no `price`, no `rainProbability`**.
-- **Which one the submission path uses**: `tools/registry/info-economy.ts:18-22` imports `type ForecastVariable` from `engine/info-state.ts`; `createForecastSubmission` (`engine/marketing-plan.ts:332`) imports it from `engine/info-state.ts` (`:7,9`); `parseForecastVariable` (`info-economy.ts:240-265`) maps `price`/`market_price`/`crop_price`/`price_cents` etc. to `'price'` and validates `isPriceForecastSubject` (`:1221-1234`) before accepting. So a price forecast is submitted through the correct price-inclusive union.
-- **Which one the scorer uses**: `ForecastErrorRecord.variable` and `ForecastCalibrationReport.byVariable` are typed with the `info-state` union (`marketing-plan.ts:7,427,447-449`). `forecastIntervalCoverageAllVariables` splits price vs weather with `isPriceForecastVariable` (`:636-641`). All correct.
-- **Public API exposure**: `src/farmbench/public/engine.ts` and `engine-production.ts` export **neither** `ForecastVariable` type (grep: no matches; `api-manifest.json` has no forecast symbol). The prior audit's claim that both reach the public barrel is no longer true.
+| Type | Location | Members |
+|---|---|---|
+| `ForecastVariable` | `src/farmbench/engine/info-state.ts:129-134` | `tMaxC`, `tMinC`, `precipMm`, `rainProbability`, `price` |
+| `ForecastVariable` | `src/farmbench/engine/weather.ts:228` | `keyof WeatherForecast['confidence']`: `tMinC`, `tMaxC`, `precipMm`, `et0Mm`, `solarMj`, `windMs`, `relativeHumidityPct` |
 
-## What works
+- `info-state.ts` is the **submission** vocabulary: `ForecastSubmission.variable` uses it
+  (`info-state.ts:142`), `isPriceForecastVariable` keys off `'price'` (`info-state.ts:170`),
+  and `createForecastSubmission` / `forecastCalibrationReport` /
+  `forecastIntervalCoverageAllVariables` in `marketing-plan.ts` import it.
+- `weather.ts` is the **interval** vocabulary for weather-only intervals. It is unrelated to the
+  submission path.
+- The shared name is a maintenance hazard (an import can silently resolve to the weather-only
+  union and reject `price` at compile time), but no runtime code mixes them. Fix (optional):
+  rename the weather type to `WeatherForecastVariable` or export the info-state union as
+  `ForecastSubmissionVariable`.
 
-- Price is a first-class variable on the live submission and scoring path: the correct union is imported, `price` is parsed from several aliases, and a crop subject with a positive market quote is enforced.
+## Price forecast submission is accepted (runtime-probed, seed 1)
 
-## What is broken / missing for an AI agent
+- `submit_forecast { variable: "price", subjectId: "corn", targetDay: 3, value: 500, p10: 450,
+  p90: 550 }` → `OK`, persisted as `FC-0-1-2` with `subjectId: "corn"`.
+  `probes/probe-forecast-loop.seed1.out`.
+- Validation is real: unknown subject → `VALIDATION_ERROR` with an `allowed` list of 19 catalog
+  crops; interval floor `p10 ≤ 0` → `VALIDATION_ERROR` `price forecast interval must be positive`.
+- `isPriceForecastSubject` (`marketing-plan.ts:94`) accepts any crop with a positive quote in
+  `state.market.pricesCents`, including catalog-defined commodities.
+- Price forecast units are preserved on the public record via `toForecastRecordState`
+  (`registry/info-records.ts:146-180`) as `cents/<unit>`.
 
-- **Duplicate exported type name with different members** remains internally (`info-state.ts` 5 members vs `weather.ts` 7 members). An internal importer that grabs the weather-only union silently loses `price`/`rainProbability`; conversely the weather union has `et0Mm`/`solarMj`/`windMs`/`relativeHumidityPct` which the submission union lacks (a forecast for those cannot be submitted at all, even though `forecastWeatherWithConfidence` publishes them). Downgraded to LOW because the live public-tool path uses the right type and neither is publicly exported now.
+## Weather variable scope
 
-## Fix
+The submission vocabulary covers the four weather variables an agent can reasonably forecast:
+`tMaxC`, `tMinC`, `precipMm`, `rainProbability`. The observation/`get_weather_forecast` bands
+additionally cover `et0Mm`, `solarMj`, `windMs` and `relativeHumidityPct` (weather-only interval
+type), which are visible but not submit-able. That matches the documented submission contract
+(rain probability 0–100, temperature −80..70 °C, precipitation 0–500 mm).
 
-Rename the weather type to `WeatherForecastVariable` (or define a single canonical union in a leaf module and re-export it from both `info-state.ts` and `weather.ts`). Decide explicitly whether `et0Mm`/`solarMj`/`windMs`/`relativeHumidityPct` should be submittable; if so, extend the submission union, `parseForecastVariable` and `createForecastSubmission` validation together.
+## Verdict for this stage
+
+Price is in scope, submitted, and scored. The duplicated `ForecastVariable` name is not a dead
+seam; it should be renamed to avoid future mis-imports.

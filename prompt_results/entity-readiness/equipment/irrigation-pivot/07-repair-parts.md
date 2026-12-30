@@ -1,38 +1,45 @@
-# Stage 7: Repair and parts
+# 07 — Repair and parts
 
-**Stage verdict: Fully functional** — evidence class **source-verified**. No runtime probe was performed.
+## Scope
+
+`repair_machine` pricing through `repairQuoteCents`/`repairNetNavCents`, downtime (2/4 + parts 0/5/2, −1 express, −1 yard, floor 1), express 1.5×, yard half cash + spare-parts lot + skill ≥ 0.5 for 4 crew-hours, NAV debited once, and burst-pipe repair as persisted consequence.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
+| Trace element | Exact source | Evidence |
 |---|---|---|
-| Exposed | PASS | `repair_machine` registered once (orders 46/46.5) with full schema |
-| Reachable | PASS | phases M/A/E; vendor, worker and spare-parts prerequisites visible in schema/description |
-| Executed | PASS | handler quotes through `machineRepairQuote` and posts a balanced ledger line |
-| Effective | PASS | condition restored, `outOfService` cleared at `readyTick`, NAV debited true cost once |
-| Observable and recoverable | PASS | quote/days/vendor/resume ids in result; `partsStatus`, `repairTimeDays` in status |
-| Settled and durable | PASS | once-keyed ledger posting; repair rewires bound work orders |
-| Repeatable and economical | NOT VERIFIED | no fixed-seed express/yard/parts run executed |
+| Quote record | `src/farmbench/engine/machinery.ts#machineRepairQuote`: `days`, `labourCents` (yard = half quote, dealer = quote), `partsCents` (yard only), `totalCents`, `valueGainCents`, `netNavCents` | source-verified |
+| Dealer quote basis | `dealerRepairQuoteCents(machine, gain, express)` on `realisticResaleValueCents` (leased kit on condition basis); `repairQuoteCents` = `round(resale * gain / 100)` (min 1) × 1.5 if express | source-verified |
+| Downtime | `repairDowntimeDays`: base 2 (gain ≤20) or 4; + `repairPartsDelayDays(partsInStock, peakSeason)` = 0 / 5 (peak day 110–150 or 270–310) / 2; −1 express; −1 yard; `max(1, …)` | source-verified |
+| Express | `REPAIR_EXPRESS_MULTIPLIER = 1.5`; reduces downtime by 1 day | source-verified |
+| Yard repair | `repair_machine` handler: `vendor: 'yard'` requires a `spare-parts` inventory lot (else `PARTS_UNAVAILABLE`), consumes 1 unit, charges `round(quoted/2)` labour plus the part's charged value; requires an employed worker (or owner) with `skill >= 0.5` (`INSUFFICIENT_SKILL`) for 4 crew-hours (`REPAIR_YARD_LABOUR_HOURS = 4`) | source-verified |
+| Idempotency | `repairLedgerOnceKey(machineId, workshopJobId:condition:gain)` + `hasLedgerOnceKey` → replay returns `ALREADY_SETTLED`; `postOnceKeyedLedgerEntry` posts `repairs` = `totalCents`, `cash` = `labourCents`, inventory = part value | source-verified |
+| Pending repair guard | `outOfService && readyTick > ticks` → `REPAIR_ALREADY_PENDING` (no re-quote/double-post) | source-verified |
+| Resume list | `pausedWorkOrderIdsForMachine` → `repairResumeWorkOrderIds` persisted; `completeReadyRepairs` resumes exactly that list and clears it | source-verified |
+| NAV | `repairNetNavCents(machine, gain, cost) = repairValueGainCents − max(0, cost)`; `repairMachine` uses `withRecomputedResale` | source-verified |
+| Burst pipe | `src/farmbench/engine/water-rights.ts#burstPipeOutcome` charges `BURST_PIPE_REPAIR_COST_CENTS` (65,000¢) and sets `burstUntilDay` for `BURST_REPAIR_WINDOW_DAYS = 21`; `repair_burst_pipe` (infrastructure, phase `M/A/E`) clears the stamp and does not double-charge when `burstCostPosted` is true | source-verified |
+| Burst gate | `pipeBurstIrrigationGate` / `applyBurstFromField` → `PIPE_BURST_ACTIVE` with `enablingTool: 'repair_burst_pipe'` for both order-time and completion-time irrigation | source-verified |
+| Observation | `get_machinery_status`: `outOfService`, `readyTick`, `repairTimeDays`, `partsStatus`, `workshopJobId`, `repairQuoteCents`; repair tool returns the quote breakdown | source-verified |
 
-## Complete trace
+## Gate results
 
-- **Public tool/action and schema.** `repair_machine {machineId, conditionGain=20, express?, vendor:'dealer'|'yard', workerId?}`; schema in `repairToolEntries` (`Type.Object`, closed vendor union). `repairQuoteCents`, `repairNetNavCents`, `repairDowntimeDays`, `machineRepairQuote`, `repairPartsDelayDays` are exported engine authorities.
-- **Registration/availability.** `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` once; assembled into the registry. `manage_shop` (`src/farmbench/tools/registry/shop.ts`) sequences `orderParts`/`openRepairJob`/`completeRepairJob` against the same `repairMachine` authority.
-- **Handler.** Yard repairs require a stocked spare-parts lot and an employed worker with skill ≥0.5 for 4 crew-hours (`REPAIR_YARD_LABOUR_HOURS=4`); dealer repairs are cash-only. `machineRepairQuote` computes `labourCents` (yard = half the dealer quote), `partsCents` (yard lot value, dealer 0), `days = repairDowntimeDays({conditionGain, express, partsInStock, peakSeason, vendor})`, and `totalCents = parts + labour`. `repairQuoteCents` applies the 1.5× express premium; `repairPartsDelayDays` = 0 in stock / 5 peak / 2 otherwise; `repairDowntimeDays` base 2 (gain ≤20) or 4, minus express 1 and yard 1, floored at 1.
-- **Engine mutation.** `repairMachine` restores condition via the same `withRecomputedResale` used by wear/service; `repairNetNavCents = repairValueGainCents − cost` reports the NAV effect once. `repairResumeWorkOrderIds` stores the exact paused operator-held order ids bound to the machine; the Night completion pass in `machinery-system.ts#createMachinerySystem` resumes exactly that record (`pausedWorkOrderIdsForMachine`), with scheduler breakdown recovery as fallback.
-- **Scheduler/Night caller.** Shop jobs call `completeRepairJob` at Night after downtime; direct `repair_machine` clears `outOfService`/`readyTick` in the handler; `runScheduledMaintenance` reuses the same quote for routine service.
-- **Persisted state/invariants.** `machine.condition`, `resaleValueCents`, `fullConditionValueCents`, `outOfService`, `readyTick`, `partsStatus`, `repairResumeWorkOrderIds`, `inventory` spare-parts, `ledger` once key. Invariants bound conditions/ids/resume lists.
-- **Observation/alert.** `get_machinery_status` publishes `partsStatus`, `repairTimeDays`, `repairVendor`, `repairResumeWorkOrderIds`, `condition`, `outOfService`, `readyTick`, `fullConditionValueCents`, `saleQuoteCents`. Paused-work-order alerts name `repair_machine`.
-- **Ledger/NAV settlement.** Repairs-account debit equals `partsCents + labourCents`, cash leg credited, guarded by `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry`; a replay cannot double-post. NAV debits the true cost once through the condition/resale write.
+| Gate | Result |
+|---|---|
+| Exposed | Pass — `repair_machine`, `repair_burst_pipe`, `manage_shop` (optional), `get_machinery_status` |
+| Reachable | Pass — parts, worker and cash gates are reachable and priced |
+| Executed | Pass — handler posts the ledger, consumes parts, sets `outOfService` + `readyTick` |
+| Effective | Pass — downtime, parts delay, express and yard economics are enforced from persisted state; NAV is recomputed from the full-condition basis |
+| Observable / recoverable | Pass — `INSUFFICIENT_SKILL`, `PARTS_UNAVAILABLE`, `REPAIR_ALREADY_PENDING`, `INSUFFICIENT_CASH`, `MACHINE_AT_FULL_CONDITION` are specific; burst names `repair_burst_pipe` |
+| Settled / durable | Pass — `postOnceKeyedLedgerEntry`; NAV and condition persist |
+| Repeatable | Pass — multiple repair cycles; replay cannot double-charge |
 
-## Entity-specific checks
+## Notes
 
-- A burst pipe from a missed winterisation is a repairable persisted consequence through `repair_burst_pipe` (`registry/infrastructure.ts`, ~653–749): 65,000¢ engine-derived bill posted once, clears `burstUntilDay` and `burstCostPosted`; it is not merely a notice. (This is separate from `repair_machine` and is the enabling tool of `PIPE_BURST_ACTIVE`.)
-- Express 1.5×, yard half cash quote + spare-parts lot + skill ≥0.5/4 crew-hours, downtime 2/4 + parts 0/5/2, floor 1 day — all verified in current source.
-- Caller price labels (e.g. `repairQuoteCents`) are ignored by the repair tools; the engine helper owns the quote.
+- `repair_machine` exposes `conditionGain` default 20; a caller can request any 1..100 gain (priced pro-rata).
+- `manage_shop` (`orderParts`, `openRepairJob`, `completeRepairJob`) is an optional seam that sequences the same `repairMachine` authority; the primary path is `repair_machine`.
 
-## Findings
+## Stage outcome
 
-- None stage-specific. See PV-03 for the winterisation/burst authority split and PV-06 for lien-drift on sale.
+**Fully functional (technical)** — repair economics, downtime, parts and burst repair are live and caller-proof.
 
-Back to the [pack index](README.md).
+**Evidence class:** source-verified. **Runtime:** not probed.

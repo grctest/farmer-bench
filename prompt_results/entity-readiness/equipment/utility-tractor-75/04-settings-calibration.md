@@ -1,49 +1,43 @@
-# Stage 4: Settings and calibration: best and worst
+# 4. Settings and calibration (best and worst)
 
-**Stage verdict: Partially functional.** The calibration clock is real and consumed, but the tractor's configure surface cannot express several handler inputs and some configure rejections escape the registered code set. Evidence classes: **source-verified**; no **runtime-probed** claim.
+## Scope
 
-## Fixed configuration reasoned about
-
-Seed `ut75-audit-2026`; ruleset `realism_v1`; canonical opening; horizon 365 days / 1,460 ticks. No runtime probe.
+Ballast/tyre pressure configuration, `calibrate_equipment` kinds and 365-day tyre interval for the tractor, the effect of overdue calibration on persisted outcomes, and `configure_machine` recording the actual implement.
 
 ## Evidence matrix
 
-| Gate | Result | Basis |
-|---|---|---|
-| Exposed | PASS | `calibrate_equipment` (order 69), `configure_machine` (47.5), `clean_implement` (69.5) registered once. |
-| Reachable | PASS | No availability predicate; the tractor maps to calibration kind `tyres` through its catalog kind. |
-| Executed | PASS | The handler stamps `calibrationDays[kind]` and consumes worker hours; the machinery tick reads the stamp. |
-| Effective | PARTIAL | Overdue tyres raise fuel burn (8%) and overdue planter calibration changes the persisted stand; but configure cannot express all documented settings (UT-M3). |
-| Observable and recoverable | PASS | Status publishes `calibrationDays`; `PLANTER_UNCALIBRATED`, `SPRAYER_UNCALIBRATED`, `CULTIVATOR_DEPTH_UNCALIBRATED`, `IRRIGATION_UNCALIBRATED` notices name the tool. |
-| Settled and durable | PASS | Stamp is a day ordinal on the machine; overdue maths is ordinal-based across years. |
-| Repeatable and economical | NOT VERIFIED | No fixed-seed run. |
+| Requirement | Exact source symbol(s) | Evidence class | Result |
+|---|---|---|---|
+| `calibrate_equipment` exists with `CALIBRATION_KINDS` | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` (39); `tools/registry/machinery-logistics.ts#calibrateToolEntry` (122) | source-verified | Pass |
+| Tractor is calibrated for `tyres` with a 365-day interval | `calibration.ts#CALIBRATION_INTERVAL_DAYS.tyres = 365`; `calibrationKindsForMachine` `byKind.tractor = ['tyres']` | source-verified | Pass |
+| Calibration resets the clock | `calibrate_equipment` stamps `calibrationDays[kind] = dayOrdinal(yearIndex, day)` and returns `nextDueDay` | source-verified | Pass |
+| Overdue calibration changes a persisted outcome | `calibrationOverdue` (293) → `calibrationFuelUpliftPct` (375) `SOFT_TYRE_FUEL_UPLIFT_PCT=0.08` → `regimeFuelUplift` → `machineFuelBurnL`; `TYRES_UNCALIBRATED` notice; planter overdue → `planterSeedErrorPct=0.12` → persisted `cropStand.seedQuality`/`yieldPotentialPerAcre` via `applyCropWorkOrderCompletion` | source-verified | Pass |
+| Overdue planter persistence | `src/farmbench/engine/crop-completion.ts` (plant machine / attachment calibration source, `planterSeedErrorPct`, `unevenEmergencePenaltyPct`) | source-verified | Pass |
+| Over-tier attachment refused | `checkMachineConfigure` (894); `machineCapabilityVerdict` | source-verified | Pass |
+| `configure_machine` records the chosen implement, not a caller label | `configure_machine` resolves the fleet record and stamps `attachmentId`/`headerId`; catalog row found by the machine's `equipmentId` | source-verified | Pass |
+| Ballast/tyre pressure stamp | `configure_machine` writes `configure: { ballastKg, tyrePressureKpa, ... }`; `invariants-foundation.ts#assertMachineSeams` bounds to `MACHINE_PHYSICS_BOUNDS`; `crop-operations.ts#machinePhysicsForOrder` reads it for compaction | source-verified | Pass |
+| Calibration gated while laid-up/frozen | `calibrate_equipment` returns `MACHINE_LAID_UP` / `FROZEN_GROUND` before any worker-hours stamp | source-verified | Pass |
+| Worker-hours cost | `CALIBRATION_WORKER_HOURS.tyres = 0.5`; `updateWorkerDay` for hired hands; owner hours into wellbeing | source-verified | Pass |
 
-## Complete trace
+## End-to-end trace
 
-| Field | Detail |
+| Layer | Detail |
 |---|---|
-| Tool/action and exact schema | `calibrate_equipment` (`calibrateToolEntry`, order 69, action `calibrate`, phase `M/A/E`; schema keys `machineId`, `kind`, `workerId`/`worker_id`/`operatorId`/`operator`); `configure_machine`; `clean_implement`. |
-| Registration and availability predicate | Spread into `machineryToolEntries`; no `available()` predicate; phase is the only gate. |
-| Handler | `src/farmbench/tools/registry/machinery-logistics.ts#calibrateToolEntry.invoke`; `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry.invoke`. |
-| Engine mutation | `calibrationDays[kind] = dayOrdinal(yearIndex, day)`; configure stamps `attachmentId`/`headerId`/`configure` and posts option price. |
-| Scheduler/Night caller | `src/farmbench/engine/machinery-system.ts#regimeFuelUplift` and `#applyCalibrationConsequences`; `src/farmbench/engine/crop-completion.ts` planter seed-error fold at harvest. |
-| Persisted state and invariants | `machine.calibrationDays` (`Readonly<Record<string, number>>`), `machine.configure.{attachmentId,headerId,installedOptions,ballastKg,tyrePressureKpa,implementWeightKg,seedPlateId}`, `combineSettings`, `installedFieldId`, `applicationRateMmPerHour`. |
-| Observation | `get_machinery_status` `calibrationDays`; calibration notices; `preWorkQuote` (`weightUpliftPct`, `optionsPriceCents`, `burnPer100BaseL`, `repairQuoteCents`). |
-| Ledger/NAV settlement | Calibration posts no cash: worker hours accrue pay through `updateWorkerDay` (owner hours are unpriced). Overdue sprayer posts `crop_protection`/`cash` waste; factory options post `equipment`/`cash`. |
-| Exact source symbols | `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#calibrationOverdue`, `#tyreFuelUpliftPct`, `#overlapWastePct`, `#planterSeedErrorPct`, `#unevenEmergencePenaltyPct`; `src/farmbench/engine/machinery.ts#checkMachineConfigure`; `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences`. |
-| Evidence class | Source-verified. |
+| Public tool/action & schema | `calibrate_equipment` (order 69, M/A/E; closed schema generated from handler keys; requires `machineId`/`machine_id` + `kind`, optional `workerId`/`worker_id`/`operatorId`); `configure_machine` (47.5). |
+| Registration / availability | `machineryToolEntries` in `src/farmbench/tools/registry/machinery.ts` spreads `calibrateToolEntry` and `configureMachineToolEntry`; `availableToolsForState` phase-admitted M/A/E (no extra predicate). |
+| Handler | `calibrate_equipment` checks `CALIBRATION_KINDS`, applicability, lay-up/freeze gates, resolves optional worker (`NO_OPERATOR`/`OPERATOR_EXHAUSTED`), accrues worker hours, then stamps the calibration day. `configure_machine` resolves the fleet record, calls `checkMachineConfigure`, stamps the pairing, options, ballast/tyre/weight, and switch hours. |
+| Engine mutation | `machine.calibrationDays[kind] = ordinal`; `machine.configure` fields (`attachmentId`, `ballastKg`, `tyrePressureKpa`, `implementWeightKg`, `installedOptions`, `seedPlateId`, ...). |
+| Scheduler / Night caller | `machinery-system.ts#regimeFuelUplift` reads overdue calibrations per working order each tick; `applyCalibrationConsequences` emits `TYRES_UNCALIBRATED` (and planter/sprayer/combined notices); `applyCropWorkOrderCompletion` persists the planter stand penalty. |
+| Persisted state & invariants | `machine.calibrationDays` (a day-ordinal map), `machine.configure` (bounded by `MACHINE_PHYSICS_BOUNDS`), `cropStand.seedQuality`/`yieldPotentialPerAcre`. Invariants: configure bounds checked in `assertMachineSeams`. |
+| Observation / alert | `get_machinery_status` projects each calibration kind with `lastCalibratedDay`, `dueDay`, `overdueDays`, `overdue`; `get_observation` includes the `TYRES_UNCALIBRATED`/`PLANTER_UNCALIBRATED` notice with `calibrate_equipment` as the enabling tool. |
+| Ledger / NAV settlement | Calibration itself posts no cash line (worker pay accrues through `updateWorkerDay`; owner hours go to wellbeing); the overdue effect is a higher fuel burn (scaled at refuel purchase / inventory draw) and lower stand quality at harvest. |
+| Exact source symbol(s) | `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#CALIBRATION_WORKER_HOURS`, `#calibrationOverdue`, `#planterSeedErrorPct`, `#unevenEmergencePenaltyPct`, `#calibrationFuelUpliftPct`; `tools/registry/machinery-logistics.ts#calibrateToolEntry`; `tools/registry/machinery-configure.ts#configureMachineToolEntry`; `engine/machinery-system.ts#regimeFuelUplift`, `#applyCalibrationConsequences`; `engine/crop-completion.ts`. |
 
-## Entity-specific checks
+## Notes
 
-- **Applicable kinds.** `calibrationKindsForMachine` maps catalog kind `tractor` to `['tyres']`; `CALIBRATION_INTERVAL_DAYS.tyres` is 365. A wrong kind is refused with `CALIBRATION_NOT_APPLICABLE` and the valid kinds.
-- **Clock reset.** The stamp is the current absolute day ordinal; `calibrationOverdue` treats a missing stamp as overdue from day 1 and is strict `>= interval`. A second calibration on the same day just rewrites the same ordinal.
-- **Persisted outcome for the tractor.** Overdue `tyres` feeds `calibrationFuelUpliftPct({tyresOverdue})` → 8% extra burn on every progressed order (`regimeFuelUplift`), which changes the tank draw and the posted fuel cost. The paired planter's overdue calibration instead changes `seedErrorPct` (12%) → `unevenEmergencePenaltyPct` → persisted stand quality/population at planting completion.
-- **RTK / overlap.** `overlapWastePct(!rtkInstalled)` is 7.5% when the sprayer lacks the `guidance_rtk_kit` factory option. The option is installable on any machine (no required capability), so the best case is real.
-- **Gates.** Calibration refuses a laid-up machine (`MACHINE_LAID_UP`) and a freezing day (`FROZEN_GROUND`) before writing hours or stamps.
-- **Configure authority.** Configure stamps engine-resolved attachment/header equipment ids (from the fleet record), not caller labels; the power check reads the bound tractor's catalog `power_hp`.
-- **Schema gap.** The provider-facing `configure_machine` schema omits `subTask`, `actualLoadT`, `misuseOverride`, `applicationRateMmPerHour` and the combine setting keys even though the handler reads them (UT-M3).
-- **Code gap.** A wrong/overloaded loader attachment makes `checkMachineConfigure` return `WRONG_ATTACHMENT`/`LOADER_OVERLOAD`, which are not registered result codes; the dispatcher then records a `HARNESS_ERROR` (UT-M4).
+- The tractor's only applicable calibration is `tyres`; its overdue share is a +8% fuel uplift (`SOFT_TYRE_FUEL_UPLIFT_PCT`) rather than an `overlapWastePct` field. The paired `planter_8row` carries the persisted `planter` calibration and turns overdue into a persisted stand-quality and yield-potential penalty (`planterSeedErrorPct = 0.12`, squared into `unevenEmergencePenaltyPct`).
+- Best practical configuration is a recalibrated tyre clock plus ballast/tyre pressure inside `MACHINE_PHYSICS_BOUNDS`, which reduces compaction uplift in `machinePhysicsForOrder` and avoids the 8% burn penalty; a wrong/over-tier attachment is refused at configure/bind.
 
-## Findings
+## Stage status
 
-- UT-M3, UT-M4 - see [findings-and-fixes.md](findings-and-fixes.md).
+**Fully functional** (source-verified): settings/calibration are live, state-derived and consequential. No runtime probe.

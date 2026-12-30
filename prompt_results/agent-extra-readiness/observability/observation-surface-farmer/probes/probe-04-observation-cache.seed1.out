@@ -1,0 +1,22 @@
+{
+  "seed": "1",
+  "cache": {
+    "sameStateSameOptionsSameRef": true,
+    "day1": 1,
+    "newStateObjectDay": 2,
+    "inPlaceMutationServesStale": true,
+    "staleCheck": {
+      "beforeDay": 1,
+      "afterDay": 1,
+      "sameRef": true
+    }
+  },
+  "dispatcherIdentity": {
+    "callOk": true,
+    "stateObjectReplaced": true,
+    "stateHashChanged": false,
+    "observedDay": 1,
+    "observeReadsCache": false
+  },
+  "note": "get_observation invokes buildObservation directly (src/farmbench/tools/registry/observe.ts); cachedObservation is only used by the prompt builder."
+}

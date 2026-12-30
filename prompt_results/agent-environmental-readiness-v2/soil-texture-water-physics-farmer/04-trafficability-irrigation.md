@@ -1,65 +1,32 @@
-# Stage 4 - Trafficability and irrigation decisions
+# Trafficability and irrigation decisions
 
-## What works (source-verified)
+## Scope
 
-- Trafficability is texture-aware through live soil water.
-  `src/farmbench/engine/soil.ts#soilTrafficabilityReason` refuses frozen soil
-  (<2 C), or available water >= 0.85 or WFPS >= 0.75
-  (`TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION`, `TRAFFICABILITY_MAX_WFPS`,
-  lines 404-476), and `src/farmbench/engine/agronomy.ts` lines 1457-1472 write
-  the live `trafficable` flag (with a tile-reopens-field relief) on every tick.
-  Clay and sand sit at the same fraction with different absolute mm, so
-  texture changes the water held at the same gate.
-- Irrigation is a real, gated operation: `#checkIrrigationFeasibility`
-  (`src/farmbench/engine/water-rights.ts` lines 718-860) checks burst pipe,
-  water right, soil saturation, below-wilting with no stand, acreage, annual
-  remaining and well capacity; `#applyIrrigateCompletion` (lines 1726-2090)
-  books right usage, energy and cash, writes soil water (clamped at field
-  capacity), settles zones, and records notices for capacity clamps,
-  over-application, caller input and pivot uniformity.
-  `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`
-  is the shared order-time gate for `irrigate_field`, `schedule_irrigation`
-  and `schedule_fertigation`.
-- Variable-rate irrigation is real per zone
-  (`src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`,
-  `#settleVariableIrrigation`), and sensor advice now returns an explicit
-  `confidencePct` and `noiseMultiplier`
-  (`src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`, lines
-  239-268) - the previous report's sensor-confidence Low is resolved.
+Texture changes work windows and irrigation need.
 
-## Gaps for an agent
+## What works
 
-- **Irrigation can create water.** `deliveryFactor = stageWeight x
-  uniformityFactor x setback.efficacy` (`water-rights.ts` lines 1888-1904).
-  `IRRIGATION_STAGE_WEIGHTS` peaks at 1.5 (line 911-924) and VRI factors at
-  1.5, so the soil can gain up to 2.25x the mm that is pumped and charged to
-  the right and electricity. The comment says this is deliberate ("soil gains
-  the effective mm"), but it breaks the water balance (new M7).
-- `get_field_status` publishes texture, water mm, WFPS and the trafficability
-  reason but not field capacity, wilting point, available water or the
-  available-water fraction (`observability.ts` lines 589-600, 634-640); the
-  turn observation does publish FC/WP (new L8).
-- The irrigation-need readout is split: `get_water_status` estimates crop
-  demand to field capacity with stage weights (`water.ts` lines 127-151),
-  `fieldWaterBudgetView` publishes rights/well/window advice, and
-  `irrigationWindowForField` publishes the stage window - but nothing answers
-  "mm until stress, and mm deliverable today" for a field (old stage-4 Medium,
-  still a decision-support gap).
-- `lat.md/weather.md#Work windows` (line 80) still describes a "~95%
-  field-capacity wet threshold" while the code gates at 0.85 available water
-  and 0.75 WFPS (new L9).
-- The capacity-clamp, over-application and caller-input notices accompany real
-  state changes, but an order can complete with `appliedMm <= 1e-9` and only a
-  notice plus a possible `irrigation_allocation` violation
-  (`water-rights.ts` lines 1854, 2082-2089), so a booked pass can deliver no
-  water while the agent sees only notice text.
+- Trafficability is a live gate: `soilTrafficabilityReason` blocks a field when it is frozen (`temperatureC < 2`), when plant-available water fraction ≥ `TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION` (0.85), or when water-filled pore space ≥ `TRAFFICABILITY_MAX_WFPS` (0.75) (`src/farmbench/engine/soil.ts#soilTrafficabilityReason`). Both thresholds are texture-sensitive because field capacity, wilting point and pore saturation are texture-derived.
+- The observation publishes `trafficable`, `trafficabilityReason`, `trafficabilityMaxWaterFraction`, `trafficabilityMaxWfps`, `waterFilledPoreSpace` and `pondDepthMm`, so an agent sees why a field is closed before booking work.
+- Irrigation need is surfaced: `irrigationAdvice` publishes `advisedMm`, `observedMoistureMm` and a confidence, computed from `fieldCapacityMm * IRRIGATION_TARGET_FRACTION` (`src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`). The field's `waterBudget` names `buy_water_right` as the enabling tool, and `waterService` names `irrigate_field`.
+- `irrigate_field` is reachable (phase M/A/E), requires a water right and available well capacity (`assertIrrigationOrderGates`, `applyIrrigateCompletion`), and completion atomically adds delivered mm to soil water, books pumping energy cost and records the irrigation event (`src/farmbench/tools/registry/field-work.ts#irrigate_field`, `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`).
+- The tool surface flags the constraint rather than silently refusing: on seed `1` the opening well is 2,853.88 L/h = 0.42 mm/day over 40 acres and `waterService` reports `status: "blocked"` with `nextRejectionCode: "WELL_CAPACITY_EXCEEDED"` and the instruction to reduce depth or split across days.
+- `get_drainage_risk` publishes WFPS, ponding, slope, tile condition and `trafficabilityReason`; `get_drainage_status` and `manage_water_ops` cover tile and outlet decisions.
 
-## Verdict
+## What is broken or missing for an agent
 
-**Exposed and functional**: texture changes work windows and irrigation is a
-real gated operation with settlement. The main correctness gap is that the
-delivery multiplier can exceed 1; the main observation gap is that the field
-status tool omits the texture water limits.
+1. **Work windows do not actually differ by texture after rain.** `updateSoilWithFlux` removes water above field capacity with a texture-independent multiplier; `drainageRateMmPerHour` has no production caller outside `soil.ts`. Sand, loam and clay therefore recede at the same rate after a storm, so the only texture effect on the work window is the capacity-based threshold (and the initial water level).
+2. **Derived water properties are not exposed on field-scoped read tools.** `get_field_status` returns texture and WFPS but not field capacity, wilting point, hydraulic conductivity or infiltration capacity; the agent has to read the full observation (or infer from texture).
+3. **Pivot/tile/drainage paths are optional.** On the opening field there is no tile (`tileInstalled: false`), so drainage and work-window differences do not appear unless the agent buys/installs tile or acquires a class A/C parcel.
+4. **Irrigation advice ignores texture beyond the target.** `advisedMm = fieldCapacityMm * IRRIGATION_TARGET_FRACTION - observedMoistureMm`; the target scales with field capacity, which is texture-derived, but the recommendation does not account for the texture's recharge/infiltration capacity (irrelevant today because infiltration never limits).
 
-Sources: `lat.md/land-water.md#Water rights`, `#Irrigation timing`;
-`lat.md/weather.md#Work windows`.
+## Evidence
+
+- Evidence class: `source-verified` + `runtime-probed`.
+- Runtime: field observation `irrigationAdvice`, `waterBudget`, `waterService`, `trafficabilityReason`, `waterFilledPoreSpace` on seed `1`; `get_drainage_risk` response; 13-day trafficability trace (stayed `trafficable` as water fell 140 → 119.7 mm).
+- Source: `src/farmbench/engine/soil.ts#soilTrafficabilityReason`, `#TRAFFICABILITY_MAX_AVAILABLE_WATER_FRACTION`, `#TRAFFICABILITY_MAX_WFPS`; `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`; `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion`; `src/farmbench/tools/registry/field-work.ts#irrigate_field`.
+
+## Status
+
+- Outcome: **works** — trafficability and irrigation are reachable, gated and settled; the texture-differentiated work window is weak because recession is texture-blind.
+

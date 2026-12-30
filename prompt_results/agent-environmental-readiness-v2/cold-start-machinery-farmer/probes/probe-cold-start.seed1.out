@@ -1,0 +1,254 @@
+{
+  "pure": {
+    "COLD_START_UPSET_PCT": 0.25,
+    "COLD_WEAR_MULTIPLIER": 4,
+    "isFreezingSeason": {
+      "calendar day 1 (no reading)": true,
+      "calendar day 300 (no reading)": false,
+      "day 300 + 0C": true,
+      "day 300 + 5C": false,
+      "day 200 + -1C": true
+    },
+    "coldStartFailureRisk": {
+      "summer, freezing": 0.25,
+      "winter, freezing": 0,
+      "summer, warm": 0
+    },
+    "breakdownHazard_cond80_5h": 0.025,
+    "machineBreakdownProbability_base_plus_cold": 0.27
+  },
+  "wear": {
+    "warm, factor 0.5": {
+      "conditionBefore": 55,
+      "conditionAfter": 54.8,
+      "loss": 0.2,
+      "weatherWearDeltaPct": null
+    },
+    "cold air (temp -1), factor 4": {
+      "conditionBefore": 55,
+      "conditionAfter": 52.44,
+      "loss": 2.56,
+      "weatherWearDeltaPct": 0.96
+    },
+    "cold air + trafficOverride, factor 4": {
+      "conditionBefore": 55,
+      "conditionAfter": 51.16,
+      "loss": 3.84,
+      "weatherWearDeltaPct": 2.24
+    },
+    "cold air (temp -1), factor 0.5 (if multiplier were flat)": {
+      "conditionBefore": 55,
+      "conditionAfter": 54.68,
+      "loss": 0.32,
+      "weatherWearDeltaPct": 0.12
+    }
+  },
+  "calendar": {
+    "temperatureDrivenFreezeDays": 89,
+    "firstTemperatureFreezeDay": 276,
+    "calendarBandDays": 81,
+    "calendarBand": "day<=45 or day>=330"
+  },
+  "orientationDay1": {
+    "code": "OK",
+    "freezing": false,
+    "freezingBasis": "temperature",
+    "coldStartRiskPct": 0,
+    "winterDiesel": false,
+    "fuelTankL": 70,
+    "condition": 65,
+    "coldExposureApplicable": true
+  },
+  "winterStatusDay300": {
+    "code": "OK",
+    "freezing": true,
+    "freezingBasis": "temperature",
+    "coldStartRiskPct_rowTractor": 25,
+    "fuel": 60
+  },
+  "observationBeforeNight": {
+    "coldStartRiskPct": 0,
+    "coldAlerts": 0
+  },
+  "coldExposureNight": {
+    "clock": {
+      "yearIndex": 0,
+      "day": 301,
+      "phase": "morning",
+      "ticks": 1200
+    },
+    "before": {
+      "condition": 55,
+      "engineHours": 5800,
+      "fuelTankL": 60,
+      "fuelCapacityL": 250,
+      "winterDiesel": false,
+      "coldStartRiskPct": null,
+      "appliedWearMultiplier": null,
+      "laidUp": false,
+      "outOfService": false
+    },
+    "after": {
+      "condition": 52.16,
+      "engineHours": 5800,
+      "fuelTankL": 60,
+      "fuelCapacityL": 250,
+      "winterDiesel": false,
+      "coldStartRiskPct": 25,
+      "appliedWearMultiplier": null,
+      "laidUp": false,
+      "outOfService": false
+    },
+    "conditionLoss": 2.84,
+    "coldAlertsAfter": [
+      "machine:cold_start:chisel_plow_12ft",
+      "machine:cold_start:combine_class7",
+      "machine:cold_start:corn_header_8row",
+      "machine:cold_start:field_cultivator_15ft",
+      "machine:cold_start:grain_header_20ft",
+      "machine:cold_start:grain_truck_25t",
+      "machine:cold_start:planter_8row",
+      "machine:cold_start:row_crop_tractor_150",
+      "machine:cold_start:sprayer_pull_60ft",
+      "machine:cold_start:utility_tractor_75"
+    ]
+  },
+  "frozenGroundCreate": {
+    "code": "HARNESS_ERROR",
+    "ok": false,
+    "harness": null,
+    "data": {
+      "tool": "start_work_order",
+      "message": "tool start_work_order returned unregistered result code TRAFFICABILITY",
+      "harness": true
+    }
+  },
+  "mitigation": {
+    "createOrder": "OK",
+    "activateSummerDiesel": {
+      "code": "COLD_START_REFUSED",
+      "data": {
+        "operation": "till",
+        "machineId": "row_crop_tractor_150",
+        "temperatureC": -1,
+        "reason": "summer diesel cannot start a cold machine",
+        "enablingTool": "refuel"
+      }
+    },
+    "refuelFullTank": {
+      "code": "TANK_FULL",
+      "data": {
+        "machineId": "row_crop_tractor_150",
+        "fuelTankL": 250,
+        "capacity": 250,
+        "reason": "a full tank cannot take a fuel load; burn fuel before switching grade"
+      }
+    },
+    "pumpTopUpIntoSummerTank": {
+      "code": "OK",
+      "winterDiesel": true,
+      "grade": "winter",
+      "fuelTankL": 220
+    },
+    "machineAfterTopUp": {
+      "condition": 55,
+      "engineHours": 5800,
+      "fuelTankL": 220,
+      "fuelCapacityL": 250,
+      "winterDiesel": true,
+      "coldStartRiskPct": 0,
+      "appliedWearMultiplier": null,
+      "laidUp": false,
+      "outOfService": false
+    }
+  },
+  "coldWear": {
+    "refuel": {
+      "code": "OK",
+      "winterDiesel": true
+    },
+    "activate": "OK",
+    "before": {
+      "condition": 55,
+      "engineHours": 5800,
+      "fuelTankL": 130,
+      "fuelCapacityL": 250,
+      "winterDiesel": true,
+      "coldStartRiskPct": 0,
+      "appliedWearMultiplier": null,
+      "laidUp": false,
+      "outOfService": false
+    },
+    "phases": [
+      {
+        "clock": {
+          "yearIndex": 0,
+          "day": 300,
+          "phase": "afternoon",
+          "ticks": 1197
+        },
+        "condition": 50.705966880686915,
+        "engineHours": 5804.472951165951,
+        "fuelTankL": 51.1,
+        "fuelCapacityL": 250,
+        "winterDiesel": true,
+        "coldStartRiskPct": 0,
+        "appliedWearMultiplier": 4,
+        "laidUp": false,
+        "outOfService": false,
+        "orderStatus": "active",
+        "lastProgressHours": 4.472951165951128
+      },
+      {
+        "clock": {
+          "yearIndex": 0,
+          "day": 300,
+          "phase": "evening",
+          "ticks": 1198
+        },
+        "condition": 50.705966880686915,
+        "engineHours": 5804.472951165951,
+        "fuelTankL": 5,
+        "fuelCapacityL": 250,
+        "winterDiesel": true,
+        "coldStartRiskPct": 0,
+        "appliedWearMultiplier": 4,
+        "laidUp": false,
+        "outOfService": false,
+        "orderStatus": "paused_operator",
+        "lastProgressHours": 4.472951165951127
+      }
+    ]
+  },
+  "profitLens": {
+    "id": "cold_start",
+    "horizonDays": 365,
+    "careful": {
+      "seed": "1",
+      "arm": "laid_up_winter",
+      "horizonDays": 365,
+      "seam": "machinery condition + downtime + repairs ledger (laid-up winter vs exposed summer)",
+      "proxy": false,
+      "conditionPct": 95,
+      "downtimeDays": 0,
+      "repairCashCents": 0,
+      "navCents": 25059283
+    },
+    "control": {
+      "seed": "1",
+      "arm": "exposed_summer",
+      "horizonDays": 365,
+      "seam": "machinery condition + downtime + repairs ledger (laid-up winter vs exposed summer)",
+      "proxy": false,
+      "conditionPct": 35,
+      "downtimeDays": 20,
+      "repairCashCents": 0,
+      "navCents": 19974073
+    },
+    "deltaNAVCents": 5085210,
+    "deltaConditionPct": 60,
+    "deltaDowntimeDays": -20,
+    "pass": true,
+    "openingNavCents": 22137700
+  }
+}

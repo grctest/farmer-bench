@@ -1,35 +1,69 @@
-# Verification - pit-overflow and carcass farmer
+# Verification
 
-## What was verified
+Re-verified on 2026-12-29 against the current `src/` and `lat.md/` tree, with
+fixed-seed (`seed = 1`) runtime probes plus static anchor verification.
 
-- `advanceManureStorageNight` runs on the Night tick from the finance composer, and its fill is the herd-pool delta.
-- Overflow is mass-capped, priced once per episode through persisted marks, and noticed; marks are invariant-validated.
-- `assertManureStorageState` and `assertManureStorageMassConservation` both run from the invariant hub.
-- Disposal compounding is geometric, capped, per-night idempotent, posts through `payOrAccrue`, hits standing, and can seed an enteric outbreak.
-- `predationIntroductionMultiplier` counts uncollected carcasses from persisted movements and care tasks and is consumed by the live disease-introduction path.
-- Pre-overflow alerts are generated from fill/headroom state and wired into `buildObservation`, with `manage_manure` as the enabling tool.
+## Source symbol anchors
 
-## What was not verified
+| Anchor | File present | Symbol present | Exported | Identifier occurrences in `src/` |
+|---|---|---|---|---|
+| `src/farmbench/engine/manure-storage.ts#registerManureFacility` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-storage.ts#dailyManureKg` | yes | yes | yes | 4 |
+| `src/farmbench/engine/manure-storage.ts#advanceManureStorageNight` | yes | yes | yes | 3 |
+| `src/farmbench/engine/manure-storage.ts#haulManure` | yes | yes | yes | 4 |
+| `src/farmbench/engine/state/invariants-extra.ts#assertManureStorageState` | yes | yes | yes | 3 |
+| `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundCharge` | yes | yes | yes | 3 |
+| `src/farmbench/engine/livestock-husbandry.ts#DISPOSAL_COMPOUND_PATHOGEN` | yes | yes | yes | 2 |
+| `src/farmbench/engine/predation.ts#predationIntroductionMultiplier` | yes | yes | yes | 3 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | 43 |
 
-- No tests, no check chain, no dispatcher probe, no live model provider. Every claim is source-read only; none is `runtime-probed`.
-- Actual numeric overflow-fine values in a played run were not observed; they are read from the constants.
-- The paid carcass disposal tool path (which retires dead rows) was not exercised end to end; only the pairing rule in `staleDisposalClock`/`uncollectedCarcassCount` was read.
+Additional wiring symbols checked:
 
-## Queries used
+| Symbol | File | Role |
+|---|---|---|
+| `assertManureStorageMassConservation` | `src/farmbench/engine/state/manure-invariants.ts:322` | mass conservation (hub `invariants.ts:208`) |
+| `manureAlerts` | `src/farmbench/engine/manure-storage.ts:1162` | pre-overflow alerts |
+| `daysToFull` | `src/farmbench/engine/manure-storage.ts:698` | fill countdown |
+| `uncollectedCarcassCount` | `src/farmbench/engine/predation.ts:188` | carcass coupling |
+| `advanceDisposalCompounding` | `src/farmbench/engine/livestock-husbandry.ts:1700` | Night compounding sweep |
+| `noticeEnablingTool` | `src/farmbench/engine/observe-alerts.ts:5676` | `MANURE_OVERFLOW → manage_manure` |
 
-- `grep advanceManureStorageNight`, `grep assertManureStorageState|assertManureStorageMassConservation`, `grep disposalCompoundCharge|DISPOSAL_COMPOUND_PATHOGEN|disposalCompoundingPreview|DISPOSAL_COMPOUND_CAP_CENTS`, `grep predationIntroductionMultiplier`, `grep manureAlerts|uncollectedCarcassCount`, `grep enableDisposalCompounding`.
-- Full reads of `src/farmbench/engine/manure-storage.ts`, slices of `livestock-husbandry.ts` (1490-1838), `predation.ts` (170-214, 990-1099), `manure-invariants.ts` (250-375), `invariants-extra.ts` (1340-1470), `observe-views.ts` (5000-5119), `finance-system.ts` (150-196), `tools/registry/manure-storage.ts` (1-280), `finance/lifecycle-night.ts` (20-47).
-- Design docs: `lat.md/environmental-systems.md`, `lat.md/livestock-systems.md`, `lat.md/invariants.md`, `lat.md/finance.md`, `lat.md/finance-night.md`, root `README.md`.
+## lat.md references
 
-## Evidence summary
+| Reference | Resolved |
+|---|---|
+| `lat.md/environmental-systems.md#Manure storage and valorization` | yes |
+| `lat.md/environmental-systems.md#Waste handling` | yes |
+| `lat.md/livestock-systems.md#Predation and barn hygiene` | yes |
+| `lat.md/invariants.md#Sensing, water, waste, manure` | yes |
+| `lat.md/finance.md#Night settlement` | yes |
 
-| Evidence class | Count of material claims |
-| --- | --- |
-| source-verified | all stage claims (file:line cited in each stage document) |
-| committed-artifact | none used |
-| runtime-probed | 0 (not authorized) |
-| historical | none used |
+## Runtime probes
 
-## Fixed setup
+Commands (from repository root):
 
-Seed 42, current ruleset (`realism_v1`), opening scenario "standard diversified farm", horizon 365 days. Runtime not re-probed.
+```sh
+bun prompt_results/testing-readiness/pit-overflow-and-carcass-farmer/probes/probe-pit-overflow.seed1.ts
+bun prompt_results/testing-readiness/pit-overflow-and-carcass-farmer/probes/probe-invariants-dispatcher.seed1.ts
+```
+
+Outputs saved alongside the scripts as `.out` (stderr `.err` is empty). Summary:
+
+| Probe | Observed |
+|---|---|
+| Daily accrual + overflow (`probe-pit-overflow`) | 15 kg/day fill; day-2 overflow charge 12,000c; clampLoss 15/day; no repeat charge days 3–8 |
+| Mass conservation (`probe-invariants-dispatcher`) | 10 kg double-debit rejected; 10 kg mass mint rejected; haul 1 kg conserved |
+| Haul/register rejection codes | `INSUFFICIENT_INVENTORY`, `VALIDATION_ERROR`, `NOT_FOUND`, `ALREADY_CONTAINED` |
+| Carcass compounding (`probe-pit-overflow`) | 3,375 / 5,063 / 7,594c over three Nights; same-night replay 0c; 30000c cap |
+| Enteric pathogen (`probe-invariants-dispatcher`) | 2/12 seeds produced `pathogen: 'enteric'` |
+| Predation coupling (`probe-pit-overflow`) | multiplier 1 → 1.02 (1 carcass) → 1.06 (3 carcasses) |
+| Observation warning (`probe-pit-overflow`) | `daysToFull: 1` and `manure:full` alert at 0% fill; `MANURE_OVERFLOW` notice enabling tool `manage_manure` |
+| Dispatcher path (`probe-invariants-dispatcher`) | `manage_manure register` OK; three `advance_one_day`; day-4 overflow notice present |
+
+## Summary
+
+- Anchors checked: 9 prompt anchors + 6 wiring symbols; missing: 0
+- lat.md references unresolved: 0
+- Runtime probes executed: 2 (seed 1; enteric seed sweep 1–12)
+- Evidence classes: `runtime-probed`, `source-verified`
+

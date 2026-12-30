@@ -3850,6 +3850,7 @@ export interface DomainCoverageView {
 export interface DairyQualityView {
   readonly herdId: string;
   readonly tankTempC?: number;
+  readonly enablingTool?: string;
   readonly sccScore?: number | null;
   /** Ticks left on a milk hold (disease or treatment), when one is active. */
   readonly milkHoldTicks?: number;

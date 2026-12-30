@@ -1,61 +1,101 @@
-# Stage 3 - Capacity
+# Stage 3 — Capacity
 
-**Question:** does `directCapacityRemaining` cap daily sales, with over-capacity attempts
+Does `directCapacityRemaining` cap daily sales, with over-capacity attempts
 rejected?
 
-**Verdict: partially - there is a cap, but it is a per-crop cap, not the channel's daily cap.**
-Within one `channel:crop:unit` bucket the cap binds; across crops it does not, and the readout
-disagrees with the writer.
+## Live caller chain
 
-## What works
+- `src/farmbench/engine/direct-channels.ts#directCapacityRemaining` computes
+  `max(0, dailyCapacityUnits - soldToday)`.
+- `sell_direct` calls it at
+  `src/farmbench/tools/registry/market-channels.ts:1036` to gate the sale
+  (`remaining < channelQuantity - 1e-9` → `CAPACITY_EXCEEDED`), at line 1046 to
+  report the remaining value in the rejection, and at lines 1243 / 1498 to
+  report `remainingCapacity` on a successful sale.
+- The daily counter is a single channel-wide total: `directSales` is reset when
+  the tracked day/year is stale (line 997-999) and `channelSoldToday` sums every
+  `channel:` bucket for the day (lines 1005-1012). So the 600-unit cap on
+  `direct_csa` is per channel per day, across crops, as documented.
+- The writer key is `directSalesCounterKey(channelId, crop, saleUnit)` plus
+  `:${yearIndex}:${day}` (line 1001).
 
-- `sell_direct` reads the channel's `daily_capacity_units`, computes `soldToday` from the
-  persisted counter and refuses with `CAPACITY_EXCEEDED` when
-  `directCapacityRemaining(capacity, soldToday) < quantity - 1e-9`
-  (`src/farmbench/tools/registry/market-channels.ts`, lines 933-960).
-- The counter resets on a new crop-year day because `directSales` is discarded unless
-  `directSalesDay`/`directSalesYearIndex` equal the clock (lines 933-937), and the write stamps
-  both (lines 1107-1112, 1322-1327).
-- **runtime-probed (`_probe-seed1-dispatcher.ts`, seed 1):** a fresh run selling 601 bu corn to
-  the 600-unit `direct_csa` channel returned `CAPACITY_EXCEEDED` with `remaining: 600`.
+## Runtime evidence (seed 1)
 
-## What is broken
+Over-capacity attempt against a 600-unit channel (probe
+`probe-direct-channels.seed1.ts`, label `capacity_after_600`):
 
-1. **The cap is counted per crop and unit, not per channel.** The counter key is
-   `directSalesCounterKey(channelId, crop, saleUnit)` = `channel:crop:unit`
-   (`src/farmbench/engine/direct-channels.ts`, lines 16-22; used at
-   `market-channels.ts:938-939`). Each crop starts a fresh `soldToday`, so every crop gets the
-   full channel capacity.
-   **runtime-probed (seed 1):** on the 600-unit `direct_csa` channel, 500 bu corn then 500 bu
-   soybean both settled `OK`. `get_market_channels` (no crop filter) then reported
-   `soldToday: 1000`, `remainingCapacity: 0` - and a further 100 bu corn sale still settled
-   `OK`, bringing the day to 1,100 units on a 600-unit channel.
-2. **Reader and writer disagree.** `getMarketChannels` sums every bucket with the channel prefix
-   when no crop is supplied (`src/farmbench/tools/registry/quotes.ts`, lines 318-329), so it
-   reports a true channel total; the writer only reads one bucket. With a crop filter the reader
-   uses the same single bucket as the writer.
-3. **Units are mixed across the same counter.** The key uses the channel's declared unit, but
-   the quantity may be in another unit: for crops with no `unit_by_crop`/`capacity_unit` the
-   matching filter leaves `expectedUnit` undefined and the lot can be `lb` or `cwt` while the
-   counter says `bu` (lines 597-611). Livestock products (`dozen` eggs, `kg` milk) and
-   `processed_*` finished goods (kg) are counted into the same `channel:<crop>:bu` bucket
-   (lines 539-545, 938). Capacity is therefore "600" of an unstated unit.
-4. **Delivery slots are not part of the capacity decision.** `delivery_slots` is declared per
-   channel (`markets.json`: `direct_csa` afternoon, `florist_direct` morning) but `sell_direct`
-   never reads it. `sign_marketing_contract` does check slots
-   (`src/farmbench/tools/registry/markets.ts`, lines 477-503), so the same catalog field is
-   enforced on one outlet and ignored on another.
+```json
+{"fillCode":"OK","fillRemaining":0,
+ "overCode":"CAPACITY_EXCEEDED",
+ "overData":{"channel":"direct_csa","crop":"corn","requested":1,"remaining":0,
+             "reason":"channel daily capacity is filled for this channel and day",
+             "enablingTool":"end_day"}}
+```
 
-## How to fix
+The fill of 500 (after 100 earlier sell) returned `remainingCapacity: 0`, and the
+next 1-bu attempt was rejected before any state change. On the next day the
+counter resets (`capacity_read_next_day_unfiltered`: `soldToday: 0`,
+`remainingCapacity: 600`). A fresh 601-bu attempt against an empty channel is
+also refused (`CAPACITY_EXCEEDED`, remaining 600).
 
-- Key the direct-sale counter by `channel` (and day/year) only, or sum all buckets for the
-  channel before the check: `soldToday = sum(directSales keys starting with `${channelId}:`)`.
-  Keep `directSalesCounterKey` for per-crop reporting if useful, but the cap must read the sum.
-- Make `getMarketChannels` and `sell_direct` share one helper, e.g.
-  `directChannelSoldToday(sales, channelId)`, so the readout cannot promise a cap the writer
-  does not enforce.
-- Normalize quantities to the channel's capacity unit before counting (convert lb/cwt/kg via
-  `src/farmbench/core/units.ts`), or declare a `capacity_unit` on every channel and refuse a lot
-  whose unit does not match it.
-- Read `channel.delivery_slots` in `sell_direct` (or delete the field from direct channels if it
-  is not meant to bind) and return an `OUT_OF_HOURS`-style refusal naming the next slot.
+## What is broken or missing
+
+### 1. Crop-filtered `remainingCapacity` is wrong (HIGH)
+
+`get_market_channels` (`src/farmbench/tools/registry/quotes.ts:316-337`) builds
+`counterKey = directSalesCounterKey(channel.id, channelCrop, saleUnit)` — **no
+`:yearIndex:day` suffix** — then reads `directSales[counterKey] ?? 0`. The sale
+writer stores the count under the suffixed key, so a crop-scoped read always
+reports `soldToday: 0` and the full `remainingCapacity`.
+
+Probe (`probe-direct-channels.seed1.ts`):
+
+```json
+{"label":"read_after_sale_crop_filtered","soldToday":0,"remainingCapacity":600,
+ "counterKey":"direct_csa:corn:bu"}
+{"label":"read_after_sale_unfiltered","soldToday":100,"remainingCapacity":500}
+```
+
+An agent planning its next sale on one crop is told the 600-unit cap is unused
+after it already sold 100. The gate itself still enforces the cap correctly; only
+the scoped readout lies.
+
+**Fix.** In `quotes.ts#getMarketChannels`, build the reader key the same way as
+the writer:
+`` `${directSalesCounterKey(channel.id, channelCrop, saleUnit)}:${state.clock.yearIndex}:${state.clock.day}` ``.
+The `sameDay` guard already protects against yesterday's entries.
+
+### 2. `CAPACITY_EXCEEDED` points at the wrong tool (MEDIUM)
+
+The rejection envelope's `enablingTool` is `'end_day'` (`market-channels.ts:1052`).
+`end_day` **only closes the reflection window**; outside reflection the dispatcher
+returns `NOT_IN_REFLECTION`. The tool that actually advances the day is
+`advance_one_day`.
+
+Probe (`probe-direct-channels-3.seed1.ts`):
+
+```json
+{"label":"capacity_exceeded_enabling","code":"CAPACITY_EXCEEDED",
+ "data":{"enablingTool":"end_day","remaining":600}}
+{"label":"advice_tool_end_day_attempt","code":"NOT_IN_REFLECTION",
+ "data":{"reason":"NOT_IN_REFLECTION",
+         "skippedDay":{"enablingTool":"advance_one_day"}}}
+{"label":"real_day_advance","code":"OK","day":2}
+```
+
+An agent that follows the error's `enablingTool` hits a dead end.
+
+**Fix.** Set `enablingTool: 'advance_one_day'` on the `CAPACITY_EXCEEDED`
+envelope (`market-channels.ts:1052`).
+
+## Evidence table
+
+| Check | Evidence class | Result |
+|---|---|---|
+| `directCapacityRemaining` gates the live sale path | `source-verified` (`market-channels.ts:1036`) | pass |
+| Over-capacity attempt rejected with `CAPACITY_EXCEEDED` | `runtime-probed` (seed 1, fill 600 then +1) | pass |
+| Daily counter resets on a new day | `runtime-probed` (seed 1, next-day read 0/600) | pass |
+| Cap is per channel across crops | `runtime-probed` (seed 1: sell 500 corn, sell 500 soybean → `CAPACITY_EXCEEDED`) | pass |
+| Crop-scoped `soldToday` / `remainingCapacity` accurate after a sale | `runtime-probed` (seed 1) | **fail** |
+| `CAPACITY_EXCEEDED` names a usable advancing tool | `runtime-probed` (seed 1, `end_day` → `NOT_IN_REFLECTION`) | **fail** |
+

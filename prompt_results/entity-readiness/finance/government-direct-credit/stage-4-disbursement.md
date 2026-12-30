@@ -1,53 +1,42 @@
-# Stage 4 — Disbursement (government direct credit)
+# Stage 4 — Disbursement
 
-Verdict: **Partially functional**. Evidence class: **source-verified** (no runtime probe).
+**Requirement:** after the documented lag exactly one cash posting and debt record are created
+under a unique id, the debt persists through the tick and year boundary, and NAV reconciles.
 
-An approved request schedules exactly one `credit_disbursement` with a unique persisted id and the decision's published lag; the Night lending tail issues one term loan with a balanced cash/liability posting. The documented 14-day fallback, however, schedules nothing, and the guarantee cap is truncated.
+**Outcome:** Functional in source (`source-verified`, not runtime-probed).
 
-## Gate levels
+## End-to-end trace
 
-- **Exposed** — Pass: `request_credit` (order 21.6, phase `M/A/E`).
-- **Reachable / Executed** — Pass for approved `government_direct`: `creditDecision` returns `approved: true` with `lagDays = creditProcessingLagDays('government_direct', rating)` (30/45/60) (`credit.ts:432-437`, `:332-345`). Handler rejects a disbursement that would settle past crop-year day 365 before posting any guarantee fee (`finance-credit.ts:383-410`) — the OL-04 guard, resolved.
-- **Effective** — Partial: cap truncated (GOV-24-04); `creditProductAvailable` off the live path (GOV-24-05 in stage 5).
-- **Observable / Recoverable** — Partial: published lag from the status tool can differ from the decision lag (GOV-24-05).
-- **Settled / Durable** — Pass: `settleDueCreditDisbursements` filters on `(dueYearIndex ?? clock.yearIndex) === clock.yearIndex && dueDay === clock.day`, issues `CREDIT-<product>-<scheduledId>` via `issueTermLoan`, removes the scheduled item and posts `NOTICE-CREDIT-DISBURSED` (`finance.ts:960-1044`). `issueTermLoan` rejects duplicate ids (`finance.ts:455`). `computeNav` counts non-mortgage term-loan balances (`scoring.ts:829-834`).
-- **Repeatable / Economical** — Partial: one pending disbursement per product (resolved GOV-01), but a post-settlement re-application is not blocked (GOV-24-08).
-
-## Complete trace
-
-| Layer | Value | Exact source symbol | Evidence |
+| Layer | Symbol | Observed behaviour | Evidence |
 |---|---|---|---|
-| Public tool | `request_credit` | `finance-credit.ts#request_credit` (`:174`) | source-verified |
-| Handler | Horizon guard → guarantee fee → unique `CRD-<year>-<day>-<sequence>` id → `credit_…_rateBps` funds key → scheduled item | `finance-credit.ts#request_credit` `:380-595` | source-verified |
-| Engine mutation | `CREDIT_DISBURSEMENT_KIND`, `CREDIT_LOAN_PREFIX`, `CREDIT_PRODUCT_TERM_DAYS`, `creditYearAndDay` | `credit.ts#CREDIT_DISBURSEMENT_KIND` (`:831`), `#CREDIT_LOAN_PREFIX` (`:834`), `#CREDIT_PRODUCT_TERM_DAYS` (`:817`), `#creditYearAndDay` (`:1026`) | source-verified |
-| Night caller | `interestAccrualNight` → `settleDueCreditDisbursements`; composed in `createFinanceSystem` | `lending-night.ts#interestAccrualNight` (`:63`, call `:90`), `finance-system.ts#createFinanceSystem` (`:130`, calls `:182-192`) | source-verified |
-| Observation | Response reports `scheduledId`, `lagDays`, `disbursementYearIndex/Day`, `loanId`; `get_credit_status` reports `processingLagDays` | `finance-credit.ts#request_credit` `:547-594`; `finance.ts#get_credit_status` `:1399-1445` | source-verified |
-| Ledger effect | `issueTermLoan` debits `cash`, credits `term_loan`; guarantee fee (guaranteed product only) debits `professional_fees`, credits `cash`, once per `guarantee_fee_paid:<id>` | `finance.ts#issueTermLoan` (`:435`, postings `:476-493`); `finance-credit.ts#request_credit` `:449-489` | source-verified |
+| Public tool | `request_credit` (`src/farmbench/tools/registry/finance-credit.ts:239`) | On approval computes `disbursementAbsolute = creditAbsoluteDay(year, day) + decision.lagDays`; rejects with `LEAD_TIME_EXCEEDS_HORIZON` when it exceeds day 365 (484-505) before any fee or down payment posts; otherwise schedules one item | source-verified |
+| Id | `uniqueId('CRD-<year>-<day>-<sequence>')` + persisted `credit_request_seq` (`finance-credit.ts:532-544`) | Monotonic sequence survives settlement; `uniqueId` guards collisions against `state.scheduled` | source-verified |
+| Scheduled item | `finance-credit.ts:678-689` | `{ kind: CREDIT_DISBURSEMENT_KIND, productId: product, amountCents: approvedAmountCents, dueYearIndex, dueDay }` | source-verified |
+| Night caller | `createFinanceSystem` (`src/farmbench/engine/finance-system.ts:180`) → `interestAccrualNight` (`src/farmbench/engine/finance/lending-night.ts:103`) → `settleDueCreditDisbursements` (`src/farmbench/engine/finance.ts:1007`, called at `lending-night.ts:113`) | Runs every Night phase, after `serviceDueTermLoans`, before `settlementSweepsNight` / `covenantsNight` | source-verified |
+| Engine mutation | `settleDueCreditDisbursements` (`finance.ts:1007`) | Selects items matching `kind`, `dueYearIndex === clock.yearIndex` and `dueDay === clock.day`; calls `issueTermLoan`; removes the scheduled item; emits a `CREDIT_DISBURSED` notice | source-verified |
+| Ledger effect | `issueTermLoan` (`finance.ts:483`) → `applyEffects` post | One balanced posting: `cash` debit and `term_loan` credit for `amountCents`; one `TermLoanState` appended with `id = CREDIT-<product>-<scheduledId>`, rate from `credit_<id>_rateBps`, maturity `day + CREDIT_PRODUCT_TERM_DAYS[product]` | source-verified |
+| Duplicate guard | `issueTermLoan` (`finance.ts:503-505`), `hasPendingCreditDisbursement` (`credit.ts:1031`) | Throws on a duplicate loan id; the handler refuses a second pending disbursement for the same product | source-verified |
+| Rate at issue | `creditDisbursementRateKey` (`credit.ts:863`), scaled by `lenderStandingTermFactor` (`credit.ts:919`) in `issueTermLoan` | approved rate is persisted at request time and re-read at settlement | source-verified |
+| Observation | `CREDIT_DISBURSED` notice; `get_credit_status` term loan list; `get_credit_status.nextDue` | loan appears in `termLoans` after settlement. Pending disbursement is not listed (GDC-06) | source-verified |
+| Durability / NAV | `computeNav` (`src/farmbench/engine/scoring.ts:934`) | subtracts `termLoanDebt` from all `state.finance.termLoans` (excluding land mortgages), so cash +A and liability +A leave NAV unchanged | source-verified |
+| Repayment | `repay_term_loan` (`src/farmbench/tools/registry/finance.ts:697`) | Pays accrued interest then principal from cash; accepts the `CREDIT-…` loan id | source-verified |
 
 ## Evidence matrix
 
-| Gate | Evidence | Result |
+| Check | Result | Evidence |
 |---|---|---|
-| One disbursement per product (pending) | `hasPendingCreditDisbursement` → `DUPLICATE_CREDIT_REQUEST` (`finance-credit.ts:209-227`) | Pass |
-| Unique id | `uniqueId('CRD-<year>-<day>-<sequence>', state.scheduled)` with persisted `credit_request_seq` (`finance-credit.ts:435-448`) | Pass |
-| Documented lag | `decision.lagDays` from `creditProcessingLagDays`; due day = `creditAbsoluteDay + lag` (`finance-credit.ts:380-382`) | Pass for approved direct |
-| 14-day fallback disbursement | three `government_direct` refusals return `product:'government_guaranteed', lagDays:14, approved:false`; denial data sets `fallbackDisbursementScheduled:false` | **Gap (GOV-24-02)** |
-| Horizon guard before fee | `LEAD_TIME_EXCEEDS_HORIZON` returned at `:383-410`, before fee at `:449` | Pass (OL-04 resolved) |
-| One cash posting and debt record | `settleDueCreditDisbursements` → `issueTermLoan`, one loan per scheduled item | Pass |
-| Guarantee fee once | `guarantee_fee_paid:<scheduledIdBase>` marker (`finance-credit.ts:449,453,496`) | Pass |
-| Debt persists / NAV reconciles | term loan stays in `state.finance.termLoans`; NAV adds `termLoanDebt` (`scoring.ts:829-834`) | Pass |
-| Status lag matches decision lag | `get_credit_status` uses `creditProcessingLagDays`, not `decision.lagDays` | **Gap (GOV-24-05)** |
-| Effective cap matches calibrated cap | `approvedAmountCents` min with `COMMERCIAL_CREDIT_MAX_CENTS` | **Gap (GOV-24-04)** |
+| Disbursement only after the scheduled lag | Yes — matched on `dueDay`/`dueYearIndex`, not before | source-verified |
+| Exactly one cash posting per disbursement | Yes — one `post` with two legs inside `issueTermLoan`, and the scheduled item is removed | source-verified |
+| Exactly one debt record, unique id | Yes — `CREDIT-<product>-<scheduledId>`; duplicate id throws | source-verified |
+| Horizon guard before money moves | Yes — `LEAD_TIME_EXCEEDS_HORIZON` returns before fee/down payment | source-verified |
+| Debt persists through tick and year boundary | Yes — `TermLoanState` in `state.finance.termLoans`, interest accrues in `accrueTermLoanInterest` | source-verified |
+| NAV reconciles | Yes — liability is included in `computeNav`; no free cash created | source-verified |
+| Pending disbursement observable after the request | No — only in the immediate `request_credit` response (GDC-06) | source-verified |
+| Runtime execution | Not probed — no fixed-seed dispatcher run was executed | — |
 
-## Findings
+## Determination
 
-- **GOV-24-02 (Medium)** — advisory fallback schedules no disbursement.
-- **GOV-24-04 (Medium)** — calibrated guarantee cap truncated.
-- **GOV-24-05 (Low)** — status lag readout can disagree with decision lag.
-- **GOV-24-08 (Low)** — post-settlement re-application not blocked.
+**Functional in source** (`source-verified`). The path is single-writer and idempotent: one
+scheduled item yields one term loan, one cash posting and one debt record under a unique id.
+Runtime success is not claimed because no dispatcher probe was authorised.
 
-## Resolved since prior audit
-
-- GOV-01 duplicate pending disbursement (`hasPendingCreditDisbursement`) — present, closed, not re-reported.
-- OL-04 horizon guard before guarantee fee — present, closed, not re-reported as a past-horizon posting.
-- GOV-04 "lag can exceed 365" cross-check: all published processing lags are ≤75 days (`credit.ts#BASE_LAG_DAYS`); terms can exceed 365 (`CREDIT_PRODUCT_TERM_DAYS` 2555/3650) but those are debt horizons, not disbursement lags. Cross-year settlement is refused by the crop-year guard. Not an open defect.

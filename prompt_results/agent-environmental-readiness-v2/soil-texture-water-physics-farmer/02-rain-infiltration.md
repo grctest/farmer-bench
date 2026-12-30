@@ -1,53 +1,29 @@
-# Stage 2 - Infiltration of a rain event
+# Infiltration of a rain event
 
-## What works (source-verified)
+## Scope
 
-- `src/farmbench/engine/soil.ts#hydraulicConductivityMmPerHour` is a
-  per-texture saturated conductivity (sand 120, sandy_loam 60, loam 25,
-  silt_loam 15, clay_loam 8, clay 3 mm/h) scaled by `1 + OM/100`, and
-  `#infiltrationCapacityMm` is exactly twice it.
-- `#updateSoilWithFlux` caps infiltration at
-  `infiltrationCapacityMm(texture, OM) * hours` and books the excess as runoff
-  (lines 531-540); the single production caller
-  (`src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`,
-  line 319-326) now passes `hours: 6`. This is the narrow F1 fix: the cap is
-  texture-specific, not the flat 50 mm fallback.
-- Ponding and drainage follow: `#pondingMmFromRunoff`, gravity drainage at the
-  retention-scaled excess, and `#drainageRateMmPerHour` in the ponding term.
+Rain enters at texture-limited capacity and the excess runs off.
 
-## Gaps for an agent
+## What works
 
-- **The texture cap never binds.** `settleFieldWeatherAndSoil` passes
-  `precipMm: localWeather.precipMm / 4` (line 304) - a quarter-day amount -
-  with `hours: 6`. The cap per phase is therefore `Ks x 2 x 6`, i.e.
-  `Ks x 48` mm/day. Daily rain is capped at 150 mm
-  (`src/farmbench/engine/weather.ts#MAX_DAILY_PRECIP_MM`, line 268; up to
-  ~217 mm in a wet regime). Loam at OM 4.2 has an ~313 mm cap per phase and
-  would need >1,000 mm/day rain; clay at OM 4.2 has ~37.5 mm per phase and
-  binds only at the extreme of the weather distribution. In practice
-  `waterFlux.runoffMm` is 0, the ponding carry is 0, and "rain enters at
-  texture-limited capacity and the excess runs off" does not happen (new H1).
-- **Actual runoff is then discarded anyway.** `runoffDepthMm =
-  Math.max(precipMm/4, soilWeatherFlux.waterFlux.runoffMm)` (lines 351-354) is
-  always `precipMm/4` because runoff cannot exceed precipitation. That value
-  feeds `#runoffForField` (P/K runoff, lines 355-365), waterway sediment
-  (`src/farmbench/engine/agronomy.ts` lines 1516-1523) and drained-field pond
-  depth (lines 374-387), so those processes are texture-blind by construction
-  (new M8).
-- Infiltration ignores surface crust and residue even though crusting exists
-  elsewhere (`timing-curves.ts#crustingEmergenceLossFraction`); old L1, still
-  present.
-- The ex-ante readout now publishes infiltration capacity and hydraulic
-  conductivity (see Stage 1), but not expected runoff or ponding for forecast
-  rain (old L2, partially resolved).
-- `#pondingMmFromRunoff` is called with
-  `drainageRateMmPerHour(texture) * hoursScale / 24` (line 588): the mm/hour
-  rate is divided by 24 a second time, so pond drainage is ~24x too small.
-  With runoff at 0 this is currently invisible (new L10).
+- `updateSoilWithFlux` caps infiltration at `infiltrationCapacityMm(texture, organicMatterPct) * hours`, with `runoff = precipMm - infiltrated` (`src/farmbench/engine/soil.ts#updateSoilWithFlux`). `infiltrationCapacityMm` is `hydraulicConductivityMmPerHour(texture, organicMatterPct) * 2` (`#infiltrationCapacityMm`, `#hydraulicConductivityMmPerHour`).
+- The former flat 50 mm event cap is gone: `agronomy-field-weather.ts#settleFieldWeatherAndSoil` passes `hours: 6` with `precipMm = localWeather.precipMm / 4`, so texture capacity reaches live soil water.
+- Runoff is carried as surface ponding into the next event (`pondingMmFromRunoff`) and drives P/K runoff and erosion when a field is managed (`runoffForField`, `phosphorusPotassiumRunoffKgHa`).
+- The texture ordering is real: sand has ~69 times the infiltration capacity of clay at the same organic matter.
 
-## Verdict
+## What is broken or missing for an agent
 
-**Exposed and reachable, but not consequential.** The texture-specific cap is
-live in code, yet the calibration makes runoff effectively impossible for five
-of six textures; the runoff that would exist is then replaced by gross
-precipitation for every downstream process.
+1. **Texture-limited runoff is effectively unreachable.** The production event is `daily rain / 4` over `hours: 6`, so a texture's daily infiltration ceiling is `24 × infiltrationCapacityMm`. At 3% organic matter that is 1483 mm/day for sand and 148 mm/day for clay. The weather generator caps a day at `MAX_DAILY_PRECIP_MM = 150`, and across seeded years 1–5 the largest daily rain is 11.0 / 57.4 / 40.9 / 13.3 / 48.2 mm. Runtime sweep: **0 mm runoff on every texture for all five seeds**; even a synthetic 150 mm day produces 0.0 mm on sand–clay_loam and only 0.4 mm on clay. The mechanic is wired but dead in practice.
+2. **Drainage rate is not used to recede soil water.** `updateSoilWithFlux` removes water above field capacity with a texture-independent `excessWaterMm * (1 - retention) * hoursScale`. `drainageRateMmPerHour` is only used inside `pondingMmFromRunoff`, and has no production caller outside `soil.ts`, so sand does not dry faster than clay after the same rain. (See stage 4.)
+3. **Rain is zeroed under the drought event.** `settleFieldWeatherAndSoil` sets `precipitationMm = drought ? 0 : localWeather.precipMm / 4`, so a drought event stops infiltration entirely. That is by design, but it further narrows the window in which texture-limited runoff could ever be observed.
+
+## Evidence
+
+- Evidence class: `source-verified` + `runtime-probed`.
+- Runtime: `updateSoilWithFlux` at `hours: 6` for daily rain 50/100/150 mm on all six textures; `weatherForRunDay` max daily precipitation over seeds 1–5.
+- Source: `src/farmbench/engine/soil.ts#updateSoilWithFlux`, `#infiltrationCapacityMm`, `#hydraulicConductivityMmPerHour`, `src/farmbench/engine/agronomy-field-weather.ts#settleFieldWeatherAndSoil`, `src/farmbench/engine/weather.ts#MAX_DAILY_PRECIP_MM`.
+
+## Status
+
+- Outcome: **wired, not exercised** — the texture-limited infiltration path is correct in code but never produces runoff under the shipped weather.
+

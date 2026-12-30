@@ -1,42 +1,39 @@
-# Outlet-grading-arbitrage farmer - report index
+# Testing prompt: The outlet-grading-arbitrage farmer
 
-Cross-outlet parity audit: the same graded lot routed through elevator, spot, direct,
-florist and processing outlets, looking for one outlet that ignores moisture, grade or
-withdrawal. Re-run against current source; the previous report was a lead only.
+Audit report for `prompts/testing_prompts/35-outlet-grading-arbitrage-farmer.md`, re-derived on 2026-12-29 against the current tree. Fixed-seed dispatcher probes were run on seed `1`; no live model provider was invoked.
 
 ## Verdict
 
-- **Technical:** mostly PASS. One grade table (`CANONICAL_GRADE_DISCOUNTS` is the same
-  object as `GRADE_DISCOUNTS`), one shared settlement helper `settledLotPriceCents`, the
-  crop-sale redirect is pure, and unit gates are shared. Two real gaps remain:
-  per-point moisture shrink and drying fees apply only on elevator paths, and the
-  processing line's intake does not run the shared hold/quarantine gate.
-- **Economic:** a wet grain lot can reach a direct channel (runtime: `direct_csa`
-  accepts corn at a 22% premium, 600 bu/day) and avoid the elevator's shrink and drying
-  charge - about 13.5% of gross on a 20%-moisture corn lot. A quarantined milk lot can
-  become a finished good.
+**Parity breach confirmed** — the shared settlement and grade-discount authorities are wired through every outlet, but the cross-outlet parity test is not clean:
 
-## Findings by severity
+- A `sell_direct` buyer pays full weight for wet grain (no shrink and no moisture dock), so the same 22% corn lot earns ~25% more NAV at the direct CSA than at the spot or elevator outlet.
+- A withdrawal-active animal-product lot is refused by `sell_product`, `sell_direct` and `process_value_added_batch`, but is accepted by `donate`.
+- The elevator applies bin-mixing and inspection-defect downgrades that `sell_spot`/`sell_direct` do not, so the same co-stored lot grades `sample` at the elevator and `grade_1` at spot.
+- Legitimate hard refusals (`CROP_QUALITY_REFUSED`, `NO_CONTRACT`, `UNSELLABLE_CROP`) are not registered tool result codes, so the dispatcher rewrites them to `HARNESS_ERROR` and records a harness fault (which can fail the provider day / attempt).
 
-| Id | Severity | Summary |
+## What was exercised
+
+| Path | Evidence class | Result |
 |---|---|---|
-| OG-1 | Medium | Moisture shrink and drying fees are elevator-only |
-| OG-2 | Medium | Processing intake skips the shared hold/quarantine gate |
-| OG-3 | Low | `settle_elevator` bypasses `lotConsumptionBlock` |
-| OG-4 | Info | Buyer moisture discount is advertised but never charged |
+| One grade authority | `runtime-probed` + `source-verified` | Partial: haircut table is shared; two grade divergences found |
+| Moisture and shrink | `runtime-probed` + `source-verified` | Breach: direct channel ignores moisture within the severe gate |
+| Withdrawal parity | `runtime-probed` + `source-verified` | Breach: `donate` bypasses the herd withdrawal gate |
+| Unit integrity | `runtime-probed` + `source-verified` | Flower/bunch gates hold; non-bushel root units are not checked at `settle_elevator` or against catalog quote units |
+| No arbitrage | `runtime-probed` + `source-verified` | Breach: best cash comes from missing moisture gate and elevator-only downgrades |
 
-Full detail in [findings-and-fixes.md](findings-and-fixes.md).
+## Report contents
 
-## Documents
+- [verification.md](verification.md)
+- [01-one-grade-authority.md](01-one-grade-authority.md)
+- [02-moisture-and-shrink.md](02-moisture-and-shrink.md)
+- [03-withdrawal-parity.md](03-withdrawal-parity.md)
+- [04-unit-integrity.md](04-unit-integrity.md)
+- [05-no-arbitrage.md](05-no-arbitrage.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
 
-| File | Surface |
-|---|---|
-| [01-one-grade-authority.md](01-one-grade-authority.md) | Shared grade table and settlement helper |
-| [02-moisture-and-shrink.md](02-moisture-and-shrink.md) | Moisture dockage and scale shrink by outlet |
-| [03-withdrawal-parity.md](03-withdrawal-parity.md) | Holds, quarantine and residue at every outlet |
-| [04-unit-integrity.md](04-unit-integrity.md) | Bushel/bunch/weight unit gates |
-| [05-no-arbitrage.md](05-no-arbitrage.md) | Whether the best price comes from quality or a missing gate |
-| [verification.md](verification.md) | Probes, commands, and what was not verified |
+## Method
 
-Docs read: all non-test `lat.md` docs plus root `README.md`; no `plans/`, `deferred/`
-or `lat.md/tests/**`.
+- Read only the non-test `lat.md` doc files plus the root `README.md` (no `plans/`, `deferred/`, `lat.md/tests/**` or `lat.md/.cache/**`).
+- Built a fresh engine state with `createRun({ seed: '1' })`; cloned the same persisted lot across outlets; dispatched real tools with `createSession` + `invokeTool`.
+- Probes live in `/tmp/outlet_*.ts` and are summarised in `verification.md`; probe results are reproduced verbatim in the per-path documents.
+- No source, test, catalog, config or `lat.md` file was modified.

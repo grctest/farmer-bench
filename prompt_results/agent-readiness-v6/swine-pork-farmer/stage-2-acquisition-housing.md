@@ -1,51 +1,63 @@
-# Stage 2 - Acquisition and housing: buying swine and putting them in a pen
+# Stage 2 — Acquisition and housing
 
-**Persona:** swine / pork farmer
-**Fixed evidence setup:** seed `42` · ruleset `realism_v1` · opening `standard` · horizon `365` days
-**Runtime:** not re-probed. Evidence classes below.
+Audit date 2026-12-28. Evidence classes: `source-verified` (no `runtime-probed`).
+
+## Scope
+
+`buy_livestock` for `swine`, `order_input` for feed/minerals, `create_housing`/`move_herd` where
+confinement capacity requires them; catalog head limits, arrival movements, and housing activation.
+
+## Classification
+
+**Partially functional** (source-verified). Acquisition, cap enforcement, starter reserves and the
+arrival standstill are real and persisted. Hard-blocking gaps: a newly bought swine herd has no
+`avgWeightKg` (so downstream outlet handling differs, see F-04), and the "swine stage roles"
+(nursery/sow/finisher) documented in `calibrated-livestock.ts` are not reachable through
+`buy_livestock` and have no live caller (see F-02).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-| --- | --- | --- | --- |
-| 2.1 | `buy_livestock` is registered once at order 81.1, phase `M/A/E`, with no `available` predicate and no livestock prerequisite, so it is callable from the standard opening (which has a layer herd but no swine). | source-verified | `src/farmbench/tools/livestock/livestock.ts:103-150` |
-| 2.2 | Declared schema: `species` (catalog animal ids except bees), `head` (integer ≥ 1), `housing` (`confined|range`), `housingId`, `lactating`, `lactationDay`, `daysBred`. | source-verified | `src/farmbench/tools/livestock/livestock.ts:112-147` |
-| 2.3 | The swine catalog row advertises `units` "0-100 (0-8 sows)", `purchase_price_cents_per_head` 30000, `purchase_age_days` 180, feed [cattle-grain, soy-meal, fodder-roots, mineral-mix], 2.5 kg feed and 8 L water per head-day, products [pork, piglet, manure]. | source-verified | `src/farmbench/catalog/data/animals/animals.json:96-113` |
-| 2.4 | Buy-side cap is `HERD_CAPACITY_CAPS.swine = 100`; exceeding it returns `HOUSING_CAP_EXCEEDED` before any ledger or state mutation. A bound housing adds its own `checkHousingCapacity` on top. | source-verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts:1636-1645, 1870-1916` |
-| 2.5 | Every swine purchase stamps `sowHead = min(MAX_SOW_HEAD (=8), head)`; a caller `sows` argument is listed in `ignoredPurchaseArgs`. | source-verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts:1930-1946`; `src/farmbench/engine/livestock-constants.ts:20` |
-| 2.6 | Purchase price is the catalog price (`30,000` c/head) plus a 3-day starter feed reserve at nominal value and starter water; insufficient cash returns `INSUFFICIENT_FUNDS` with `borrow_operating_line`. | source-verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts:1990-2036, 1660` |
-| 2.7 | Purchase is booked `livestock`/`inventory` debit against `cash` credit, and a `purchase` movement is appended with no certificate id. | source-verified | `src/farmbench/tools/livestock/registry-livestock-sales.ts:2131-2148, 2251-2262` |
-| 2.8 | `create_housing` (order 81.3) accepts `freerange|pasture|confinement|freestall|brooder|pen`, capacity and condition; it validates the housing but posts no cash or ledger entry. | source-verified | `src/farmbench/tools/registry/housing.ts:1089-1101, 258-407` |
-| 2.9 | `move_herd` (order 81.4) enforces housing headroom (`HOUSING_FULL`) and paddock fence state; housing occupancy is checked by `assertHousingInvariants` on every validated tick. | source-verified | `src/farmbench/tools/registry/housing.ts:1102-1113`; `src/farmbench/engine/housing.ts:727-796` |
-| 2.10 | Feed and minerals are bought through `order_input`; all four swine ration components exist as catalog feed SKUs from `coop_standard` (fodder-roots is explicitly buyable "so the swine component set is satisfiable from the catalog"). | source-verified | `src/farmbench/catalog/data/products/feed.json:20-83`; `lat.md/tool-catalog.md:80-82` |
-| 2.11 | A bought herd is under a 6-day arrival standstill before any movement/sale paperwork can be issued. | source-verified | `src/farmbench/engine/livestock-husbandry.ts:1363, 1378-1427` |
+Evidence-matrix context — seed: none (static; proposed `--seed 1`), ruleset `realism_v1`,
+livestock detail `individual`, opening `standard`, horizon 365 days.
+Evidence class for every row: `source-verified`.
 
-## Per-stage trace
+| Gate | Public surface + exact schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols |
+|---|---|---|---|---|---|---|---|---|---|
+| Buy swine | `buy_livestock` provider schema: `species` (union ANIMAL_IDS incl. `swine`), `head` (int >=1), `housing` (`confined`\|`range`), `housingId`, `facilityId`, `lactating`, `lactationDay`, `daysBred`, `speciesId`, `dry_run` | `livestockToolEntries` order 81.1; domain livestock; phase `M/A/E`; no `available` (LIVESTOCK_ONLY_TOOLS does not include it) | `buyLivestock(state,args,context)` | validates `canonicalSpeciesId`, `head` int, `HERD_CAPACITY_CAPS[swine]=100`, optional housing capacity via `checkHousingCapacity`, optional catalog `manure_facilities` (species swine) `design_head_capacity`; computes `purchase_age_days` (swine 180); appends `purchase` movement; seeds 3-day starter feed/water reserve (`PURCHASE_STARTER_RESERVE_DAYS=3`); writes `sowHead=min(MAX_SOW_HEAD, head)` (`MAX_SOW_HEAD=8`, `sowHead <= 8` invariant) | in tool handler | herd row `head`, `valueCents`, `feedReserveKg`, `feedReserveValueCents`, `waterReserveL`, `daysSinceBirth=180`, `movements[...]`; `assertLivestock` validates reserves >=0, sowHead <= 8 | `get_herd_status` shows head, reserves, `movements`, `weightEstimated: true` | debit `livestock` + `inventory` (starter feed) / credit `cash`; catalog `purchase_price_cents_per_head=30000` | `src/farmbench/tools/livestock/registry-livestock-sales.ts#buyLivestock`, `#HERD_CAPACITY_CAPS`, `#HERD_MIN_CAPACITY_CAPS`; `src/farmbench/tools/livestock/livestock.ts#livestockToolEntries` |
+| Buy feed / minerals | `order_input` provider schema: 427 keys incl. `product`/`productId`, `quantity`, `unit` etc. (generated closed mutation schema) | `inputsToolEntries`; domain inputs; phase `M/A/E` | `order_input` handler | `placeInputOrder` — catalog price, supplier standing, bulk discount, etaTick; delivery on the morning tick | morning delivery tick (`input_delivery` scheduled item) | scheduled delivery rows, `inventory` lot on arrival | `etaDay`/`etaTick` in return; `inputMarketObservation` | debit `inventory` / credit `cash` from quote | `src/farmbench/tools/registry/inputs.ts#inputsToolEntries`; `src/farmbench/engine/input-market.ts#placeInputOrder` |
+| Housing | `create_housing` (44-key generated schema), `move_herd` (5-key declared schema: `herd_id`, `housing_id`, `toHousingId`, `paddock_id`, `dry_run`) | `housingToolEntries` order 81.3 (create) / 81.4 (move); phase `M/A/E` | `invokeCreateHousing`, `invokeMoveHerd` | creates `HousingState` (kind, capacityHead, condition), or reassigns `herd.housingId`; `checkHousingCapacity` → `HOUSING_FULL`; paddock fence `FENCE_DOWN` | housing capacity read nightly by `houseCapacity`/`housingOccupancy` | `state.housings`, `herd.housingId` | `get_herd_status` `housing`/capacity; `get_housing_guide` | none for move; create may record structure cost | `src/farmbench/tools/registry/housing.ts#invokeCreateHousing`, `#invokeMoveHerd`; `src/farmbench/engine/housing.ts#checkHousingCapacity` |
+| Arrival movement + standstill | consequence of `buy_livestock` | same | `buyLivestock` → `appendHerdMovement({kind:'purchase'})`; `herd.purchaseOnFile` set | `arrivalStandstill(herd.movements, ordinal, herd.purchaseOnFile)` => blocked for `ARRIVAL_STANDSTILL_DAYS=6` | sale gate, movement gate, pick-up gate all call it | `movements` purchase row; `purchaseOnFile` | `get_herd_status` `standstill`; sale refusal `STANDSTILL_BLOCK` + `daysRemaining` | none | `src/farmbench/engine/livestock-husbandry.ts#arrivalStandstill`, `#ARRIVAL_STANDSTILL_DAYS` |
+| Bought-in quarantine (optional) | `quarantine_herd` (36-key generated schema incl. `herd_id`, `standstill_days`) | `livestockToolEntries` order 81.12; phase `M/A/E`; `available: state.livestock.length > 0` | `quarantineHerd` | writes `quarantineUntilDay` (`BOUGHT_HERD_QUARANTINE_DAYS=14`, clamp `MAX_BOUGHT_HERD_QUARANTINE_DAYS=90`) | sale gate `QUARANTINE_BLOCK`; `get_herd_status` | `herd.quarantineUntilDay` | refusal `QUARANTINE_BLOCK` with `daysRemaining` | none | `src/farmbench/tools/livestock/registry-livestock-sales.ts#quarantineHerd` |
+| Housing activation | `create_housing`/`move_herd` | as above | as above | herd `housingId` becomes the bound structure; `checkHousingCapacity` counts `housingOccupancy` | `herdWelfare` reads `housing.kind`; `overstockingConditionPenalty` on pasture | `housings`, `herd.housingId` | `get_welfare_report` `housingScore` | none | `src/farmbench/engine/livestock-welfare.ts#herdWelfare`; `src/farmbench/engine/housing-grazing.ts#overstockingConditionPenalty` |
 
-- **Tool / schema:** `buy_livestock` (81.1), `create_housing` (81.3), `move_herd` (81.4),
-  `order_input` (inputs group).
-- **Registration / availability:** all four are in the registry once; `buy_livestock` is not
-  livestock-domain-gated, while the housing tools are in the livestock group; `order_input`
-  is phase `M/A/E`.
-- **Handler:** `buyLivestock`; `invokeCreateHousing`; `invokeMoveHerd`; input-market order path.
-- **Engine mutation:** herd append/merge with reserves and book value; housing array append;
-  herd `housingId`; inventory delivery for inputs.
-- **Scheduler / Night caller:** the Night livestock tick consumes reserves and ages the herd;
-  input deliveries are scheduled items settled by the input-market system.
-- **Persisted state / invariants:** `state.livestock`, `state.housings`, `state.inventory`,
-  `state.ledger`, `finance.cashCents`; `assertHousingInvariants` (via `assertLivestock`) and
-  cash/ledger equality.
-- **Observation / alert:** `get_herd_status`, `get_livestock_movements`, pending-input view.
-- **Ledger / NAV:** purchase posts a balanced entry; the herd is a NAV asset at `valueCents`;
-  starter feed is booked to inventory rather than minted.
-- **Source symbols:** `buyLivestock` (`src/farmbench/tools/livestock/registry-livestock-sales.ts:1812`),
-  `HERD_CAPACITY_CAPS` (1636), `invokeCreateHousing` (`src/farmbench/tools/registry/housing.ts:258`).
-- **Evidence class:** source-verified.
+## Trace detail
 
-## Stage result
+- **Head limits.** `buy_livestock` enforces a species cap of 100
+  (`HERD_CAPACITY_CAPS.swine`), a minimum of 1 (`HERD_MIN_CAPACITY_CAPS` has no swine entry), an
+  optional bound `housingId` checked through `checkHousingCapacity`, and an optional catalog
+  `facilityId` checked against `design_head_capacity` before any ledger entry. The `swine` catalog
+  `units` string is `0-100 (0-8 sows)` and the code caps sows at `MAX_SOW_HEAD=8`.
+- **Arrival movements.** Every purchase appends a `purchase` movement and sets `purchaseOnFile`.
+  `arrivalStandstill` blocks sale and movement for 6 days. Because `certificateForHerd` returns
+  `null` once a purchase movement exists with no `certificateId`, the next required step after the
+  standstill is `manage_livestock action=movement` (certificate), then the sale gate clears.
+- **Housing activation.** A swine purchase defaults to `housing: 'confined'` (or `range`). Passing
+  a `housingId` binds the herd to that `HousingState`; without one, the herd carries only the
+  `confined`/`range` label and being over capacity is still possible (welfare shows overstocked).
+  `create_housing` can add a confinement structure; `move_herd` validates destination capacity.
+- **Stage roles are not reachable.** `calibrated-livestock.ts#livestockRoleForHerd`,
+  `#resolveLivestockRoleForHerd`, `#housingCapForLivestockRole` and `#baseLivestockSpeciesId` are
+  exported but have no live caller in `src/` (only unit tests reference `livestockRoleForHerd`).
+  `buy_livestock`'s `species` union is `ANIMAL_IDS` which contains only `swine` (not
+  `swine_nursery`/`swine_sow`). Every swine herd therefore runs the collapsed `swine_finish`
+  baseline and the 100-head cap. See F-02.
+- **Weight is not seeded by the purchase.** For `swine`, `buy_livestock` does not set
+  `avgWeightKg` (only `feedlot` gets a purchase weight). The herd carries `daysSinceBirth=180`, so
+  the growth curve puts it at ~146 kg, while `get_herd_status` reports the `DEFAULT_CULL_WEIGHT_KG`
+  fallback of 100 kg with `weightEstimated: true`. See F-04.
 
-Acquisition and housing are **fully functional** on the exposed path: caps are enforced before
-mutation, price and starter feed come from the catalog, and a housing move is capacity-checked.
-Two structural notes carried to later stages: (a) `purchase_age_days` 180 is past the swine
-curve's 120-day market age, so bought pigs start at the 140 kg cap with no growth headroom
-(SW-12); (b) every purchase is stamped as a sow herd (SW-05).
+## Not verified
+
+No fixed-seed dispatcher call was made. Runtime purchase → movement certificate → sale sequence is
+source-traced only.
+

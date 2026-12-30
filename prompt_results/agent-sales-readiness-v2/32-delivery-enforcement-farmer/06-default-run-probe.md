@@ -1,49 +1,52 @@
-# Stage 6 - Default-run probe
+# 06 — Default-run probe
 
-Question: in the default run, does `sell_spot` silently settle direct and skip delivery entirely?
+## Question
 
-**Verdict: YES.** On a plain `--seed 1` run the sale settles direct and the result reports `deliveryEnforcementEnabled: false`, even though the run-level authority reports true and a sibling tool reports true on the same state.
+In the default run, does `sell_spot` silently settle direct and skip delivery entirely?
 
-## What works
+## Answer — **Yes**
 
-- **source-verified** The direct settlement is a complete, ledger-balanced sale: quote, grade, standing, friction and lot consumption all run (`src/farmbench/tools/registry/markets-tool-sell-spot.ts:390-977`).
-- **source-verified** The run-level authority is true for this run: `configId === 'standard'` (`src/farmbench/engine/market-system.ts:278`; `src/farmbench/engine/scenario.ts:769`).
-- **source-verified** A caller can still force enforcement by passing `enforceDelivery: true`, which bypasses the private guard (`markets-tool-sell-spot.ts:288-293`) - but that key is absent from the provider schema (stage 3).
-- **runtime-probed** Forced call: `sell_spot {enforceDelivery:true}` -> `DELIVERY_REQUIRED`, cash delta 0, lot untouched.
+Fixed-seed probe (`seed: '1'`, `run/probe-default.ts` → `run/probe-default.out.json`), clock at day 200 evening, harvested corn lot `L-DEF-PROBE` (1,000 bu) in `grain_bin_hopper`:
 
-## What is broken or missing
+| Observation | Value |
+|---|---|
+| `state.configId` | `standard` |
+| `state.elevator` present | `false` |
+| `deliveryEnforcementEnabled(state)` (engine authority) | **`true`** |
+| `sell_spot` result | **`OK`** |
+| `sell_spot` echo `deliveryEnforcementEnabled` | **`false`** |
+| `buyer` / `buyerStanding` / `deliveredLotId` | `null` / `null` / `null` |
+| `netRevenueCents` | 45,885 |
+| cash delta | +45,885c |
+| lot qty after | 900 (100 bu sold) |
+| lot storage after | `grain_bin_hopper` (unchanged) |
 
-- **runtime-probed** Default sale, seed 1, evening, 100 bu corn lot, sell 10:
-  - `deliveryEnforcementEnabled(state)` -> `true`
-  - `sell_spot` -> `OK`, `data.deliveryEnforcementEnabled: false`, `netRevenueCents: 4589`, `frictionCents: 11`, cash +4,589, lot 100 -> 90.
-  No booking, no truck, no elevator visit, no receiving-window check.
-- **runtime-probed** Same state (no `elevator` seam), the two tools disagree:
-  - `sell_spot {lotId:'L-SPLIT-A', quantity:10}` -> `OK`, enforcement echo **false**, net 4,589
-  - `settle_elevator {lotId:'L-SPLIT-B', quantityBu:10}` -> `OK`, enforcement echo **true**, net 4,610
-- **runtime-probed** `scheduleHaul: true` is silently dropped in the default run: result `OK`, `ignoredArgs` absent, `scheduled` 0, `workOrders` 0, cash +4,589.
-- **source-verified** The private guard's only missing case is the run-level `standard` branch (`markets-tool-sell-spot.ts:86-100` vs `market-system.ts:269-300`); `hasDeliveryInfrastructure` is also history-dependent because it returns true once `state.elevator` exists after any haul or settlement (`crop-haul.ts:684-686`, `elevator.ts:1237-1255`).
+Then, in the **same** session, escalating with `enforceDelivery: true`:
 
-## Docs anchors
-
-`lat.md/events-markets.md:13` (market prices are state-derived, not caller input), `lat.md/marketing-channels.md:7` (the channel contract for spot sales).
-
-## Probe
-
+```json
+{ "code": "DELIVERY_REQUIRED",
+  "data": { "crop": "corn", "lotId": "L-DEF-PROBE", "quantity": 100,
+            "destination": "direct_csa", "enablingTool": "haul_load" },
+  "cashDelta": 0 }
 ```
-createRun({seed:'1'}) -> configId 'standard', state.elevator undefined
-deliveryEnforcementEnabled(state) -> true
 
-sell_spot {crop:'corn', lotId:'L-PROBE-CORN', quantity:10}
-  -> OK {deliveryEnforcementEnabled:false, netRevenueCents:4589}
-     cash +4589, inventory 100 -> 90
+## Root cause
 
-sell_spot {..., scheduleHaul:true}
-  -> OK, ignoredArgs undefined, scheduled 0, workOrders 0, cash +4589
+`src/farmbench/tools/registry/markets-tool-sell-spot.ts:81` — the local `hasDeliveryInfrastructure(state)` omits the `state.configId === 'standard'` branch (and `extendedSystems.delivery.enforcement`). Line 283 then forces `enforceDelivery = false` whenever that local predicate is false and the caller did not pass `enforceDelivery: true`.
 
-sell_spot {..., enforceDelivery:true}
-  -> DELIVERY_REQUIRED, cash delta 0
-```
+Consequences observed:
+
+1. The default run never reaches the `DELIVERY_REQUIRED` / `DELIVERY_DEFERRED` branches — the whole gate is dead by default.
+2. The success response reports `deliveryEnforcementEnabled: false`, contradicting `deliveryEnforcementEnabled(state) === true` and hiding the policy from the agent.
+3. A delivered-haul workflow is skipped entirely; the lot stays in the storage structure while cash settles.
 
 ## Fix
 
-Remove the `hasDeliveryInfrastructure` guard (or add the `standard` case and make it delegate to `deliveryEnforcementEnabled`), echo dropped `scheduleHaul`/`truckId` in `ignoredArgs`, and report the run-level value in `data.deliveryEnforcementEnabled` instead of the local decision.
+Delete the local duplicate and let the engine authority decide:
+
+```ts
+const enforceDelivery = effectiveDeliveryEnforcement(state, input['enforceDelivery']);
+```
+
+This is exactly what `src/farmbench/tools/registry/logistics.ts:290` already does for `haul_load` and `settle_elevator`. Then add regression coverage: a fresh `seed: '1'` standard state (no `elevator` seam) must return `DELIVERY_REQUIRED` from `sell_spot`, and a lot already at the elevator must settle with `deliveryEnforcementEnabled: true`.
+

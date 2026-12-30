@@ -1,60 +1,58 @@
 # Gate 08 — Valued and refused correctly
 
-**Verdict: Not functional.** Two live bypasses defeat the published truth: (F1) a post-harvest line
-relabels a refused/low-grade fruit lot to grade `A` at a premium and `sellPerennialFruitLot` settles
-it; (F13) `disposePerennialFruitLot` has no lien guard, so a pledged refused lot can be destroyed
-without release. Refused lots also remain in NAV at book value (F10). The instant-sale assertion
-itself is sound for engine-stamped lots.
-
-## Required trace tuple
-
-| Field | Value |
+| Trace field | Value |
 |---|---|
-| Public tool / action / schema | `sell_perennial_fruit` (no hand-written schema; committed fallback advertises `lot_id`), `process_harvest_lot` + `build_postharvest_line` (`crop-animal-expansion.ts`), `donate`, `sell_product` forced-sale, `pledge_collateral`, `pay_off_lien`. |
-| Registration / availability predicate | post-harvest line must be installed; sale/disposal share tool-domain predicates; perennial lot productId must pass `isPerennialCropId`. |
-| Handler | `sell_perennial_fruit` handler calls `sellPerennialFruitLot(state, lotId, state.clock)`; processing handler calls `processHarvestLot`; donation/forced-sale handlers call `disposeRefusedLotFor*` then the disposal engine. |
-| Engine mutation | `sellPerennialFruitLot` ledger + lot consume; `processHarvestLot` consumes raw lot and mints `<lot>-GRADED` (value premium); `disposePerennialFruitLot` costs 2,500¢ and consumes lot. |
-| Scheduler / Night caller | none at sale; Night spoilage pass ages graded lots by `gradedShelfLifeDays` but does not reset their grade value. |
-| Persisted state | lot `id`, `productId`, `grade`, `valueCents`, `fruitSaleBasis`, `sourceLotId`, `gradedAtYearIndex`; `programsState.applications` pledge markers. |
-| Observation / alert | lot shown in `get_inventory`; no block-view lot badge (F15). |
-| Recovery action | paid disposal for refused grade; `pay_off_lien`/`release_lien` for pledged lot. |
-| Buyer / disposal gate | `bushelOnlyLotBlock` → `FLOWER_BUNCH_ONLY`; `isFruitInstantSaleBasis` → `INSTANT_SALE_ONLY`; `FRUIT_REFUSED_GRADES` → `QUALITY_REFUSED`; `lienSaleGuard` → `SALE_REQUIRES_LIEN_RELEASE`; quantity/price → `INVALID_SALE`. |
-| Ledger / NAV settlement | `cash` debit / `crop_sales` credit = `lot.valueCents`; disposal `losses`/`cash` 2,500¢; grading premium `inventory`/`other_income`. |
-| Exact source symbol | `sellPerennialFruitLot:1125–1248`, `isFruitInstantSaleBasis:323–328`, `FRUIT_REFUSED_GRADES`, `FRUIT_INSTANT_SALE_BASIS`, `processHarvestLot:500–674`, `postharvestProduceGrade:107–126`, `isGradedLotId`/`gradedLotSaleGate` (`value-added-processing.ts:409/481`), `disposePerennialFruitLot`, `lienSaleGuard`. |
-| Evidence class | source-verified; `docs/reference/tools/field-work-19.json` committed-artifact for schema. |
+| Public tool/action and schema | `harvest_perennial_block` → lot; `sell_perennial_fruit` (`lotId`); `record_block_yield`; `remove_perennial_block`; disposal through `donate`, `process_value_added_batch` and forced-sale channels; `get_inventory`. |
+| Registration / availability predicate | `M/A/E`; sale is phase-gated but not state-gated. |
+| Handler | `harvestBlock`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `removeBlock`; wrapper gates in `market-channels.ts`, `community.ts`, `value-added-processing.ts`. |
+| Engine mutation | Lot `grade`, `valueCents`, `fruitSaleBasis`; structure `resaleValueCents`; `consumeInventoryQuantity`. |
+| Scheduler / Night caller | `structuresWearNight` reduces structure resale; no nightly lot revaluation for fruit (instant-sale basis). |
+| Persisted state | `inventory[].{id,productId,quantity,unit,valueCents,grade,fruitSaleBasis,provisional*}`, `structures[]`, `ledger`. |
+| Observation / alert | `get_inventory` shows lot grade/value; `perennialBlockView.removal` publishes salvage, NAV basis and haircut; alerts for `perennial:harvest` when skipped. |
+| Recovery action | `sell_perennial_fruit` (cash at book value), paid disposal, removal at current resale. |
+| Buyer / disposal gate | `FRUIT_REFUSED_GRADES = ['sample']`; `isFruitInstantSaleBasis`; `lienSaleGuard`; `bushelOnlyLotBlock`; `FRUIT_INSTANT_SALE_ONLY_CODE`; `QUALITY_REFUSED`; `FRUIT_DISPOSAL_COST_CENTS = 2_500`. |
+| Ledger / NAV settlement | Sale: cash / crop_sales; disposal: losses / cash; removal: cash / equipment; NAV inventory at `valueCents` minus `refusedLotNavHaircutCents`, structures at condition-adjusted resale. |
+| Source symbols | `harvestBlock`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `FRUIT_REFUSED_GRADES`, `isFruitInstantSaleBasis`, `removeBlock`, `perennialBlockRemovalPreview`, `lienSaleGuard`, `refusedLotNavHaircutCents` |
+| Evidence class | **source-verified** + committed-artifact (`docs/reference/tools/field-work-21.json`) |
 
-## Grade → value → sale trace
+## Valuation truth (source-verified)
 
-1. `harvestBlock` computes `qualityFactor` and `quantityLb = max(1, round(acres×20,000×factor×yieldFactor))`.
-2. `grade = factor ≥ 0.85 ? 'US No.1' : ≥ 0.7 ? 'US No.2' : 'sample'`;
-   `gradeFactor = 1 / 0.85 / 0.65`; `valueCents = round(quantityLb × 45 × gradeFactor)`.
-3. The lot is stamped `fruitSaleBasis = {saleBasis:'instant-sale', holdingWindow:'none', holdingTimeDiscountCents:0}`.
-4. `sellPerennialFruitLot` checks, in order: flower bunch, perennial productId & quantity,
-   `isFruitInstantSaleBasis` (assertion), `FRUIT_REFUSED_GRADES`, `lienSaleGuard`, integer positive
-   price and revenue, then posts cash. For engine-stamped lots this path is correct and once-only.
-5. **Bypass F1:** `processHarvestLot` accepts an apple/lb lot on `wash_pack`, `hydro_cooler`,
-   `forced_air_cooler` or `grader_sizer` (all `grade:'A'`, premium 10–22%). The new
-   `FRUIT-<field>-<year>-GRADED` lot has `productId:'apple'`, `unit:'lb'`, `grade:'A'`,
-   `valueCents = processedValue` and **no `fruitSaleBasis`**. `isFruitInstantSaleBasis` treats an
-   absent basis as legacy instant sale; `FRUIT_REFUSED_GRADES` does not contain `A`; no
-   `isGradedLotId`/`gradedLotSaleGate` check exists in `sellPerennialFruitLot`. The inflated lot
-   therefore settles for cash — a refused grade is laundered. The new guard at
-   `postharvest.ts:549–552` only blocks `flower_grading` for non-flower lots and does not cover fruit.
-6. **Bypass F13:** `disposePerennialFruitLot` consumes the lot and posts 2,500¢ with no
-   `lienSaleGuard`. Donation (`community.ts#disposeRefusedLotForDonation`), processing
-   (`value-added-processing.ts#disposeRefusedLotForProcessing`) and forced sale
-   (`market-channels.ts#disposeRefusedLotForForcedSale`) all call it; a pledged refused lot is
-   destroyed while the pledge marker persists. `sell_perennial_fruit` and `removeBlock` **do** guard
-   the lien, so outlets disagree about the same truth.
-7. **Cold chain:** no lot reads cooler state or holding time at sale; a warm/long-held lot still
-   settles at book value (documented gap, not fabricating a discount).
-8. **NAV:** `scoring.ts#collectRawSums` adds every `lot.valueCents` including refused `sample` lots
-   (holding and forced 0.85 haircut), so a refused lot inflates NAV until paid disposal (F10).
+- **Grade**: `qualityFactor ≥ 0.85 → US No. 1`, `≥ 0.70 → US No. 2`, else `sample`.
+  `gradeFactor` 1.0 / 0.85 / 0.65. `unhaircutValueCents = round(quantityLb × 45 × gradeFactor)`.
+- **Lot value**: 40 ac age-4 pruned = `733,600 lb` at noise 1.0, value `33,012,000¢`; sample =
+  `14,040,000¢` at the clamp.
+- **Sale**: `priceCentsPerUnit = round(valueCents / quantity)` must be a positive safe integer
+  else `INVALID_SALE`; revenue = `lot.valueCents`; cash debit / `crop_sales` credit once;
+  `consumeInventoryQuantity` removes the lot.
+- **Refusal**: `sample` → `QUALITY_REFUSED` at every `sell_perennial_fruit` call. The paid exit is
+  `disposePerennialFruitLot` (2,500¢ `losses`/`cash`).
+- **Same truth in the outlets**: donation/processing/forced-sale all route a refused fruit lot to
+  `disposePerennialFruitLot`; `sell_direct`/`sell_spot` cannot price `apple` because it is absent
+  from `CROP_IDS`.
+- **Removal**: `salvageValueCents = structure.resaleValueCents` (worn basis); `navBasisCents =
+  fullResaleValueCents ?? resale`; `removalHaircutCents` disclosed; same-year establishment +
+  harvest charge zeroes salvage so establish→harvest→remove cannot refund capital.
 
-Positive regression (P2): a clean `US No.1` lot with no lien sells once at `lot.valueCents`, cash
-increases by exactly that amount, NAV inventory falls to zero.
-Negative regressions: N7 a `sample` lot → `QUALITY_REFUSED` at the fruit outlet and paid disposal
-(2,500¢) at the other three; N8 relabeling via `hydro_cooler` is expected to be refused with
-`NON_ORNAMENTAL_LOT`/`FRUIT_INSTANT_SALE_ONLY` but currently succeeds — the defining failing test for
-F1; N9 a pledged refused lot is expected to be refused with `SALE_REQUIRES_LIEN_RELEASE` at every
-outlet but currently disposes — the defining failing test for F13.
+## Refusal/valuation defects
+
+1. **C1 (High)**: `processHarvestLot` relabels a refused `sample` apple lot as grade `A`
+   (`postharvestProduceGrade` returns the line grade for a lot with no `storageQuality`) and
+   raises value by `valuePremiumPct` (18% wash/pack, 22% grader/sizer); the graded lot loses
+   `fruitSaleBasis`, and `isFruitInstantSaleBasis(undefined) === true`, so
+   `sell_perennial_fruit` settles it. The refusal is erased for one pass's cost.
+2. **C10 (Medium)**: a refused `sample` lot is not in `UNSOUND_LOT_GRADES` and carries no
+   `refusalReason`, so `refusedLotNavHaircutCents` does not haircut it and it stays at full book
+   value in NAV until disposal.
+3. **C16 (Medium)**: `donate` and `process_value_added_batch` call `disposePerennialFruitLot` for
+   a refused lot *before* `lotSettlementGuard`/`lienSaleStatusForLot`, so a pledged refused lot can
+   be destroyed without `SALE_REQUIRES_LIEN_RELEASE` (the forced-sale path checks first).
+4. **C12 (Low)**: fruit lots carry no cooler/`flowerQuality`/holding-time seam; `sell` always
+   settles book value with no time-based decay. This is disclosed in `FRUIT_INSTANT_SALE_BASIS`
+   (`saleBasis: 'instant-sale'`, `holdingWindow: 'none'`).
+
+## Gate verdict
+
+**Partially functional.** Grade → value → sale → cash and refusal → paid disposal are a single
+source of truth for the normal path, and removal uses the worn resale basis. The post-harvest
+relabel bypass, the par-valued refused lot and the unguarded disposal-on-lien path break the
+"valued and refused correctly" contract.

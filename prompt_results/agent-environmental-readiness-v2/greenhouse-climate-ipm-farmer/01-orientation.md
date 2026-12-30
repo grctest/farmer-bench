@@ -1,57 +1,37 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Question: does status expose the current mode, inside humidity, controller fault and energy rate?
+## Scope
 
-## What works
+Does status expose the current mode, inside humidity, controller fault and energy rate?
 
-- **source-verified** the climate seam on a field is read by
-  `greenhouseFor(state, fieldId)` (`src/farmbench/engine/greenhouse-climate.ts:65-67`) and
-  projected into the field observation by `observe-views` as a `greenhouse` block carrying
-  `humidityPct`, `mode`, `setpointC`, `targetHumidityPct`, `degreeHours`, `stickyCount`,
-  `beneficialReleases`, `diseaseFactor` and an `enablingTool`
-  (`src/farmbench/engine/observe-views.ts:3696-3718`; type in
-  `src/farmbench/engine/observe.ts:1355-1365`).
-- **source-verified** `manage_greenhouse action=status` returns mode, setpoint, humidity,
-  target humidity, degree-hours, sticky count, release count, the raw fault, and a
-  `nextTool` hint (`src/farmbench/tools/registry/greenhouse.ts:215-278`).
-- **source-verified** protected-structure energy rates are readable: the
-  `get_protected_structure_status` action publishes `PROTECTED_STRUCTURES` including
-  `energyCentsPerNight` (`src/farmbench/tools/registry/crop-animal-expansion.ts:234-249`;
-  profiles `src/farmbench/engine/protected-cultivation.ts:16-53`).
-- **source-verified** an active controller fault is surfaced as a high-severity alert with
-  `enablingTool: 'manage_greenhouse action=service'`
-  (`src/farmbench/engine/greenhouse-climate.ts:731-740`) and is included in the observation
-  tail (`src/farmbench/engine/observe-views.ts:5068`).
+## Design intent
 
-## Gaps
+`lat.md/crops.md#Greenhouse climate and IPM` presents an optional field-local seam with three modes, humidity drift, disease pressure, sticky-card scouting, beneficial releases and a mode-scaled nightly energy bill. `lat.md/tool-catalog.md#Crop and animal expansion` names `manage_greenhouse` as the exposed action. `lat.md/weather.md#Daily weather` and `#Field weather` supply the outside temperature and humidity driving the seam.
 
-- **No climate energy rate is exposed anywhere.** `CLIMATE_ENERGY_CENTS`
-  (`src/farmbench/engine/greenhouse-climate.ts:21-25`) is read only by
-  `advanceGreenhouseNight`; neither the status action nor the field observation publishes
-  the per-mode cost, the weather factor, or the effective cost for tonight. The structure
-  profile (900¢/night for a greenhouse) is a separate table that is not shown beside the mode
-  choice (and, per H2, is charged in addition to it).
-- **Three different disease factors for one quantity.** The field observation publishes the
-  bare stored-humidity curve (`greenhouseDiseaseFactor`, `observe-views.ts:3708-3711`), the
-  status action publishes the weather-blended `greenhouseDiseaseFactorForDay`
-  (`greenhouse.ts:238-242`), and settlement uses `greenhouseSettlementDiseaseFactor`
-  (weather-blended plus heat carry) (`agronomy.ts:1743-1750`). An agent cannot see the number
-  that actually prices its crop.
-- **Fault visibility is inconsistent.** The field observation block has no fault field; the
-  status action returns `climate.fault` verbatim even after its ordinal has passed
-  (`greenhouse.ts:234`) while alerts correctly use `activeFault`
-  (`greenhouse-climate.ts:731`). The observation's `enablingTool` ignores an active fault
-  and points at `action=climate` (`observe-views.ts:3712-3716`).
-- The humidity alert fires on stored humidity alone (`greenhouse-climate.ts:723`), so it can
-  miss a humid vented night whose effective humidity is above threshold, or fire when
-  venting would bring the effective value below it.
+## What works (source-verified)
 
-## Fix
+- `manage_greenhouse` is exposed through `src/farmbench/tools/registry/greenhouse.ts#greenhouseToolEntries` and registered by `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (order 110.1).
+- `manage_greenhouse action=status` returns `mode`, `humidityPct`, `targetHumidityPct`, `setpointC`, `degreeHours`, `stickyCount`, `beneficialReleases`, `fault`, `diseaseFactor`, `coveredAcres` and a `nextTool` hint.
+- `get_observation` publishes the per-field `greenhouse` block (`src/farmbench/engine/observe-views.ts:5762`) and merges `greenhouseAlerts(state)` into the alert tail (`observe-views.ts:7631`).
+- The observation block contains `mode`, `humidityPct`, `setpointC`, `targetHumidityPct`, `degreeHours`, `stickyCount`, `beneficialReleases`, `diseaseFactor` and `enablingTool`.
 
-- `src/farmbench/engine/greenhouse-climate.ts`: publish `effectiveEnergyCents`
-  (`CLIMATE_ENERGY_CENTS[mode] × greenhouseEnergyFactorForDay(...)`) and the mode cost table
-  through both `manage_greenhouse action=status` and the field observation.
-- Use `greenhouseSettlementDiseaseFactor` for the published `diseaseFactor` and label the
-  stored-humidity curve as advisory if it is kept.
-- Publish the fault through `activeFault` with its expiry consequence, and point
-  `enablingTool` at `manage_greenhouse action=service` while a fault is active.
+## What is broken or missing for an AI agent
+
+1. **No energy rate in the status surface** (Medium). `manage_greenhouse action=status` and the observation `greenhouse` block expose no `CLIMATE_ENERGY_CENTS` bill, no weather multiplier, and no expected nightly charge. `get_protected_structure_status` exposes only `PROTECTED_STRUCTURES.greenhouse.energyCentsPerNight` = 900¢/night — a number that stops applying once the climate seam is enabled (the flat charge is skipped). The agent cannot budget the heat mode (2,400¢ base; 4,800¢ actual on seed 1 day 1).
+2. **Fault is not in the observation field block** (Low). `fault` is exposed by `manage_greenhouse action=status` (and by `greenhouseAlerts`), but not in `get_observation`'s `fields[].greenhouse` object. The alert tail does carry it, so it is discoverable, but the read paths disagree.
+3. **Status is unavailable at the clock's Night phase** (Low). `manage_greenhouse` is declared `phase: 'M/A/E'`, so after the dispatcher leaves the clock at `night` the `status` action is rejected with `PHASE_NOT_ALLOWED` (`probe-mode-night.seed1.out`).
+
+## Runtime probe (seed 1)
+
+`probes/probe-orientation.seed1.ts` → `probes/probe-orientation.seed1.out`:
+
+- `manage_greenhouse action=status` before the seam: `{ fields: [], alerts: [] }`.
+- `build_protected_structure greenhouse` costs 6,000,000¢; `enable` succeeds; status then reports `mode: closed`, `humidityPct: 70`, `fault: null`, `diseaseFactor: 1`.
+- Status field keys: `fieldId, coveredAcres, mode, setpointC, humidityPct, targetHumidityPct, degreeHours, stickyCount, beneficialReleases, fault, diseaseFactor, nextTool` — **no energy rate**.
+- Observation `fields[].greenhouse` keys: no `fault` and no `energyRateCentsPerNight`.
+- `get_protected_structure_status` shows the flat profile value `profileEnergyCentsPerNight: 900`.
+
+## Verdict for this stage
+
+**Partial.** Mode, inside humidity and controller fault are observable; the mode-scaled energy rate is not observable through any field-status tool. Fix in [findings-and-fixes.md](findings-and-fixes.md) F4.
+

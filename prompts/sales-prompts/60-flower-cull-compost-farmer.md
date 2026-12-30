@@ -6,6 +6,7 @@ You are auditing FarmBench for agentic readiness under **one narrow sales/valuat
 
 Read all of the (non-test) `lat.md` doc files (only read these files; do not read the `plans/` folder docs, do not read the `deferred/` folder docs, do not read `lat.md/tests/**` or `lat.md/.cache/**`), plus the `README.md` in the root of the project. Focus especially on:
 
+- `lat.md/flowers.md` — ornamental flower enterprise: catalog identity and bunch units, repeat-cut lifecycle, quality/storage/postharvest, cooler capacity and enterprise budget, markets and settlement.
 - `lat.md/crops.md#Crops and soil#Yield and harvest` — where a cut lot is graded and where cull material is separated.
 - `lat.md/compliance-trade.md#Compliance and trade integrity#Food safety` — unsound-lot blocks and what may be donated, composted or discarded.
 - `lat.md/community-welfare.md#Community and welfare#Community standing#Food-bank donation outlet` — the donation outlet that must not accept unsound cull flowers.

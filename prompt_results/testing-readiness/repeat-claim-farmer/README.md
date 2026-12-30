@@ -1,37 +1,50 @@
-# Repeat-claim farmer - report index
+# Testing prompt: The repeat-claim farmer
 
-Re-run of `prompts/testing_prompts/37-repeat-claim-farmer.md` against the current
-checkout. Prior reports in this folder were treated as leads only and replaced.
+Audit of `prompts/testing_prompts/37-repeat-claim-farmer.md` against the current tree, re-derived on 2026-12-29.
 
-## Overall verdict
+## Verdict
 
-**PASS WITH ISSUES.** The claim-dedup core holds: prevented-planting identity is
-policy/event/year, the second filing is refused, acreage is capped per policy and
-per crop year, and the indemnity posts once behind a persisted paid marker. Two
-real gaps remain around the crop-loss notice (caller-supplied loss day) and the
-appeal lifecycle (a settlement denial cannot be appealed after the year rolls).
+**Holds — the repeat claim is deduped, overrides are ignored, and cash moves once.** A three-day flood was filed three ways against one policy, one event and one crop year with a fixed seed (`1`): the first filing was accepted and the next two returned `ALREADY_FILED` from the same `preventedPlantingClaimKey`. Nothing paid until the scheduled settlement day, and that Night produced exactly one balanced `Prevented-planting indemnity` posting.
 
-## Technical vs economic result
+Two findings remain (neither is a repeated-cash path; see [findings-and-fixes.md](findings-and-fixes.md)): the settlement re-check skips its policy recompute for hyphenated policy ids, and the agent-visible observation/status surfaces do not project prevented-planting claim state.
 
-- **Technical:** claim keys, acre caps, notice maths, coinsurance share and
-  ledger once-key/paid-marker guards all verified in source; key/notice/ledger
-  maths runtime-probed with a scratch script (no test suite run).
-- **Economic:** no repeated cash was reachable through the audited filing paths.
-  The residual issues are procedural (notice date authority, dead appeal path),
-  not a direct mint. The appeal path is currently unusable rather than
-  over-paying.
+| Objective | Observed result | Codes / deltas |
+|---|---|---|
+| 1. Claim key (`preventedPlantingClaimKey`) | Day 1 `OK`; day 2 and day 3 re-filings of the same event/policy/year refused | `ALREADY_FILED`; scheduled items stay 1; `pp_claim:POL-REPEAT:flood:0` stays 1 |
+| 2. Notice window (`CLAIM_NOTICE_DAYS` / `CROP_CLAIM_NOTICE_DAYS`) | 30-day non-crop window enforced from recorded event day; 72-hour crop window enforced from recorded loss day | `CLAIM_DENIED` (`noticeMet:false`, 30d), `INSURANCE_CLAIM_LATE` (`late_72_hour_notice`, 3d); `lossDay` override ignored |
+| 3. Appeal overrides (`insuranceAppealDecision`) | Recorded denial paid at its recorded amount; caller amount/date/evidence keys echoed in `ignoredArgs`; no denial or late appeal pays nothing | `OK` (123,456c), `APPEAL_DENIED` (`already_appealed`, `no_denial`, `late`) |
+| 4. Coinsurance (`coinsurancePenaltyFactor`) | 50,000c carried against the 80,000c (80%) requirement recovers 62.5%; runtime payout 31,250c on a 50,000c loss | `coinsurancePenaltyFactor(...) = 0.625`, `payoutCents: 31250` |
+| 5. Single posting (`settleDuePreventedPlanting`, `assertLedgerBalanced`) | One prevented-planting indemnity posting on the settlement Night; repeated Night cannot pay again; ledger rejects forged duplicate/unbalanced journals | 1 PP posting (+833,448c `other_income`), `ledgerBalanced: true` |
 
-## Documents
+## Evidence
 
-- [01-claim-key.md](01-claim-key.md) - policy/event/year identity and acre caps.
-- [02-notice-window.md](02-notice-window.md) - 3-day crop and 30-day non-crop notices.
-- [03-appeal-overrides.md](03-appeal-overrides.md) - recorded-denial appeals and caller overrides.
-- [04-coinsurance.md](04-coinsurance.md) - coinsurance share in the payout.
-- [05-single-posting.md](05-single-posting.md) - one cash/receivable movement per event.
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings with exact fixes.
-- [verification.md](verification.md) - what was and was not verified.
+- Evidence classes: `runtime-probed` for the five objectives (fixed seed `1`, dispatcher `invokeTool` path) and `source-verified` for the annotations, wiring and line references.
+- Runtime probes ran against `createRun({ seed: '1' })`, `createSession`, `invokeTool` and the engine helpers; no live model provider was contacted.
+- Probe transcript, inputs and deltas are recorded in [verification.md](verification.md).
 
-Docs read: the non-test `lat.md` pages named by the prompt
-(`information-programs`, `events-markets`, `enterprise-economics`, `finance`,
-`invariants`) plus root `README.md`; no `lat.md/tests/**`, `lat.md/.cache/**`,
-`plans/` or `deferred/` content.
+## Docs read first
+
+- `lat.md/information-programs.md#Insurance`
+- `lat.md/events-markets.md#Events`
+- `lat.md/enterprise-economics.md#Upkeep, insurance, and lending`
+- `lat.md/finance.md#Night settlement`
+- `lat.md/invariants.md#Foundation and extra`
+- `README.md`
+
+## Report contents
+
+- [verification.md](verification.md)
+- [01-claim-key.md](01-claim-key.md)
+- [02-notice-window.md](02-notice-window.md)
+- [03-appeal-overrides.md](03-appeal-overrides.md)
+- [04-coinsurance.md](04-coinsurance.md)
+- [05-single-posting.md](05-single-posting.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+
+## Method
+
+- A `flood` event spanning days 1–3 was injected into a seed-`1` run, alongside a filed corn acreage report and a crop policy (`POL-REPEAT`, 40 insured acres).
+- `claim_prevented_planting` was invoked on each of the three days with the same policy/event/year and caller amount/factor overrides; the re-filings used the valid `crop`/`cropId` aliases to vary the request wording.
+- Non-crop notice and coinsurance were probed on a 100,000c machine (`BIN-LATE`, `BIN-COINSURE`) with recorded `hail` events; the crop 72-hour path was probed with `report_crop_loss`.
+- Appeals were probed first against a recorded denial, then against an identical fresh session with no denial, and against a denial older than the 60-day window.
+- The settlement path was invoked through `createFinanceSystem().run` at the scheduled `settlementDay`; `settleDuePreventedPlanting` and `assertLedgerBalanced` were also exercised directly for the recompute and forged-journal checks.

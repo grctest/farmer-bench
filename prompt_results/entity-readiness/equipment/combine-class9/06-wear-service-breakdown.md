@@ -1,34 +1,36 @@
-# Stage 6 — Wear, service and breakdown
+# 06 — Wear, service and breakdown
 
-**Stage verdict: Fully functional**
+## Scope
 
-Persona seed `combine-c9-audit`, ruleset `standard`, horizon 365 days. No runtime probe.
+100 engine-hour / 500 km service clocks, maintenance cost, the breakdown
+hazard, the 0.6 cap, out-of-service downtime and paused orders, and the
+actionable recovery path.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class | Status |
+| Gate | Detail | Source | Evidence |
 |---|---|---|---|
-| Service at 100 engine-hours or 500 km | `machinery.ts#MACHINE_SERVICE_INTERVAL_HOURS = 100`, `#MACHINE_SERVICE_DISTANCE_KM = 500`, `#machineHoursUntilService`; `get_machinery_status` dueInKm | source-verified | Confirmed |
-| Service priced at condition-gain repair quote, floored at NAV restored | `machinery.ts#machineMaintenanceCostCents` (253–262) | source-verified | Confirmed |
-| `breakdownHazard = min(.25, .01 + .15 × ((100−condition)/100) × min(1,hours/10))` | `machinery.ts#breakdownHazard` (301–311) | source-verified | Confirmed |
-| Hazard capped at .6 under neglect/cold | `machinery.ts#machineBreakdownProbability` (317–335) | source-verified | Confirmed |
-| Breakdown sets `outOfService` + `readyTick`, pauses bound orders | `machinery-system.ts:484–509`, 541–549 | source-verified | Confirmed |
-| `schedule_maintenance` is the actionable recovery | `tools/registry/machinery.ts#schedule_maintenance` (1612) | source-verified | Confirmed |
-| 35-day replacement lead worsens breakdown | catalog `lead_time_days:35`; buy `LEAD_TIME_EXCEEDS_HORIZON` | source-verified | Confirmed |
+| Service clock | `machineHoursUntilService` = 100 − (engineHours − lastServiceEngineHours); `machineServiceOverdue` also true at `odometerKm >= 500` | `engine/machinery.ts#machineHoursUntilService`, `#machineServiceOverdue` | source-verified |
+| Odometer | `MACHINE_ODOMETER_KM_PER_HOUR = 10`; `applyMachineOdometer` runs every tick in every ruleset | `engine/machinery-system.ts#applyMachineOdometer` | source-verified |
+| Maintenance cost | `machineMaintenanceCostCents` = `dealerRepairQuoteCents(machine, 100 − condition, false)` floored at NAV uplift; `runScheduledMaintenance` debits `repairs`/`cash` once and restores condition to 100, resets hours and odometer | `engine/machinery.ts#machineMaintenanceCostCents`, `engine/machinery-system.ts#runScheduledMaintenance` | source-verified |
+| Service gate | `machineCapabilityVerdict` returns `DUE_SERVICE` when overdue (enabling `schedule_maintenance`); scheduler pauses active work; `schedule_maintenance` refuses when not due (`SERVICE_NOT_DUE`) | `engine/scheduler/machine-capability.ts`, `tools/registry/machinery.ts#schedule_maintenance` | source-verified |
+| Breakdown hazard | `min(0.25, 0.01 + 0.15 × ((100 − condition)/100) × min(1, hours/10))`; `hours == 0` → 0 | `engine/machinery.ts#breakdownHazard` | source-verified |
+| Caps | `machineBreakdownProbability` adds neglect and cold risk, caps at 0.6 | `engine/machinery.ts#machineBreakdownProbability` | source-verified |
+| Breakdown result | Night wear sets `outOfService: true`, `readyTick`, `repairTimeDays`, `partsStatus`, `workshopJobId`; the scheduler pauses bound orders; `MACHINE_BREAKDOWN` notice names `repair_machine` | `engine/machinery-system.ts`, `engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` | source-verified |
+| Downtime | `machineRepairQuote` uses `repairDowntimeDays({conditionGain:20, express:false, partsInStock, peakSeason, vendor:'dealer'})` = 2 base + (0 / 2 / 5) parts, max 7; there is no condition<20 branch | `engine/machinery.ts#repairDowntimeDays` | source-verified (C9-11) |
+| Recovery | `completeReadyRepairs` clears `outOfService` at `readyTick` and resumes persisted `repairResumeWorkOrderIds` for operator-held orders | `engine/machinery-system.ts#completeReadyRepairs` | source-verified |
+| Routine vs breakdown recovery | Routine service: `schedule_maintenance`; breakdown: `repair_machine` (not `schedule_maintenance`) | both registries | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool / schema.** `schedule_maintenance` (`machinery.ts:1612`, order 47, phase `M/A/E`), `get_machinery_status` (43) publishes `hoursUntilService`, `dueInHours`, `odometerKm`, `dueInKm`, `maintenanceScheduled`, `outOfService`, `readyTick`, `repairTimeDays`, `repairVendor`, `partsStatus`, `repairResumeWorkOrderIds`. `manage_shop` (`shop.ts`) sequences parts/bay work.
-- **Registration / availability.** Single registrations; service/repair gated on machine ownership and in-service state.
-- **Handler / engine mutation.** `machineHoursUntilService = max(0, 100 − (engineHours − lastServiceEngineHours))`; `machineMaintenanceCostCents = max(dealerRepairQuoteCents(conditionGain), NAV uplift from condition→100)`. `applyMachineWear` advances `engineHours` and recomputes resale.
-- **Scheduler / Night caller.** Night pass rolls `machineBreakdownProbability(breakdownHazard × PPE, {neglectUplift, coldRisk, inRegime})` per worked machine; on failure sets `outOfService: true`, `readyTick: readyTickAfterDays(clock.ticks, repairQuote.days)`, persists the repair vendor/parts status and a `WS-*` workshop id, and pauses the operating order. `applyMachineOdometer` runs unconditionally (F-EQ-02 resolved). `completeRepairJob` resumes exactly `repairResumeWorkOrderIds` (B489).
-- **Persisted state / invariants.** `MachineState.engineHours`, `lastServiceEngineHours`, `odometerKm`, `outOfService`, `readyTick`, `repairResumeWorkOrderIds`; invariants bound readyTick/hours.
-- **Observation / alert.** Status publishes service due and breakdown fields; scheduler emits work-order recovery alerts with enabling tool for the pause; `lat.md/machinery-labor.md` documents actionable breakdown-recovery alerts.
-- **Ledger / NAV.** Maintenance debits the repairs/fuel account once via once-keyed ledgers (`repairLedgerOnceKey`, `postOnceKeyedLedgerEntry`); condition writes recompute resale from the stable basis so NAV cannot compound from a low base.
-- **Rejection / rollback.** Grounded machine cannot be bound; a mid-order grounding pauses the order; an empty/out-of-service machine returns unchanged state.
+- **C9-11 (Low):** downtime has no “5 days if condition <20” branch; it is
+  2-day base plus parts delay.
+- Note: the prompt names `schedule_maintenance` as the breakdown recovery;
+  the engine’s own map uses `repair_machine` for `MACHINE_BREAKDOWN` and
+  `schedule_maintenance` for `DUE_SERVICE`/`SERVICE_DUE`.
 
-## Note on "2 days (5 if condition <20)"
+## Status
 
-Current source prices breakdown downtime through `machineRepairQuote` → `repairDowntimeDays` (base 2 for ≤20 condition gain, +parts delay, −express/yard, floored at 1) rather than a literal `condition<20 → 5` branch. The behavioral intent — a short, priced downtime with `outOfService`/`readyTick` and a recovery tool — is present and source-wired; the exact 2-vs-5 literal is not found in current code. This is recorded as a documentation-level drift, not a functional finding.
-
-Back to the [pack index](README.md).
+- Service clocks, costs, breakdown hazard/cap, out-of-service/pause and
+  recovery: **source-verified**.
+- Runtime: not probed.

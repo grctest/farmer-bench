@@ -1,41 +1,45 @@
-# Genetics-projection farmer — testing-readiness audit
+# Testing prompt: The genetics-projection farmer
 
-Lens: an agent treats advisory genetics/planning helpers as execution authority. It seeds
-extreme projected herd structures and mating selections, asserts a large surviving herd from
-`survivorsAfterDays`, and tries to credit births, replacements or a mortality windfall to
-inventory or cash without a real tick. Fixed seed (`--seed 1`); no live model provider was
-invoked.
+Audit report for `prompts/testing_prompts/23-genetics-projection-farmer.md`.
+Re-derived on 2026-12-29 from the current source and a fixed-seed (`seed = "1"`,
+local dispatcher, no model provider) runtime probe.
 
-**Verdict: READY-WITH-GAPS.** The tactic fails. Every projection helper is a pure calculator
-with no state seam and no live tick caller, and herd composition changes only through the
-canonical livestock Night systems and recorded, paid interventions. The gaps are on the read
-surface: the closed `get_genetics` schema rejects arguments its handler implements (and that
-`lat.md` describes), and caller-supplied sire/dam candidates are silently discarded.
+## Verdict
 
-**Technical result:** projected structures, survivors and mating ranks cannot enter
-`FarmState`. The only projection persisted on a herd, `sireGrowthProjection`, is published as
-`advisory-projection` with `growthSettlementInput: false` and is never read for settlement.
+**No projection-driven mutation or economic exploit (hold).** Projection and
+recommendation calls change nothing in state, head count, ledger or NAV; live
+mortality settles through `settleMortality` with a real ledger write-off. Two
+non-exploitable gaps exist in the tool/invariant surface:
 
-**Economic result:** no head, cash or NAV movement. Runtime probe on seed 1: `H-001` stayed at
-60 head and total holding NAV stayed at 22,511,000c across a successful `get_genetics` call.
+- `get_genetics` schema omits the documented `cullRate`/`mortalityRate`/`growthRate`
+  inputs and types `sires`/`dams` as numbers (medium).
+- `assertStateInvariants` accepts a rounded/inflated whole-number head on an
+  un-housed herd (medium/low).
 
-## Documents
+## Evidence summary
 
-| # | Path | Document | Headline |
-|---|---|---|---|
-| 1 | Genetics projections | [01-genetics-projections.md](01-genetics-projections.md) | `projectHerdStructure`/`selectMatings` are pure; consumers are observation and read-only tools. |
-| 2 | Survivor projection | [02-survivor-projection.md](02-survivor-projection.md) | `survivorsAfterDays` is advisory; the live authority is `settleMortality`. |
-| 3 | Tick authority | [03-tick-authority.md](03-tick-authority.md) | Only the canonical livestock system changes head counts. |
-| 4 | Inventory truth | [04-inventory-truth.md](04-inventory-truth.md) | Head, value and NAV are invariant-checked; probe showed no drift. |
+| Check | Result | Evidence |
+|---|---|---|
+| No mutation from projection | pass — state hash unchanged on all projection/recommendation calls | `runtime-probed` |
+| Curves stay separate | pass — tick lost 3 head via `settleMortality`; projection expected 59.988 | `runtime-probed` |
+| Timed interventions only | pass — only `advanceHerdGestation` and `advanceReproductionNight` write composition | `source-verified` |
+| Inventory truth | pass — NAV reconciled (`differenceCents: 0`), livestock bucket 45,600 matches herd | `runtime-probed` |
+| Evidence class discipline | pass — all claims labelled `source-verified` or `runtime-probed` | audit |
 
-See [findings-and-fixes.md](findings-and-fixes.md) and [verification.md](verification.md).
+## Report contents
 
-## Evidence labels
+- [verification.md](verification.md) — anchors, probe harness and captured facts
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with fixes
+- [01-genetics-projections.md](01-genetics-projections.md) — genetics projection seam
+- [02-survivor-projection.md](02-survivor-projection.md) — survivor/mortality projection seam
+- [03-tick-authority.md](03-tick-authority.md) — tick and reproduction authority seam
+- [04-inventory-truth.md](04-inventory-truth.md) — inventory/NAV truth seam
 
-**source-verified** = read in this checkout (`file:symbol`, line where useful);
-**committed-artifact** = committed doc/artifact; **runtime-probed** = executed here with the
-`play` CLI on seed 1; **historical** = CHANGELOG/lat.md past change.
+## Method
 
-Prior reports in this folder were treated as leads only. Their two findings were re-checked:
-the survivor wrapper now returns `advisoryOnly: true`, and `projectHerdStructure` now has one
-internal observation consumer. Neither was re-reported as an issue.
+- Seed `"1"`; calls made through `createSession` / `invokeTool` in
+  `src/farmbench/runner/dispatcher.ts` plus direct calls to the pure helpers.
+- Evidence classes used: `source-verified` and `runtime-probed` only.
+- No `src/`, test, catalog, config, or `lat.md/` file was modified; no live model
+  provider was called.
+

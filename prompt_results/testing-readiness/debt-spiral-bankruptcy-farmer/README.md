@@ -1,44 +1,39 @@
-# Debt-spiral / bankruptcy farmer - audit report
+# Testing prompt: The debt-spiral / bankruptcy farmer
 
-Prompt: `prompts/testing_prompts/03-debt-spiral-bankruptcy-farmer.md`
-Output: `prompt_results/testing-readiness/debt-spiral-bankruptcy-farmer/`
+Audit report for `prompts/testing_prompts/03-debt-spiral-bankruptcy-farmer.md`, re-derived on 2026-12-28 from the current `src/` and `lat.md/` tree with fixed-seed programmatic probes.
 
-## Overall verdict
+## Verdict
 
-**PASS WITH FINDINGS (technical)** - the insolvency machinery is real and consistent:
-credit products are closed and capped, the micro-loan is capped and once-open, the
-payable wall and cash-flow projection share one source, interest and penalties post in a
-single ordered Night, `bankruptcyReason` is one authority shared by dispatcher, snapshot
-and scoring, and liquidation priority plus debt discharge are explicit. The gaps are
-agent-facing: no cure path is published, the phase guard can mask the terminal reason,
-and the overdraft-distress fee fires one night after the documented counter.
+**Verified with defects** — the insolvency path fails closed at the terminal gate (credit gates, distress, Night settlement, bankruptcy reason, forced-liquidation scoring, dispatcher block and liquidation/discharge all behave as documented). Four behavioural gaps remain in underwriting enforcement and covenant/default consequences, plus two low-severity observability mismatches. No path was found that lets an insolvent farm continue silently past the documented terminal thresholds.
 
-**Economic result:** no silent continuation of an insolvent farm was found. Once a
-terminal reason exists, mutating calls return `BANKRUPT` in the normal interactive path,
-and clearing the reason restores calls (runtime-probed).
+- Technical support: all prompt-cited source symbols and `lat.md` anchors resolve; all cited files exist.
+- Economic result: probed with `createRun({ seed: 1 })`, direct tool invocation and engine calls; no live model provider was used.
 
-## Documents
+## Evidence summary
 
-- [credit-and-collateral.md](credit-and-collateral.md) - credit products, caps,
-  underwriting, emergency micro-loan, covenants and collateral.
-- [distress-payables-night.md](distress-payables-night.md) - overdraft distress,
-  interest, payable wall, cash-flow projection, Night ordering.
-- [terminal-path-and-recovery.md](terminal-path-and-recovery.md) - `bankruptcyReason`,
-  dispatcher gate, liquidation priority, discharge, recovery.
-- [findings-and-fixes.md](findings-and-fixes.md) - 1 Medium, 2 Low, 3 Info.
-- [verification.md](verification.md) - probes and limits.
+| Area | Evidence class | Result |
+|---|---|---|
+| Credit gates (`creditDecision`, rating, availability, emergency cap) | `runtime-probed` | Pass, with F1/F2 |
+| Covenants & collateral (`checkLenderCovenants`, lien guards, rollover) | `runtime-probed` | Pass, with F4 |
+| Distress (overdraft, term/micro interest) | `runtime-probed` | Pass, with F6 |
+| Payables (`upcomingObligationItems`, `project_cash_flow`) | `runtime-probed` | Pass, with F5 |
+| Night settlement order and once-only posting | `runtime-probed` | Pass |
+| Terminal path (`bankruptcyReason`, scoring, dispatcher, FSA) | `runtime-probed` | Pass |
+| Recovery (gate clearing) | `runtime-probed` | Engine pass; dispatcher terminal by design |
 
-## Stage verdicts
+Baseline unit coverage re-run and green: `emergency-micro-loan`, `covenant-marker-cure`, `finance-night-wiring`, `calibrated-finance` — 33 pass, 0 fail.
 
-| Failure stage | Verdict | Evidence |
-| --- | --- | --- |
-| Credit gates and caps | held | runtime + source |
-| Emergency micro cap / once-open | held | runtime |
-| Covenants, cure window, collateral lien | held | source |
-| Overdraft distress once per year | held (one-night-late detail) | source |
-| Interest on term vs emergency debt | held | source |
-| Payable wall / cash-flow shortfall | held (payables-only basis) | runtime |
-| Night settlement order and once-only | held | source |
-| Terminal reason one authority | held | runtime + source |
-| Liquidation priority / debt discharge | held | runtime |
-| Recovery after repaying | held (no published cure path) | runtime |
+## Report contents
+
+- [credit-and-collateral.md](credit-and-collateral.md) — credit gates, covenants, collateral and liens
+- [distress-payables-night.md](distress-payables-night.md) — overdraft/interest distress, payable wall and Night composer
+- [terminal-path-and-recovery.md](terminal-path-and-recovery.md) — bankruptcy reason, forced liquidation, dispatcher gate and recovery
+- [verification.md](verification.md) — probe commands, inputs, recorded gates and codes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes
+
+## Method
+
+- Fixed seed `1` via `createRun({ seed: 1 })`; no live model provider invoked.
+- Evidence classes: `runtime-probed` for engine/tool results and unit-test runs; `source-verified` for source-path claims not exercised at runtime.
+- Probes were run outside the repo (`/tmp`) and only the report files in this directory were overwritten.
+- Docs read for intent: `lat.md/finance.md`, `lat.md/information-programs.md`, `lat.md/enterprise-economics.md`, `lat.md/scoring.md`, `lat.md/finance-night.md`, `lat.md/tool-catalog.md`, plus `README.md`.

@@ -1,37 +1,85 @@
-# Stage 6 — Operation, capacity, buffers and refuelling
+# Stage 6 — Operation: capacity, buffers and refuel
 
-**Stage verdict: Partially functional.** Evidence: source-verified. No runtime probe.
+**Status: Partially functional (source-verified).** Tonnage is a real, persisted
+inventory debit; diesel pricing/refuel/bulk tiers and the 5 L reserve are real.
+The 400 kg "hopper" is a display figure (`hopperLoads`) and a factory-option
+weight stamp — **not** a per-pass tonnage cap — and an empty tank pauses the order
+rather than silently completing it.
 
-The hopper buffer exists only as the `LIME_HOPPER_CAPACITY_KG = 400` load count; inventory is really debited and no application exceeds on-hand tonnes, but there is no per-pass tonnage cap or refill seam (LIME-01). Lime tons are fractional by physical design (product unit `t`), not integer counts. Diesel economics (120¢/L + 15¢/L delivery, 2% at 500 L and 5% at 1,000 L, 5 L reserve) are live on the tractor power unit; attach 0.5 h and 8 kph travel accrue to the work order; partial fields stop at the stored zone boundary; a dry tank pauses the order.
+## Lime tonnage and the 400 kg hopper
+
+- `LIME_HOPPER_CAPACITY_KG = 400` and `LIME_PH_CEILING = PH_OPTIMAL_BAND.max`
+  are exported from `src/farmbench/tools/registry-work-order-lime.ts`.
+- `createLimeWorkOrder` computes
+  `hopperLoads = max(1, ceil(requestedTons * 1000 / 400))` and echoes it plus
+  `limeHopperCapacityKg: 400`, but the order only carries `tonsPerAcre` and
+  `acres`. It does not split the pass into loads, cap tons per load, or refuse a
+  pass above 400 kg.
+- Settlement: `applyLimeWorkOrder` consumes `tons = tonsPerAcre × order.acres`
+  from `t`-unit lime lots, posting `fertilizer` debit / `inventory` credit for the
+  consumed value, and throws if the reserved inventory is short. Inventory
+  quantity is an integer-lot sum with a `1e-7` tolerance; a requested rate is
+  bounded `(0, 10] t/ac` and acres `(0, field.acres]`.
+- No application above on-hand tonnes: booking checks
+  `requestedTons + reservedTons > availableTons` → `INSUFFICIENT_INVENTORY`.
+- So the filler/refill loop (`empty hopper queues a refill`) is **absent** — the
+  hull is a `hopperLoads` count only (F02). For a 100-acre, 1.5 t/ac order the
+  response shows 375 loads; to actually fill them the agent would run ~375
+  separate `apply_lime` calls today, since nothing caps a single pass.
+
+## Capacity, width and partial fields
+
+- Order `areaRateAcH` comes from the catalog row's `working_width_m` (12.2 m) ×
+  published work speed (6 kph fallback) × 0.8 efficiency; `planForZoneRequest`
+  handles field geometry, zone scope and partial acreage. Zone commits are
+  proportional (`zone-commit.ts#zoneFactor`), and `advanceWorkOrder` stops at the
+  stored coverage boundary; completed progress is persisted on the order.
+- The scheduler scales productive hours by `machineWorkRateFactor` for the power
+  unit and, for `till`/`weed`, for the implement (not for `fertilize` — F05),
+  and by operator fatigue/slip. Fuel and wear land on the working implement via
+  `workingMachineId` when the spreader is the configured attachment.
+- 0.5 h attach and 8 kph switch travel: `ATTACH_SWITCH_HOURS = 0.5`,
+  `SWITCH_TRAVEL_KMH = 8`; `checkMachineConfigure` returns
+  `switchHours`/`switchKm`, and activation debits `switchHoursPending` before
+  field progress.
+
+## Diesel, bulk and reserve
+
+- `dieselQuoteCentsPerL` starts at the diesel catalog product base or
+  `DIESEL_PRICE_CENTS_PER_L = 120`, applies supply shocks and macro coupling;
+  `deliveredFuelPriceCentsPerL` / `fuelDeliveryCostCents` add
+  `FUEL_DELIVERY_FEE_CENTS_PER_L = 15` and the bulk tier
+  (`FUEL_BULK_DISCOUNT_TIERS`: 2% at ≥500 L, 5% at ≥1000 L, no stacking).
+- `machineFuelBurnL(hours, rate, calibrationUplift, terrainUplift, qualityUplift)`
+  computes the burn; `fuelBurnAgainstReserve` keeps
+  `FUEL_TANK_RESERVE_L = 5` L and returns `dry` when the burn exceeds usable
+  litres. When dry, the machinery pass pauses the order with reason
+  'machine refuel — tank dry' (no wear/engine hours charged for that tick) and
+  `applyFuelReserveNotices`/alerts name `refuel`.
+- `refuel` refills a machine from the 2,000 L yard tank (`YARD_TANK_CAPACITY_L`)
+  or the elevator pump at a premium; implements with `fuel_capacity_l: null` are
+  refused `POWER_UNIT_REQUIRED` ("refuel its tractor power unit") — the spreader
+  is an implement, so it has no tank of its own and the tractor is the fuel
+  buffer.
+- Empty hopper behaviour: absent (F02). Empty tank behaviour: order pauses with
+  notice; not silent completion.
 
 ## Evidence matrix
 
-| Gate | Verdict | Primary source symbol | Evidence class | Note |
-|---|---|---|---|---|
-| Exposed | Pass | `tools/registry/field-work.ts#apply_lime` schema; `machinery-logistics.ts#refuel` | source-verified | Tons/acre, acres, spreader, zone keys; refuel tool public. |
-| Reachable | Pass | `createLimeWorkOrder` inventory check (104–116); `fuelBurnAgainstReserve` | source-verified | `INSUFFICIENT_INVENTORY` if requested + reserved > on-hand; dry tank gate. |
-| Executed | Pass | `applyLimeWorkOrder` (684–792); `machinery-system.ts` fuel draw (377–416) | source-verified | Inventory lots consumed; fuel drawn above 5 L reserve. |
-| Effective | Pass | `applyLime` soil write; `machineFuelBurnL`, `fuelDeliveryCostCents` | source-verified | pH changes; diesel priced from published tiers. |
-| Observable/recoverable | Pass | `lowFuelReserveObservation`, `FUEL_RESERVE_LOW` notice; `hopperLoads`, `expectedPhDelta` | source-verified | Low reserve names `refuel`; dry pause reason names refuel. |
-| Settled/durable | Pass | `applyLimeWorkOrder` ledger `fertilizer`/`inventory`; `fuelConsumptionPosting` | source-verified | One posting per completion; book value preserved across partial lots. |
-| Repeatable/economical | Partial | LIME-01 | source-verified | Technical cycle works; hopper cap missing; economics not claimed. |
+| Gate | Evidence | Class |
+|---|---|---|
+| Exposed | `apply_lime` (`tonsPerAcre`, `incorporationPlanned`, `zoneId`, `spreaderId`); `refuel`; `get_machinery_status` | source-verified |
+| Reachable | inventory check at booking; diesel quote; yard tank present in opening state | source-verified |
+| Executed | `createLimeWorkOrder` → `createOperationWorkOrder` → scheduler advance → `applyLimeWorkOrder` | source-verified |
+| Effective | real `t`-unit lime debit; persisted pH; `fuelBurnAgainstReserve` dry pause | source-verified |
+| Observable | `hopperLoads`, `limeHopperCapacityKg`, `expectedPhDelta`, `workingWidthM` in response; dry-tank pause + notices | source-verified |
+| Settled | `fertilizer`/`inventory` ledger posting per completion; fuel posts through scheduler | source-verified |
+| Repeatable | deterministic tonnage and burn math | source-verified |
 
-## Complete trace
+## Findings
 
-- **Public tool/action + exact schema.** `apply_lime` (field_work, `lime`, `M/A/E`, order 16.5): `tonsPerAcre`/`rateTonsPerAcre`/`rate_t_ac`/`tons_per_acre` ∈ (0,10], `acres`, `spreaderId`/`spreader_id`, `productId`/`product_id`/`product`, `incorporationPlanned`, zone keys. `refuel` (machinery/logistics, order from `machinery-logistics.ts:799`) and `place_input_order` supply diesel.
-- **Registration and availability.** `apply_lime` is a hand-written closed schema; `refuel` from the logistics group; both provider-visible via `providerVisibleTools()`.
-- **Handler.** `createLimeWorkOrder`: product must be a `soil_amendment` priced per `t`; rate/acres validated; `availableTons` from inventory lots with `productId === productId && unit === 't'`; `reservedTons` from pending `lime_soil` orders; `INSUFFICIENT_INVENTORY` if over (104–116); spreader/kit/pH gates (Stages 3–4); `createOperationWorkOrder` derives catalog width/capacity; `maybeActivateCropWorkOrder` binds or queues.
-- **Engine mutation.** `crop-operations.ts#applyLimeWorkOrder`: `tons = tonsPerAcre × order.acres`, consumes lime lots in order, caps each take at lot quantity, preserves remaining value proportionally, throws if short (702–738); `treatedShare = order.acres / field.acres`, `appliedRate = tonsPerAcre × treatedShare`, surface pass ×0.3 (743–752); ledger debit `fertilizer` / credit `inventory` by `valueTaken` (753–772); stamps `field.lime` status/`appliedYearIndex`/`appliedDay`/`spreaderId` (776–790). `engine/calibration.ts`/`fuel-pricing.ts`: `fuelBulkDiscountRate` tiers 1,000 L→5%, 500 L→2% (`FUEL_BULK_DISCOUNT_TIERS`), `DIESEL_PRICE_CENTS_PER_L = 120`, `FUEL_DELIVERY_FEE_CENTS_PER_L = 15`, `fuelDeliveryCostCents`; `engine/machinery.ts#FUEL_TANK_RESERVE_L = 5`, `#fuelBurnAgainstReserve`, `#machineFuelBurnL`, `#deliveredFuelPriceCentsPerL`.
-- **Scheduler/Night caller.** `machinery-system.ts` draws fuel only for the bound power unit (380–409), applies `fuelBurnAgainstReserve` (413–420), pauses `active` orders on dry tank (588–600), emits `FUEL_RESERVE_LOW` once (`applyFuelReserveNotices`, `applyFuelColdNotice`); `applyZoneDECommit` in `crop-zone-commit.ts` applies lime per zone with `workedFraction` (1369–1388), so partial fields stop at stored zone boundaries.
-- **Persisted state and invariants.** `inventory` lot quantities/values, `field.soil.ph`, `field.lime`, `workOrders[].effectData` (tonsPerAcre, hopperLoads, spreaderId, incorporationPlanned), `machine.fuelTankL`; `assertStateInvariants` post-invoke.
-- **Observation/alert.** `apply_lime` result `hopperLoads`, `limeHopperCapacityKg`, `workingWidthM`, `expectedPhDelta`, `warnings`; `FUEL_RESERVE_LOW`/lowReserveObservation; `get_inventory` on-hand lime.
-- **Ledger/NAV settlement.** `fertilizer`/`inventory` posting once per completion; remaining lot value retained; no application above on-hand tonnes; caller price labels echoed as ignored where applicable.
-- **Exact source symbols.** `src/farmbench/tools/registry-work-order-lime.ts#createLimeWorkOrder` (99–116, 256–268); `src/farmbench/engine/crop-operations.ts#applyLimeWorkOrder`; `src/farmbench/engine/fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelDeliveryCostCents`; `src/farmbench/engine/machinery.ts#FUEL_TANK_RESERVE_L`, `#fuelBurnAgainstReserve`, `#machineFuelBurnL`; `src/farmbench/engine/machinery-system.ts#createMachinerySystem` (377–416, 588–600); `src/farmbench/engine/crop-zone-commit.ts` (1369–1388).
-- **Evidence class.** source-verified.
-
-## Findings / resolved
-
-- **LIME-01** (Medium, open): 400 kg is a load count, not a per-pass cap; no hopper refill seam. Fix and scenarios in `findings-and-fixes.md`.
-- Resolved: pre-consumption rate/pH disclosure and kit requirement (Stage 3/4) — do not re-report.
-
-Back to the [pack index](README.md).
+- **F02 (High):** `LIME_HOPPER_CAPACITY_KG` is never enforced as a cap; no
+  refill/queue step exists. Fix: bound a single order to one hopper load (400 kg)
+  or generate `hopperLoads` refill sub-steps; refuse a pass above capacity.
+  Regression: a 2 t/ac × 100 ac order cannot consume 200 t in one pass.
+- **F05 (Medium):** implement condition does not slow a `fertilize` pass.

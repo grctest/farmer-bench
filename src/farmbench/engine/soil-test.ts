@@ -453,6 +453,29 @@ export function soilTestResultAvailable(
   );
 }
 
+/**
+ * Latest result-available soil test by availability date. One shared selector
+ * so `get_soil_report`, harvest settlement and observation agree on which
+ * retest clears a stale-lime stamp (a test sampled before lime but available
+ * after it counts as a retest everywhere).
+ */
+export function latestAvailableSoilTest(
+  tests: readonly SoilTestRecord[] | undefined,
+  clock: SimClock,
+): SoilTestRecord | undefined {
+  let latest: SoilTestRecord | undefined;
+  let latestOrdinal = Number.NEGATIVE_INFINITY;
+  for (const test of tests ?? []) {
+    if (!soilTestResultAvailable(test, clock)) continue;
+    const ordinal = toAbsoluteRunDay(test.availableAt);
+    if (ordinal >= latestOrdinal) {
+      latest = test;
+      latestOrdinal = ordinal;
+    }
+  }
+  return latest;
+}
+
 /** Finds a filed, result-available soil test sampled in the requested year. */
 export function filedSoilTestForYear(
   tests: readonly SoilTestRecord[] | undefined,

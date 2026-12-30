@@ -1,39 +1,75 @@
-# The mechanical weeder (`mechanical_weeder`) — entity readiness audit
+# Mechanical weeder — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional.**
+Source-first audit of the single catalog entity `mechanical_weeder` for
+`prompts/plan-prompt/equipment-25-mechanical-weeder.md`. Re-derived from current
+source on 2026-12-29; no runtime probe was executed.
 
-| Result | Summary |
+## Recorded probe configuration (not executed)
+
+| Field | Value |
 |---|---|
-| Technical support | Substantial: catalog identity, cash/lease/used acquisition, `weed` work-order binding, weather/condition wear, fuel reserve, service/breakdown, repair paths, lay-up/cold-start, seedbank + resistance consequences, resale/auction and NAV are all source-wired through live callers. Gaps: no weeder-applicable calibration (stage 5) and no explicit implement double-booking rejection code (stage 3). |
-| Economic viability | **Not established.** No fixed-seed 365-day run was performed (operator forbids tests and runtime probes). The used unit is minted at ≈195,750¢ NAV against a 472,500¢ price (**MW-USED-NAV**), so a concrete economic caveat exists; reference-year profitability on other seeds does not prove weeder profitability. |
+| Fixed seed | `mechanical-weeder-audit-1` (planned only, not run) |
+| Ruleset / config | `standard` (`configId: 'standard'`) |
+| Difficulty / observability | `standard` / `full` (opening defaults) |
+| Opening scenario | `src/farmbench/engine/scenario.ts` standard opening: one 40-acre field `F-001`, starting fleet without a weeder, 10,000,000¢ cash |
+| Horizon | 365 crop days (yearIndex 0, 1,460 phase ticks) |
 
-One machine entity: `mechanical_weeder`, T1 tractor-mounted weeder, sole operation `weed`, 75 hp required, 6.1 m, 0-day lead, cash 900,000¢ / used 472,500¢ / lease 20,250¢ per month, absent from the opening fleet. Weed seedbank, resistance treadmill, a compatible tractor, an operator, fuel and a field are in scope only as weeding depends on them; the row hoe, sprayers, planters, livestock and other enterprises are out of scope except at shared gates.
+Runtime behavior is **not re-probed**. Every claim below is `source-verified`
+(static code reading) unless marked `historical` or `committed-artifact`.
 
-**Recorded run frame (not executed):** seed `'MW-AUDIT-7'`, ruleset `standard`, opening scenario = default 365-day full-season opening, horizon 365 days / 4 phases / 1,460 ticks. **No runtime probe was performed**; the prompt's optional fixed-seed dispatcher probe was skipped under the operator's hard constraint. Every dynamic path is marked not re-probed; claims are **source-verified**, **committed-artifact** or **historical** only.
+## Overall verdict
 
-**Findings:** Medium 2, Low 2 (Critical 0, High 0). Prior-audit items confirmed resolved are listed in `findings-and-fixes.md`.
+**Partially functional** — source-verified only.
 
-## Stage index
+- Technical support: the end-to-end loop exists in current source (catalog →
+  buy/lease → 75 hp tractor + implement binding → `weed` work order → weather and
+  trafficability gates → fuel reserve → wear/service/breakdown → repair →
+  lay-up/cold exposure → seedbank and resistance settlement → resale/auction/
+  scoring/invariants). Two Medium and two Low defects remain (see
+  [findings-and-fixes.md](findings-and-fixes.md)); the principal gaps are the
+  observation projection of weed stage/next-tool when the opening field has no
+  persisted seedbank (F-01) and attach switch-hours not being charged when the
+  implement is supplied via the work order's `tool` argument (F-02).
+- Economic result: **not re-probed**. No fixed-seed 365-day run was executed,
+  so weeder profitability is not claimed.
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and discovery](01-identity-catalog-discovery.md) | Fully functional |
-| 2 | [Acquisition: cash, lease and used condition](02-acquisition-cash-lease-used.md) | Fully functional (economic caveat) |
-| 3 | [Work enabled and compatibility](03-work-enabled-compatibility.md) | Fully functional (Low code gap) |
-| 4 | [Best and worst field conditions](04-field-conditions.md) | Fully functional |
-| 5 | [Settings and calibration](05-settings-calibration.md) | **Partially functional** |
-| 6 | [Operation, capacity, buffers and refuel](06-operation-capacity-refuel.md) | Fully functional |
-| 7 | [Wear, service and breakdown](07-wear-service-breakdown.md) | Fully functional |
-| 8 | [Repair and parts](08-repair-parts.md) | Fully functional |
-| 9 | [Winter lay-up and cold start](09-winter-layup-cold-start.md) | Fully functional |
-| 10 | [Interaction with the crop and enterprise served](10-enterprise-interaction.md) | Fully functional (derived-resistance note) |
-| 11 | [Resale, auction and NAV](11-resale-auction-nav.md) | Fully functional (same caveat) |
-| 12 | [Failure modes and recovery](12-failure-modes-recovery.md) | Fully functional |
-| 13 | [Profit, invariants and repeatability](13-profit-invariants-repeatability.md) | **Not verifiable** |
+## Evidence summary
 
-## Companion documents
+| Check | Result |
+|---|---|
+| Catalog literal inventory | `mechanical_weeder`, `Mechanical weeder`, weeder T1, 75 hp, 6.1 m, `weed` only, 900,000/472,500/20,250¢, 0-day lead |
+| Duplicate ID check | `parseEquipmentCatalog` rejects duplicate machine IDs; `row_hoe` is a separate 400,000¢ entity |
+| Source symbols resolved | 42 anchors checked, 0 missing |
+| `lat.md` references | 13 referenced files present |
+| Runtime probe | not performed (no operator authorization) |
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and paired positive/negative regression scenarios, plus the "Resolved since prior audit" subsection.
-- [verification.md](verification.md) — evidence classes, sources inspected, probes and limits.
+## Report contents
 
-Back to top.
+- [README.md](README.md)
+- [01-identity-catalog-discovery.md](01-identity-catalog-discovery.md)
+- [02-acquisition-cash-lease-used.md](02-acquisition-cash-lease-used.md)
+- [03-work-enabled-compatibility.md](03-work-enabled-compatibility.md)
+- [04-field-conditions.md](04-field-conditions.md)
+- [05-settings-calibration.md](05-settings-calibration.md)
+- [06-operation-capacity-refuel.md](06-operation-capacity-refuel.md)
+- [07-wear-service-breakdown.md](07-wear-service-breakdown.md)
+- [08-repair-parts.md](08-repair-parts.md)
+- [09-winter-layup-cold-start.md](09-winter-layup-cold-start.md)
+- [10-enterprise-interaction.md](10-enterprise-interaction.md)
+- [11-resale-auction-nav.md](11-resale-auction-nav.md)
+- [12-failure-modes-recovery.md](12-failure-modes-recovery.md)
+- [13-profit-invariants-repeatability.md](13-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Method
+
+- Read the required `lat.md/` design docs first (machinery-labor, scheduler,
+  crops, crop-operations, nutrient-herd-detail, land-water, weather, finance,
+  events-markets, tool-catalog, tool-domains, tool-plumbing) plus `README.md`
+  and `CHANGELOG.md`.
+- Re-derived current behavior from `TOOL_REGISTRY` → `machineryToolEntries`,
+  `availableToolsForState`, `validateToolArgs`/`normalizeToolArgKeys`,
+  `invokeTool`, the engine mutations, `runTick`/Night systems, observation,
+  ledger/scoring and `assertStateInvariants`.
+- Prior `agent-readiness*` reports were not used to establish current status.

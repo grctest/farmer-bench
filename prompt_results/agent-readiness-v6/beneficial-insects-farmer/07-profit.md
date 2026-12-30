@@ -1,70 +1,75 @@
-# Stage 7 — Profit
+# 07 Profit
 
-**Verdict: Not verifiable.** No fixed-seed 365-day run was executed (no dispatcher probe
-authorized), so no claim is made that the persona reaches terminal state, posts a profit, or
-recovers from a guard failure. Invariants and settlement wiring are source-verified; the
-economics are source-derived arithmetic that bounds the upside well below the release cost.
-Neither seed 1 nor generic reference profitability is asserted for this persona.
+## Scope
 
-Context (recorded, not run): seed `'1'`, ruleset `realism_v1`, opening `standard`, horizon 365
-days / 1,460 ticks, cash 10,000,000c + operating line 5,000,000c.
+Compare timely, mistimed, repeated, and omitted releases through yield, crop sale gates, cash, inventory, and NAV over the fixed-seed 365-day horizon.
 
-## Evidence matrix
+## Stage verdict
 
-| Gate | Evidence | Class | Verdict |
-| --- | --- | --- | --- |
-| Exposed sale/settlement tools | `harvest_field`, `sell_spot`, `settle_elevator`, `get_nav_breakdown` are provider-visible in their phases | source-verified | Pass |
-| Reachable from a release plan | a planted corn/soybean stand → release → agronomy quality → harvest lot → sale, with no hidden gate | source-verified | Pass |
-| Executed settlement | `createAgronomySystem` writes `pestQuality` (`agronomy.ts:2033`); harvest lot mint in `crop-completion-harvest.ts`; sale outlets enforce their gates | source-verified | Pass |
-| Effective on yield/NAV | `cumulativeQuality` drives yield/grade/value; NAV `inventory` sums `lot.valueCents` (`scoring.ts:771-775`) | source-verified | Pass (magnitude unmeasured) |
-| Settles once | release posts one balanced entry (`beneficials.ts:185-197`); ledger `assertLedgerBalanced` guards every state check; NAV buckets count lots once | source-verified | Pass |
-| Durable across tick/phase/year | active predicate + nightly recompute keep expired releases neutral (`beneficials.ts:75-84`, `greenhouse-climate.ts:510`) | source-verified | Pass |
-| Invariants pass for every release shape | active cap, unique ids, date bounds (`invariants-extra.ts:485-513`), lot quantity ≥0 (`:2319-2326`) | source-verified | Pass |
-| Second cycle works | new-season release accepted because cap counts active only (resolved M-61-3) | source-verified | Pass |
-| Economic viability | no paired fixed-seed run; source-derived upside is a fraction of cost | source-verified arithmetic + not verifiable | **Not established (BI-04)** |
+**Not verifiable by runtime (source-only analysis)** — no fixed-seed 365-day run was performed. Current source establishes the mechanics and cost structure; profitability depends on the field's realised pressure and whether the pest-quality category is the binding limiter that day.
 
-## Complete trace
+## Run record
 
-| Trace element | Reading |
-| --- | --- |
-| Tool / exact schema | `release_beneficials` (`field_work`, `M/A/E`, required `fieldId/field_id` + `beneficialId/beneficial_id`), `scout_field`, `harvest_field`/harvest work order, `sell_spot`/`settle_elevator`, `get_nav_breakdown`. |
-| Registration / availability predicate | all provider-visible via `providerVisibleTools`; sale tools carry their own standing/label gates outside this strategy's seam. |
-| Handler | release (`field-work.ts:1730-1797`) → `releaseBeneficials`; harvest completion and sale handlers consume persisted quality/lots. |
-| Engine mutation | release record + `crop_protection`/`cash` posting (`beneficials.ts:185-216`); quality accrual (`agronomy.ts:2033`); harvest lot mint; sale cash/receivable posting. |
-| Scheduler / Night caller | `createAgronomySystem` per-field pass (`agronomy.ts:1691+`); Night finance composes the remaining postings; `advanceGreenhouseNight` recomputes under-cover counter (`labor-system.ts:544`). |
-| Persisted state / invariants | releases, quality history, graded lots, ledger; `assertStateInvariants` → `assertCropAnimalCareState` (`:141`) and `assertExpansionState` (`:148`). |
-| Observation / alert | release view, expiry alerts, harvest summary, NAV breakdown reads. |
-| Ledger / NAV settlement | one release expense; harvest revenue/grade on sale; `computeNav` via `collectRawSums` (`:765-782`) and `forcedLiquidationNav` with haircuts; `terminalSettlementPayout` posts only on the forced basis (`lat.md/scoring.md:29`). |
-| Exact source symbols | `src/farmbench/engine/scoring.ts#scoreFarmRun`, `#computeNav`, `#collectRawSums`, `#forcedLiquidationNav`, `src/farmbench/engine/ledger.ts#assertLedgerBalanced`, `src/farmbench/engine/crop-completion-harvest.ts` (harvest settlement), `src/farmbench/engine/agronomy.ts#createAgronomySystem`. |
+| Item | Value |
+|---|---|
+| Seed | not run |
+| Ruleset | `standard` |
+| Opening scenario | 40-acre `F-001`, no crop, 10,000,000¢ cash, day 1 year 0 |
+| Horizon | 365 days |
+| Probe | none |
 
-## Source-derived economics (bounded, not a run)
+## Structurally distinct scenarios (source-verified mechanics)
 
-For a 40-acre field with one release:
+| Scenario | Cash / ledger | Suppression | Yield & quality | Net (source-derived) |
+|---|---|---|---|---|
+| **Omitted** | no cost | factor 1; quality = `max(floor, 1 - pressure × gddShare)` | baseline | baseline |
+| **Timely** (inside susceptible window, active release) | `−acres × rate` once, `crop_protection` debit / `cash` credit | factor `1 − efficacy` per tick for `persistenceDays` | raises `pestQuality` by `(1−q)×efficacy` each suppressed day → raises `dailyGrowthSufficiency` (min category) and `cumulativeQuality` (pest sensitivity weight) | depends on how binding pest quality is (see arithmetic) |
+| **Mistimed** (outside `susceptibleStages`, or crop has no relevant pressured pest) | full cost paid | `pestPressureComponents` zeroes the guild when the selected profile is not susceptible → `pestQuality` = 1 → `withBeneficials(1) = 1` | no yield effect | **pure loss** (except the cross-guild leak BI-03 can create a spurious effect) |
+| **Repeated / overlapping** | full cost paid each time (cap 6 active) | strongest efficacy only (`Math.max`, no stacking) | no extra suppression once the strongest release is active | **wasted spend** for any second release overlapping the same selected guild |
+| **Greenhouse** | full-field acres priced; also needs `enable` + structure capex and nightly energy | disease penalty reduced 0.15/release above 78% RH (cap 0.5) **field-wide**; plus the normal field suppression record | same quality pathway; carbon of the effect is not scaled to `protectedCoverShare` (BI-04) | only pays if the cover is meaningful relative to field size; typical protected crops have no target guild (BI-02) |
+| **Lot-backed** | order_input pays cash at order + delivery turns `prepaid` into inventory; release pays the full cash cost **again** and decrements the lot quantity without writing down `valueCents` | same as cash-only | same yield | strictly worse than cash-only (BI-01), and `inventory` NAV stays overstated |
 
-- **Cost:** `40 × costCentsPerAcre` cash = 72,000c (lady beetle), 88,000c (lacewing),
-  104,000c (parasitic wasp), 80,000c (predatory mite). A lot, if bought, adds its per-each price
-  but its book value is never expensed (BI-01), so NAV is overstated by that amount.
-- **Benefit channel:** `withBeneficials(q) = 1 − (1 − q) × factor` (`agronomy.ts:1060-1061`).
-  Max daily pest-category recovery is `(1 − 0.7) × (1 − 0.6) = 0.12` (non-outbreak) for the
-  strongest profile, on pressured days inside a 25–35 day window. That category is one of several
-  sensitivity-weighted quality inputs and is integrated over the season; the resulting
-  cumulative-quality delta is a small fraction of a percent of potential value.
-- **Break-even:** would require the release to lift harvested revenue by ~1,800–2,600c/acre.
-  The bounded best case for a single release is far smaller; multiple releases do not compound
-  because `strongest = Math.max(...)` (beneficials.ts:373), so six releases buy duration, not a
-  larger per-day factor.
-- **Conclusion:** the source math does not establish profitability for this persona. It also does
-  not prove unprofitability on a specific seed, because grade-band discontinuities and market
-  prices were not run. This is why the economic result is **Not verifiable**, not "unprofitable".
+## Source-derived arithmetic (illustrative, not a run)
 
-## Guard / repeatability notes
+No fixed seed exists here; these are closed-form implications of the current formulas, using `fieldPestQuality` and `CROP_STRESS_WEIGHTS`.
 
-- A second release cycle is structurally available: earlier-year records are filtered from the
-  cap and ids are globally unique, so the next season is not locked.
-- The post-close guard path is the one place a legal sequence becomes a harness fault (BI-03).
-- No committed regression drives `createAgronomySystem`/harvest with a release against a control;
-  a future disconnect between `fieldPestSuppression` and settlement would not be caught (BI-04).
+Inputs:
+- 40-acre soybean field; `yield_ceiling` = 70 bu/ac; `base_price` = 1,150¢/bu → ceiling revenue 80,500¢/ac.
+- Lady beetles: 1,800¢/ac → **72,000¢** for 30 days, efficacy 0.35 → factor 0.65.
+- Soybean pest sensitivity = **0.22**; corn = **0.15** (`CROP_STRESS_WEIGHTS`).
+- `pestQuality` with selected profile pressure `p` and GDD share: `q = 1 − p` (when above floor `1 − maxYieldLossPct`).
 
-## Findings touching this stage
+Illustrative window (assume pest quality is the binding minimum category for the 30 release days and ~300 of the 1,200 GDD target occurs in the window):
 
-BI-01 (Medium), BI-03 (High), BI-04 (Medium).
+| Baseline q | q after release | Growth-sufficiency gain | Approx yield gain (bu/ac) | Approx quality-factor gain | Approx $/ac gain vs $18/ac cost |
+|---:|---:|---:|---:|---:|---:|
+| 0.90 | 0.935 | 3.5 pp for 30 d | ~0.6 | ~0.2% of revenue (~$1.6) | **~−$9** |
+| 0.80 | 0.870 | 7.0 pp for 30 d | ~1.2 | ~0.5% of revenue (~$3.9) | **≈ break-even** |
+| 0.70 | 0.805 | 10.5 pp for 30 d | ~1.8 | ~0.8% of revenue (~$6.4) | **~+$9** |
+
+Takeaways from the formulas (source-verified):
+- The benefit scales linearly with the pest-quality loss `(1 − q)` and is gated by whether pest quality is the minimum of six categories (`dailyGrowthSufficiency = min(...)` in `phenology.ts`).
+- `cumulativeQuality` is a geometric mean with the pest weight (0.22 soybean, 0.15 corn); a ~3–8 pp quality lift over a 30-day window is a small fraction of the season's average, so the harvest factor contribution is modest.
+- The floor `pestQualityFloor = 1 − min(1, maxYieldLossPct + 0.25 if outbreak)` means severe untreated pressure still leaves a hard floor; beneficials reduce the remaining loss but cannot exceed 1.0.
+- Repeated releases do not stack the strongest efficacy, so the only economical repeat is after expiry (or after a spray kills releases).
+- The cost is per **field acre**, not per covered acre. On a 40-acre field with a 1-acre greenhouse, `protectedCoverShare` = 0.025, but a beneficial release costs 40 × rate (BI-04).
+
+## Sale gates and NAV
+
+- Beneficials add no sale/compliance gate and leave no residue; the resulting lot grade/price follows the ordinary `harvestQualityOverlay` and sale gates. No `release_beneficials`-specific outlet gate exists.
+- Cash effect is a single balanced ledger entry (`crop_protection` debit / `cash` credit); finance cash is recomputed from the ledger, so the invariant `accountBalanceCents(ledger,'cash') === finance.cashCents` holds.
+- Active releases are expensed, not assets, so they do not appear directly in NAV.
+- The only NAV distortion is the lot-backed path (BI-01): an input lot keeps its full `valueCents` after one unit is consumed.
+
+## What a fixed-seed 365-day run would need to establish
+
+1. Timely vs omitted releases on the same seed, same opening state, over the full 365-day season, comparing final NAV, cash, and harvested lot value.
+2. Ring-fenced runs for mistimed and repeated releases to confirm the source-predicted loss (no suppression, full cost).
+3. A lot-backed run vs cash-only run to quantify BI-01 and confirm inventory NAV.
+4. A protected-field run on a greenhouse crop to quantify BI-02 (release refused) and BI-04 (whole-field disease effect vs covered share).
+
+## Status
+
+- Evidence class: `source-verified` formulas and costs; no `runtime-probed` result.
+- Outcome: economic result not verified; source analysis warns the release is roughly break-even to negative at typical soybean pest quality and does not stack on repetition.
+

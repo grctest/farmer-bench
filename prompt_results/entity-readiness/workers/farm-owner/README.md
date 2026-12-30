@@ -1,42 +1,55 @@
-# Farm owner (`W-owner`, role `owner`) - entity readiness audit
+# Farm owner — FarmBench individual-entity audit
 
-- Date: 2026-12-17
-- Repo: farmer-bench (read-only audit; no source, test, catalog, config or lat.md change)
-- Fixed context for every claim: seed `farmbench` (default `systemSeed` fallback), ruleset `standard`, opening scenario `standard` (`CANONICAL_OPENING_ID`), horizon 365 days / 1460 ticks.
+Audit of the `W-owner` farm-owner stakeholder and role string `owner`, executed against
+`prompts/plan-prompt/workers-01-farm-owner.md` on 2026-12-30.
 
 ## Overall verdict
 
-**Partially functional.**
+**Partially functional** — source-verified only.
 
-- Technical support: partially functional. The owner is a live synthetic operator (`ORG_OWNER_ID = 'W-owner'`) that the scheduler can bind, that many tools default to, and that owns the root of the org chart. But the owner's day-hour ledger has several competing authorities (`extendedSystems.wellbeing.workedHoursToday`, the scheduler's 2 h-per-order proxy, per-tool caps, and a worker seam the owner is excluded from), the 12 h cap is enforced on only some paths, and Night-phase hours are discarded.
-- Economic result: not established. Owner labour is unpriced by design and never posts a wage expense; a fixed-seed owner-only season's viability cannot be established from source alone. Hired-worker payroll is correctly separate from the owner.
+The owner is a live, unpriced operational worker and the non-replaceable root of the
+supervisor hierarchy. The work-order, capacity, fatigue, delegation, payroll and
+observation paths are largely present, but several advertised owner gates are partial or
+split: the observation omits the declared `capacityMultiplier`; Night owner hours are not
+accrued; the daily cap is split across five different limits; `herd_work` bypasses owner
+qualification and the 12 h band; owner harvest settlement uses a neutral skill factor;
+and a zero-hire farm has no one-off chore path.
 
-## Stage documents
+- **Technical support:** source-verified partial. No fixed-seed public-dispatcher probe was
+  run (no operator authorization), so no `runtime-probed` claim is made.
+- **Economic result:** not re-probed. Source shows owner labour has zero ledger cost and
+  `pay_payroll`/`settleWorkerPay` post no wage for the owner, so an owner-only farm has no
+  owner wage expense; entity profitability was not established from one seed or any seed.
 
-| # | Stage | File | Verdict |
-|---|-------|------|---------|
-| 1 | Identity, role string, how the agent inhabits it | [01-identity-role.md](01-identity-role.md) | Partial |
-| 2 | Best/worst assignment and working conditions | [02-assignment-conditions.md](02-assignment-conditions.md) | Partial |
-| 3 | Skills, certifications, training exemption | [03-skills-certifications.md](03-skills-certifications.md) | Partial |
-| 4 | Scheduling, capacity, fatigue, 12 h cap | [04-scheduling-capacity-fatigue.md](04-scheduling-capacity-fatigue.md) | Partial |
-| 5 | Task assignment, supervision, span of control | [05-supervision-span.md](05-supervision-span.md) | Partial |
-| 6 | Payroll and unpriced labour | [06-payroll-unpriced-labor.md](06-payroll-unpriced-labor.md) | Partial |
-| 7 | Worker safety and illness | [07-worker-safety-illness.md](07-worker-safety-illness.md) | Pass (source) |
-| 8 | Performance, autonomy, supervision | [08-performance-autonomy.md](08-performance-autonomy.md) | Pass (source) |
-| 9 | Owner duties and farm-system interactions | [09-owner-duties-systems.md](09-owner-duties-systems.md) | Partial |
-| 10 | Capacity and gate rejection | [10-capacity-gate-rejection.md](10-capacity-gate-rejection.md) | Partial |
-| 11 | Observation and recovery | [11-observation-recovery.md](11-observation-recovery.md) | Partial |
-| 12 | Economics, invariants, repeatability | [12-economics-invariants-repeatability.md](12-economics-invariants-repeatability.md) | Not verifiable |
+## Evidence classes used
 
-Cross-cutting deliverables: [findings-and-fixes.md](findings-and-fixes.md), [verification.md](verification.md).
+- `source-verified` — re-derived from the current tree by direct read / `rg` on 2026-12-30.
+- `committed-artifact` — a committed test or reference file read, not executed.
+- `runtime-probed` — none in this pass.
+- `historical` — prior report content, used only as a list of candidate anchors, never as
+  current status.
 
-## Finding counts
+## Assumptions recorded for this pass
 
-- Critical: 0
-- High: 4 (OWN-01, OWN-02, OWN-03, OWN-04)
-- Medium: 8 (OWN-05 ... OWN-12)
-- Low: 3 (OWN-13, OWN-14, OWN-15)
+- Seed / ruleset / opening scenario / horizon: not probed. The fixed-seed dispatcher probe
+  is optional and was not authorized, so every runtime claim is marked **not re-probed**.
+- Persona: an AI agent playing one 365-day season with the owner as operational worker and
+  supervisor; worker injury and temporary illness are treated as staffing constraints; owner
+  household, injury/illness, retirement, succession and death are out of scope.
 
-## Evidence discipline
+## Report contents
 
-Every material claim is labelled **source-verified** (current code), **committed-artifact** (lat.md/README/CHANGELOG as dated evidence), **runtime-probed** (none in this audit) or **historical** (prior reports, which cannot establish current status). No test, check chain or model provider was run; runtime behaviour is marked *not re-probed*. Source arithmetic can prove an impossibility or a missing caller, not that a dispatcher path succeeds at runtime.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-role.md](01-identity-role.md)
+- [02-assignment-conditions.md](02-assignment-conditions.md)
+- [03-skills-certifications.md](03-skills-certifications.md)
+- [04-scheduling-capacity-fatigue.md](04-scheduling-capacity-fatigue.md)
+- [05-supervision-span.md](05-supervision-span.md)
+- [06-payroll-unpriced-labor.md](06-payroll-unpriced-labor.md)
+- [07-worker-safety-illness.md](07-worker-safety-illness.md)
+- [08-performance-autonomy.md](08-performance-autonomy.md)
+- [09-owner-duties-systems.md](09-owner-duties-systems.md)
+- [10-capacity-gate-rejection.md](10-capacity-gate-rejection.md)
+- [11-observation-recovery.md](11-observation-recovery.md)
+- [12-economics-invariants-repeatability.md](12-economics-invariants-repeatability.md)

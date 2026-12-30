@@ -1,36 +1,31 @@
-# Stage 2: Install and binding
+# Stage 2 — Install and binding
 
-Verdict: **Fully functional with one Low note (Pass; F-04)**. All evidence **source-verified**; no runtime probe.
+Evidence class: `source-verified`.
 
 ## Evidence matrix
 
-| Gate | Evidence | Exact symbol / line | Class |
+| Gate | Result | Evidence | Class |
 |---|---|---|---|
-| Executed | `createInstalledSensor` records `fieldId`, `installedAt`, mirrored `expiresYearIndex`/`expiresDay`, catalog `noiseMultiplier`, `costCents`, `coverageAcres`, and a unique `id`. | `src/farmbench/engine/info-sensors.ts#createInstalledSensor` :147–171 | source-verified |
-| One probe → one real field | `sensorAppliesToField` requires coverage-acres devices to have a field id and (when `farm` supplied) that id to exist among `farm.fields`. The probe has `coverageAcres: 60`, so it is field-scoped. | `info-sensors.ts#sensorAppliesToField` :135–144; `SENSOR_CATALOG` :48–58 | source-verified |
-| Binding stored in both seams | `buy_sensor` writes the InstalledSensor into `info.sensors[]` and the projected `SensorState` (with `fieldId`, `active: true`, `drift: 0`, `accuracy = 1 − noiseMultiplier`) into `state.sensors[]`. | `info-economy.ts#buy_sensor` :399–410; `info-records.ts#toSensorState` :28–54 | source-verified |
-| Unbound install refused non-destructively | A field-scoped device with no `fieldId` returns `VALIDATION_ERROR` with `field: 'field_id'` before cash moves. | `info-economy.ts#buy_sensor` :305–315 | source-verified |
-| Unknown field refused non-destructively | `UNKNOWN_FIELD` before cash moves. | `info-economy.ts#buy_sensor` :316–327 | source-verified |
-| Duplicate install refused non-destructively | `duplicateActiveSensor` matches active units by `sensorId` and scope (farm-wide units match any scope) and returns `DUPLICATE_SENSOR` with no state change. | `info-economy.ts#buy_sensor` :339–358; `info-sensors.ts#duplicateActiveSensor` :189–200 | source-verified |
-| Unique id | `SEN-<sensorId>-<year>-<day>-<n>` from a high-water index of `info.sensors.length`; registry name uniqueness is separately asserted. | `info-economy.ts#buy_sensor` :387; `registry.ts` :908–917 | source-verified |
+| Exposed | PASS | `createInstalledSensor` / `sensorAppliesToField` live in the acquisition path | source-verified |
+| Reachable | PASS | field existence validated in `buy_sensor`; unbound field devices refused before cash | source-verified |
+| Executed | PASS | unique `SEN-…` id, expiry mirrored, both seams written | source-verified |
+| Effective | PARTIAL | one probe binds to one field and one scope; `coverageAcres` is not enforced anywhere | source-verified |
+| Observable | PARTIAL | binding visible in `get_sensors` and `irrigationAdvice.sensorDerived`; drift/accuracy are not | source-verified |
+| Settled and durable | PASS | sensor records persist in `info.sensors` and `state.sensors`; history is not pruned | source-verified |
+| Repeatable and economical | PASS | duplicate/quantity guards; a second identical probe on the same field is refused | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public action & schema:** `buy_sensor` (`sensorId`, `fieldId`/`field_id`, `quantity`), domain `observe`, phase `'*'`.
-- **Registration / availability:** single entry at order 79; no phase lock beyond `'*'`, no `available`/`prerequisite` predicate; capacity/cash/owner-hour gates in handler.
-- **Handler:** as Stage 1; binding path is `createInstalledSensor` + `toSensorState`.
-- **Engine mutation:** two persisted seams; expiry mirrored from `addInfoDays(installedAt, 1_460)`.
-- **Scheduler / Night caller:** none at bind time; drift night pass begins the first Night after install (`machinery-system.ts#advanceSensorDriftNight` call :682).
-- **Persisted state & invariants:** `InstalledSensor.expiresYearIndex/expiresDay` and `SensorState.expiresYearIndex/expiresDay` are the expiry authorities reused by advice (`sensor-irrigation.ts#sensorExpired` :177–186) and NAV (`scoring.ts#sensorCapitalCents` :362–380).
-- **Observation / alert:** `get_sensors` lists bound field and expiry; `recalibrate_sensor` resolves the bound id from `state.sensors`.
-- **Ledger / NAV:** purchase ledger posting at bind (Stage 1).
-- **Rejection codes:** `VALIDATION_ERROR`, `UNKNOWN_FIELD`, `DUPLICATE_SENSOR` (registered in `tool-codes.ts`).
+- **Constructor** — `src/farmbench/engine/info-sensors.ts#createInstalledSensor`: resolves `sensorDefinition(sensorId)`, checks `sensorAppliesToField`, computes `expires = addInfoDays(installedAt, lifetimeDays)`, returns `InstalledSensor` with `noiseMultiplier`, `coverageAcres`, `costCents`.
+- **Binding predicate** — `sensorAppliesToField(sensor, fieldId, farm)`: farm-wide devices (`coverageAcres === null`) always apply; field devices require a non-null `fieldId`; when `farm` is supplied, the field must exist. On the `buy_sensor` path `farm` is not passed (`registry/info-economy.ts` ~386), so field existence is carried by the handler's earlier `state.fields.find` check instead — behaviourally equivalent, but the helper's farm check is dead on this caller.
+- **Unique id** — `SEN-${sensor.id}-${yearIndex}-${day}-${(info.sensors?.length ?? 0) + index + 1}`. There is no removal path for `info.sensors`, so the count is monotonic and ids stay unique; `assertSensors` also asserts id uniqueness.
+- **Duplicate / unbound / over-capacity refusals (non-destructive)** — `DUPLICATE_SENSOR`, `VALIDATION_ERROR` (no field), `UNKNOWN_FIELD`, `LIMIT_REACHED`, `INSUFFICIENT_FUNDS`, `NO_OPERATOR` all return the original `state` unchanged and before any ledger write.
+- **Scope stored** — `fieldScope = coverageAcres === null || fieldId.length === 0 ? null : fieldId`; a farm-wide device passed with a field is stored farm-wide (so a later replacement is not refused as a duplicate).
+- **Engine mutation** — `info.sensors` and `state.sensors` both receive the record in the same invocation; `toSensorState` (`info-records.ts:28`) maps `soil_probe` → `soil_probe`, sets `accuracy = 1 − noiseMultiplier`, `drift = 0`, `active = true`, and mirrors the catalog expiry.
+- **Observation** — `get_sensors` returns `sensors`, `expired`, `catalogue`, `catalogAuthority`, `residualBySensorId`. `get_observation` publishes per-field `irrigationAdvice.sensorDerived` and `sensorCount` from `moistureSensorCoverage(state.sensors, field.id, current)` (`sensor-irrigation.ts`). `get_observation.infoNetwork.sensorCoverage` shows `marketNoiseMultiplier`, `weatherNoiseMultiplier`, and the first 8 sensors from the **info** seam only.
+- **Invariants** — `assertSensors` validates the array shape and per-record fields; it does not assert `sensor.fieldId` exists in `state.fields` nor `sensor.sensorId` is a catalog id (SENS-07).
+- **Durability** — the records live in the persisted `FarmState` (`state.sensors`, `info.sensors`) and are hashed with the state; no year-boundary clearing exists, and expiry is judged at read time.
 
-## Resolved since prior audit
+## Verdict for this stage
 
-- Field-existence validation in `buy_sensor` before cash moves — confirmed live (historical fix retained).
-- Unique bound id and non-destructive duplicate refusal — confirmed live.
-
-## Open findings touching this stage
-
-- **F-04 (Low)** — `createInstalledSensor` is called without `farm`, so `sensorAppliesToField`'s `farm.fields.some(...)` existence branch has no live caller; only the tool's manual check enforces a real field. The engine helper alone cannot reject an unbound/unknown field. Fix and regressions in findings-and-fixes.md.
+Install and binding work and fail closed. Open findings: SENS-04 (`coverageAcres` unenforced), SENS-03 (drift/accuracy invisible to `get_sensors` and the observation sensor block).

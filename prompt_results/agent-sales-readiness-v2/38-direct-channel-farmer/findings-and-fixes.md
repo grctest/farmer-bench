@@ -1,195 +1,209 @@
-# Findings and fixes - direct channel
+# Findings and fixes
 
-Verdict **READY-WITH-GAPS**. The crop direct-sale loop is live and settles real money, but the
-daily channel cap leaks across crops, packing labour is unit-blind, the animal-product branch
-ignores standing, and several agent-facing hints are wrong. Findings are ordered by severity.
+Re-derived 2026-12-29 for `prompts/sales-prompts/38-direct-channel-farmer.md`.
+Every finding cites a file/symbol pair with its live-caller chain or a fixed-seed
+`--seed 1` dispatcher probe.
 
-Evidence labels: **source-verified** (file/symbol + live-caller chain), **runtime-probed**
-(`_probe-seed1-dispatcher.ts`, seed 1, real dispatcher), **helper-probed**, **play-probe**
-(`bun src/farmbench/cli.ts play --seed 1 --script _probe-seed1.txt`).
-
----
-
-## F1 [High] Daily channel capacity is enforced per crop bucket, not per channel
-
-- **Where:** `src/farmbench/tools/registry/market-channels.ts#sell_direct`, lines 933-960
-  (`key = directSalesCounterKey(channelId, crop, saleUnit)`, `soldToday = directSales[key]`,
-  capacity check), with `src/farmbench/engine/direct-channels.ts#directSalesCounterKey`.
-- **Why:** each crop (and unit) gets its own counter, so every crop receives the full
-  `daily_capacity_units`.
-- **Live chain / probe:** runtime-probed seed 1 - 500 bu corn + 500 bu soybean settled OK on the
-  600-unit `direct_csa` channel; `get_market_channels` then reported `remainingCapacity: 0`, and
-  a further 100 bu corn still settled OK (1,100 units that day). A fresh run's 601 bu corn was
-  correctly refused `CAPACITY_EXCEEDED`.
-- **Fix:** sum all `directSales` keys with the `${channelId}:` prefix (one shared helper used by
-  both `sell_direct` and `getMarketChannels`), or key the counter by channel + day only.
-- **Evidence:** runtime-probed.
-
-## F2 [High] Packing labour is charged per declared unit with no unit normalization
-
-- **Where:** `src/farmbench/tools/registry/market-channels.ts#sell_direct`, lines 1245-1246
-  (`directLabourCostCents(channel.labour_minutes_per_unit, quantity)`);
-  `src/farmbench/engine/direct-channels.ts#directLabourCostCents`;
-  `src/farmbench/catalog/data/markets/markets.json` `direct_csa` (1.5 min/unit,
-  `unit_by_crop: {sunflower: lb}`, lines 75-99).
-- **Why:** 1.5 minutes is charged per *unit*, and for sunflower/pumpkin the unit is a pound:
-  45 c/lb of labour against a 2.75 c/lb premium at standing 50 (5.5 c/lb at 100).
-- **Helper probe:** net premium/unit at standing 50/100 - sunflower (lb) -42/-39, pumpkin (lb)
-  -45/-44, corn (bu) +6/+56, soybean (bu) +82/+208.
-- **Fix:** normalize to a bushel-equivalent or a per-channel `capacity_unit`; recalibrate
-  `direct_csa` and `oil_crush` labour rates on one published basis; return a
-  `NEGATIVE_NET` warning when labour exceeds the premium.
-- **Evidence:** helper-probed + source-verified.
-
-## F3 [Medium] Livestock-product direct premium ignores standing
-
-- **Where:** `src/farmbench/tools/registry/market-channels.ts#sell_direct`, lines 1032-1035
-  (`channelRevenue = round(baseRevenue * (1 + premiumPct/100))`); contrast the crop branch at
-  1192-1196 which calls `directSalePriceCents`.
-- **Why:** the standing-scaled helper is bypassed, so a standing-50 buyer gets the full headline
-  premium. Standing is still updated (lines 1092-1120), so the write has no pricing effect.
-- **Fix:** price the adjustment through `directPremiumPct(premiumPct, standing)`, echo
-  `standing`/`premiumPct`.
-- **Evidence:** source-verified.
-
-## F4 [Medium] Certification refusal names no enabling tool; readout misdirects
-
-- **Where:** `market-channels.ts#sell_direct`, lines 570-578 (`CERTIFICATION_REQUIRED` with only
-  `{channel, required}`); `src/farmbench/tools/registry/quotes.ts#getMarketChannels`, lines
-  354-356 (`enablingTool: 'sell_direct'` even when `gateSatisfied: false`).
-- **Why:** the agent is told to use the tool that just failed; the clearing tool is
-  `apply_certification` (`src/farmbench/tools/registry/certification.ts:83`).
-- **Probe / record:** play-probe seed 1 returned `{"channel":"food_hub","required":"local_csa"}`
-  with no hint; `scripts/enabling-tools-baseline.json` line 256 records the accepted debt.
-- **Fix:** add `enablingTool: 'apply_certification'` and make the readout's tool gate-aware.
-- **Evidence:** play-probe + source-verified.
-
-## F5 [Medium] Certification channel gate ignores crop coverage
-
-- **Where:** `market-channels.ts#sell_direct`, lines 558-579 (checks only the definition id);
-  `src/farmbench/engine/certifications.ts#certificationPremiumPct`, lines 300-315 and
-  1074-1082 (filters by `certificationCoversCrop`).
-- **Why:** `local_csa` does not cover oats/barley, but the `food_hub` gate opens for them and the
-  certification premium silently resolves to zero.
-- **Probe:** play-probe seed 1 - with `local_csa` certified, `sell_direct food_hub oats` reached
-  inventory (`INSUFFICIENT_INVENTORY`), not `CERTIFICATION_REQUIRED`.
-- **Fix:** apply `certificationCoversCrop` in the gate, or reject a channel/cert pair with
-  disjoint scopes at catalog load.
-- **Evidence:** play-probe + source-verified.
-
-## F6 [Medium] Negative channel premium is clamped to zero
-
-- **Where:** `src/farmbench/engine/direct-channels.ts#channelPremiumPct` -> `clampPct`
-  (lines 77-83, 208-210); `markets.json` `flower_cull` `price_premium_pct: -60` (lines 117-132).
-- **Why:** the cull buyer is advertised at -60% (`get_market_channels` shows -60) but settles at
-  0%, i.e. full base price.
-- **Helper probe:** `channelPremiumPct(-60)` returns `0`.
-- **Fix:** allow -100..200 in `clampPct` (and handle a non-positive price with a typed refusal),
-  or reject negative premiums at catalog load so read and write cannot disagree.
-- **Evidence:** helper-probed + source-verified.
-
-## F7 [Medium] Phantom enabling tool `sign_forward_contract`
-
-- **Where:** `src/farmbench/engine/market-sale-paths.ts#noContractRefusal`, lines 108-116;
-  `src/farmbench/tools/registry/observability.ts`, lines 852 and 1977.
-- **Why:** the registered tool is `sign_marketing_contract`
-  (`src/farmbench/tools/registry/markets.ts:437`); `noticeEnablingTool` normalizes notices only,
-  not tool result data.
-- **Probe:** play-probe seed 1 - `get_crop_guide {cropId:"winter_wheat"}` and `{cropId:"oats"}`
-  returned `"enablingTool":"sign_forward_contract"`. The same phantom name is in the
-  `NO_CONTRACT` refusal, which `sell_direct` returns without even carrying the hint (lines
-  1223-1239), so a direct sale of contract-strict potato/pumpkin dead-ends.
-- **Fix:** rename all three sites to `sign_marketing_contract`; extend enabling-tool integrity
-  checks to tool result data.
-- **Evidence:** play-probe + source-verified.
-
-## F8 [Low] Caller-supplied `premiumPct` is silently ignored (not rejected, not echoed)
-
-- **Where:** `market-channels.ts#sell_direct`, lines 924-932 (ignored set is
-  `FINISHED_GOOD_PRICE_ARGS + IGNORED_SALE_PRICE_ARGS + grade/gradeId`);
-  `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`, lines 221-236 (has
-  `premiumCents`, not `premiumPct`).
-- **Why:** `premiumCents` is echoed in `ignoredArgs`; `premiumPct` is accepted by the permissive
-  dispatch schema and dropped without a trace.
-- **Probe:** runtime-probed seed 1 - `sell_direct {..., premiumPct: 50}` settled OK with no
-  `ignoredArgs`; `validateToolArgs` returned `{ok: true, unsupportedArgs: []}` for the same args.
-- **Fix:** add `premiumPct`/`premium_pct` to `IGNORED_SALE_PRICE_ARGS` (echoed) or to the
-  rejection set; the persona's "tries a caller premium and expects rejection" should get an
-  explicit answer.
-- **Evidence:** runtime-probed.
-
-## F9 [Low] No pre-sale direct quote; effective premium is never observable
-
-- **Where:** `src/farmbench/tools/registry/quotes.ts#getMarketChannels`, line 346
-  (`effectivePremiumPct: channel.price_premium_pct ?? 0`); the only direct tools are
-  `sell_direct` and `get_market_channels` (`market-channels.ts:466`).
-- **Why:** the applied premium is `headline x standing/100`, but the read publishes the
-  headline, no standing, and there is no `get_direct_quote` analogous to
-  `quotes.ts#getSpotQuote` (lines 105-144). After standing moved to 54 the probe still read 22.
-- **Fix:** publish `standing` and `directPremiumPct(headline, standing)` on the row and add a
-  read-only direct quote that runs the settlement chain.
-- **Evidence:** runtime-probed + source-verified.
-
-## F10 [Low] Delivery slots are not enforced on direct sales
-
-- **Where:** `market-channels.ts#sell_direct` never reads `channel.delivery_slots`;
-  `markets.json` `florist_direct` is morning-only (lines 100-116); `sign_marketing_contract`
-  does enforce slots (`src/farmbench/tools/registry/markets.ts`, lines 477-503).
-- **Why:** the same catalog field binds one outlet and not another.
-- **Fix:** enforce slots in `sell_direct` (refusal naming the open slot) or remove the field from
-  direct channels.
-- **Evidence:** source-verified.
-
-## F11 [Low] Delivery outcome is not tied to the sale; standing can only rise
-
-- **Where:** `market-channels.ts`, lines 940-944 (`directDeliveryOutcome`);
-  `src/farmbench/engine/direct-channels.ts#directDeliveryOutcome`, lines 162-191 and
-  `directStandingDelta`, 142-148; `applyDeliveryWindowMisses`
-  (`src/farmbench/engine/market-system.ts`, lines 1023-1117); marker clear at
-  `src/farmbench/tools/registry/logistics.ts`, lines 2043-2045.
-- **Why:** `sell_direct` creates no delivery booking, so the outcome is always on-time (+2); the
-  -8 branch needs `deliveredQuantity <= 0`, impossible after the quantity guard; `applyDelivery
-  WindowMisses` lowers standing but writes no `delivery_miss` marker, so the direct-sale read
-  cannot see the miss, and only `settle_elevator` clears the marker.
-- **Fix:** tie a delivery record to the sale, or remove the dead branches; write/clear the miss
-  marker on the same channel lifecycle.
-- **Evidence:** source-verified (+ probe standing 50->52->54->56).
-
-## F12 [Low] Direct channels bypass crop scope and mix units for animal products / finished goods
-
-- **Where:** `market-channels.ts`, lines 539-545 (any direct channel accepts any livestock
-  product or `processed_*` good); lines 938-939 count them in a `channel:<crop>:bu` bucket.
-- **Why:** eggs can be sold at `florist_direct` and a dozen eggs consumes one "bushel" of capacity.
-- **Fix:** enforce product scope (or add explicit product-scope fields) and use each product's own unit.
-- **Evidence:** source-verified.
-
-## F13 [Low] Certification audit state can be rolled back; audit days are disclosed
-
-- **Where:** `market-channels.ts`, lines 1179-1191 then 1223-1257 (`preAuditState`);
-  `src/farmbench/engine/certifications.ts#auditCertificationsNight`, lines 748-849, and
-  `certificationAuditFires`, 630-649; `get_certifications` `auditSchedule`.
-- **Why:** a sale that fails after the audit discards the suspension/fine; the exact seeded audit
-  days are published while the Night audit runs once per application per year.
-- **Fix:** commit audit state independently of the sale; publish a probability/window instead of
-  exact days.
-- **Evidence:** source-verified + play-probe (`auditSchedule.days` shown on day 1).
+| # | Severity | Finding | Evidence |
+|---|---|---|---|
+| 1 | **HIGH** | Every direct sale is scored as late because `sell_direct` creates no delivery booking, so the on-time +2 credit is unreachable and the premium only creeps up from sale reputation | probe + `direct-channels.ts#directDeliveryOutcome`, `buyer-standing.ts#getBuyerStanding` |
+| 2 | **HIGH** | `get_market_channels {cropId}` reports `soldToday: 0` / full capacity after a sale (reader key lacks the writer's `:year:day` suffix) | probe + `quotes.ts:327` vs `market-channels.ts:1001` |
+| 3 | MEDIUM | `CAPACITY_EXCEEDED` cites `end_day`, which fails with `NOT_IN_REFLECTION`; the real tool is `advance_one_day` | probe + `market-channels.ts:1052` |
+| 4 | MEDIUM | `CERTIFICATION_REQUIRED` omits the enabling tool (`apply_certification`) | probe + `market-channels.ts:604` |
+| 5 | MEDIUM | `get_market_channels` reports `gateSatisfied: true` while the sale withholds the certification premium for missing records | probe + `quotes.ts:341` |
+| 6 | MEDIUM | `buildObservation` exposes no direct-channel premium/standing/capacity/gate; `catalogues.channels` has only id/name/type/cropIds; no `sell_direct` opportunity | probe + `observe.ts:6413` |
+| 7 | MEDIUM | Livestock product direct sales use the raw headline premium, not standing-scaled; crop_ids gate bypassed for livestock | `market-channels.ts:1130-1135`, `:561` |
+| 8 | MEDIUM | `nextStanding` in the response is the raw delivery component, not the blended score the next sale uses | probe + `market-channels.ts:1423` |
+| 9 | LOW | Caller `premiumPct` is rejected as generic unsupported-argument `VALIDATION_ERROR`, not a price rejection | probe |
+| 10 | LOW | Labour cost uses lot `quantity` not the channel-converted `channelQuantity` (latent cross-unit inconsistency) | `market-channels.ts:1360` vs `:1017` |
+| 11 | LOW | `sell_direct` accepts `channel_type: 'contract'` (e.g. `cover_mix_service`) though the error says direct/food-hub | `market-channels.ts:549-558` |
+| 12 | LOW | Catalog `direct_local` is a direct channel with no premium/capacity/labour | `markets.json` |
 
 ---
 
-## Verified working
+## 1. HIGH — Every direct sale is scored as late; the on-time +2 credit is unreachable
 
-- **source-verified + runtime-probed** All direct-channel helpers have live callers on the sale
-  path: `directPremiumPct` through `directSalePriceCents` (`market-channels.ts:1192`),
-  `directCapacityRemaining` (`:948` and `logistics.ts:420`), `directLabourCostCents`
-  (`:981`, `:1246`), `directStandingDelta` (`:1094`, `:1309`),
-  `directDeliveryOutcome` (`:940`), `channelSaleUnit`/`directSalesCounterKey` (`:597`, `:938`
-  and `quotes.ts:312-317`). The suspected dead seam is **not** dead on the crop path.
-- **runtime-probed** The crop premium is standing-scaled and settles: 511 c/bu at standing 50
-  (460 x 1.11), 515 at 54.
-- **runtime-probed** Labour is a balanced cash cost: 22,500 c for 500 bu, cash delta exactly
-  revenue minus labour.
-- **runtime-probed** Standing persists and feeds the next premium: 50 -> 52 -> 54 -> 56.
-- **runtime-probed** A single-crop over-capacity attempt is refused (`CAPACITY_EXCEEDED`,
-  remaining 600).
-- **play-probe** All nine catalog channels load; `food_hub` blocks without `local_csa` and
-  unblocks after `apply_certification`; `sell_direct` is advertised and routed.
+**File/symbol.** `src/farmbench/engine/direct-channels.ts#directDeliveryOutcome`
+(line 167) returns `{ fulfilled: true, deliveredOnTime: false }` when no
+`scheduled` delivery row has `productId === channelId`. `sell_direct`
+(`src/farmbench/tools/registry/market-channels.ts:1419-1428`) uses that outcome
+with `directStandingDelta(true, false) = -2`, while `recordBuyerSale`
+(`engine/reputation.ts#recordSaleReputation`, line 252) adds +2 reputation.
+`getBuyerStanding` (`engine/buyer-standing.ts:157-162`) averages reputation and
+delivery standing.
+
+**Observed (seed 1).** `sale_100bu` → `standing: 50, nextStanding: 48`; the
+blended read `buyerStanding` is still 50 and the day-2 sale prices at 511 again
+(`probe-direct-channels.seed1.ts`). Over six season sale days the raw delivery
+standing moves `48, 48, 49, 51, 53, 55` and the blended score reaches 59 only
+because sale reputation accumulates — the premium never gets the +2 on-time
+step (`probe-direct-channel-season.seed1.ts`). A booked delivery
+(`schedule_delivery { dest: 'direct_csa' }`) is required to earn the on-time
++2: `probe-direct-channels-2.seed1.ts` shows `nextStanding 52` and the next
+price 513 instead of 511.
+
+**Fix.**
+- In `directDeliveryOutcome`, when a channel has no delivery booking concept,
+  return `deliveredOnTime: true` for a settled direct sale (or have
+  `sell_direct` create/settle the channel delivery row before computing
+  `deliveryOutcome`), so on-time fulfilment is reachable through the sale itself;
+  and
+- in `sell_direct` after writing `counterpartyStanding`, expose the recomputed
+  blended `getBuyerStanding(nextState, channelId).score`.
+
+## 2. HIGH — Crop-filtered capacity readout is always empty
+
+**File/symbol.** `src/farmbench/tools/registry/market-channels.ts` writes the
+daily counter at `const key = \`${directSalesCounterKey(channelId, crop, saleUnit)}:${state.clock.yearIndex}:${state.clock.day}\``
+(line 1001). `src/farmbench/tools/registry/quotes.ts#getMarketChannels` reads
+`directSales[counterKey]` where `counterKey = directSalesCounterKey(...)` has no
+suffix (line 322-330).
+
+**Observed (seed 1).** After selling 100 bu: crop-filtered read `soldToday: 0`,
+`remainingCapacity: 600`; unfiltered read `soldToday: 100`, `remainingCapacity: 500`
+(`read_after_sale_crop_filtered` / `read_after_sale_unfiltered`).
+
+**Fix.** Build the reader key identically in `quotes.ts:322`:
+`` `${directSalesCounterKey(channel.id, channelCrop, saleUnit)}:${state.clock.yearIndex}:${state.clock.day}` ``.
+
+## 3. MEDIUM — `CAPACITY_EXCEEDED` cites an unusable `end_day`
+
+**File/symbol.** `src/farmbench/tools/registry/market-channels.ts:1052` sets
+`enablingTool: 'end_day'`. The dispatcher only accepts `end_day` in reflection
+(`src/farmbench/runner/dispatcher.ts:1467-1485`); elsewhere it returns
+`NOT_IN_REFLECTION`.
+
+**Observed (seed 1).** `capacity_exceeded_enabling` → `enablingTool: "end_day"`;
+`end_day` → `NOT_IN_REFLECTION`; `advance_one_day` → `OK, day 2`
+(`probe-direct-channels-3.seed1.ts`).
+
+**Fix.** Change `enablingTool` to `'advance_one_day'` at `market-channels.ts:1052`.
+
+## 4. MEDIUM — Certification refusal omits the enabling tool
+
+**File/symbol.** `src/farmbench/tools/registry/market-channels.ts:604-608` returns
+`{ channel, required }` for `CERTIFICATION_REQUIRED`.
+
+**Observed (seed 1).** `food_hub_before_cert` → `data: {channel, required}` —
+no `enablingTool` (`probe-direct-channels.seed1.ts`).
+
+**Fix.** Add `enablingTool: 'apply_certification'` (and echo
+`requiredCertificationId`) to the envelope.
+
+## 5. MEDIUM — `gateSatisfied` is optimistic while the premium is withheld
+
+**File/symbol.** `src/farmbench/tools/registry/quotes.ts#getMarketChannels`
+computes `gateSatisfied = certified && !unsoundOnly` from `activeCertifications`
+only (lines 341-352). `resolveCertificationSale`
+(`src/farmbench/engine/certifications.ts#resolveCertificationSale`) withholds the
+premium when `certificationRecordsComplete` fails.
+
+**Observed (seed 1).** After `apply_certification local_csa`: readout
+`gateSatisfied: true`; sale `OK` with `certificationPremiumPct: 0` and
+`premiumWithheldReason` naming records incomplete and audit-suspended.
+
+**Fix.** Include the record-completeness check in `gateSatisfied` and publish
+`recordsComplete`, `expectedRecords`, `premiumPayable` in the channel row.
+
+## 6. MEDIUM — `buildObservation` has no direct-channel state
+
+**File/symbol.** `src/farmbench/engine/observe.ts#buildObservation` builds the
+`sales` slice from `buildSalesObservationSlices` (`observe-views.ts:1574`) which
+has no direct-channel shape, and projects `catalogues.channels` to
+`id/name/channelType/cropIds` (`observe.ts:6413-6418`).
+
+**Observed (seed 1).** `salesKeys: ["saleableLots","gradeDiscountLadder","assetSales"]`,
+`channelCatalogueFields: ["id","name","channelType","cropIds"]`,
+`channelCatalogueHasPremiumOrCapacity: false`, and no `sell_direct` in the
+8 opportunities.
+
+**Fix.** Add a `directChannels` slice built from `getBuyerStanding` +
+`directPremiumPct` + `directSalesCounterKey`, and extend the channel projection
+with `pricePremiumPct`, `dailyCapacityUnits`, `labourMinutesPerUnit`,
+`requiresCertification`.
+
+## 7. MEDIUM — Livestock direct premium ignores standing
+
+**File/symbol.** `src/farmbench/tools/registry/market-channels.ts:1130-1135`
+(livestock branch) computes `premiumPct = channelPremiumPct(...)` and
+`channelRevenue = round(baseRevenue * (1 + premiumPct / 100))`; it never calls
+`directPremiumPct` / `directSalePriceCents`. The crop_ids gate is also bypassed
+for livestock (`!(livestockProduct && channel.channel_type === 'direct')`,
+line 561).
+
+**Observed.** Probe `probe-direct-channels-4.seed1.ts` confirms `direct_csa`
+admits an eggs lot (stopped at the unrelated `TRACEABILITY_INCOMPLETE` gate);
+source shows the raw premium math.
+
+**Fix.** Use `directPremiumPct(premiumPct, standing)` in the livestock branch
+and require the channel's crop_ids to include the product when it is a direct
+channel.
+
+## 8. MEDIUM — `nextStanding` misreports the standing the next sale reads
+
+**File/symbol.** `src/farmbench/tools/registry/market-channels.ts:1419-1428`
+returns `nextStanding` from the unblended `standing + delta`, while the next
+sale reads `getBuyerStanding(...).score` (line 1056).
+
+**Observed (seed 1).** Response `nextStanding: 48`; the very next sale uses
+`standing: 50`.
+
+**Fix.** Recompute the blended score after the write and publish it as
+`nextStanding`.
+
+## 9. LOW — Caller premium rejection is a generic schema error
+
+**File/symbol.** `src/farmbench/engine/markets.ts#IGNORED_SALE_PRICE_ARGS`
+(lines 221-236) does not include `premiumPct`.
+
+**Observed (seed 1).** `sell_direct { premiumPct: 75 }` → `VALIDATION_ERROR`
+with `ignoredArgs: ["priceCents","priceCentsPerUnit"]`; the engine price is not
+reported. Passing `priceCentsPerUnit` alone → OK at 511 with
+`ignoredArgs: ["priceCentsPerUnit"]`.
+
+**Fix.** Add `premiumPct` / `premiumPercent` to `IGNORED_SALE_PRICE_ARGS` (or
+return `CALLER_PRICING_IGNORED` from `sell_direct` like `sell_spot`).
+
+## 10. LOW — Labour uses lot quantity, not channel quantity
+
+**File/symbol.** `src/farmbench/tools/registry/market-channels.ts:1360` calls
+`directLabourCostCents(labourMinutes, quantity)` while capacity uses the
+converted `channelQuantity` (line 1017-1030). The livestock branch uses
+`channelQuantity` (line 1078).
+
+**Fix.** Pass `channelQuantity` at line 1360.
+
+## 11. LOW — `sell_direct` accepts contract channels
+
+**File/symbol.** `src/farmbench/tools/registry/market-channels.ts:549-558`
+accepts `channel_type === 'direct' || channel_type === 'contract'` while the
+error text says direct/food-hub. `cover_mix_service` is such a channel with no
+premium/capacity/labour.
+
+**Fix.** Restrict the branch to `direct` (or model the contract channel's terms).
+
+## 12. LOW — Catalog `direct_local` has no premium, cap or labour
+
+**File/symbol.** `src/farmbench/catalog/data/markets/markets.json` `direct_local`
+channel.
+
+**Fix.** Publish premium/capacity/labour for it, or remove it as a direct CSA
+outlet.
+
+---
+
+## What is verified as working
+
+- The premium is genuinely engine-derived and settled: `directPremiumPct` →
+  `directSalePriceCents` → `settledLotPriceCents` → `sellSpotLot`; seed-1
+  100 bu @ 460 base settles 511 (11% at standing 50), 513 at standing 52.
+- Caller prices are refused/ignored (`CALLER_PRICING_IGNORED`-style ignore list).
+- The per-channel, per-day capacity cap is enforced across crops and resets next
+  day; over-capacity is rejected with no state change.
+- Packing labour is a real ledger-backed cash deduction (closed-form 1,800¢/h),
+  with an insufficient-cash gate.
+- The certification gate really blocks `food_hub` and opens after
+  `apply_certification` (32,000¢ for 40 acres).
+- Every prompt-named direct-channel helper has a live caller; `markets.json`
+  loads into the catalog and is exposed through `marketChannelsToolEntries`.
+

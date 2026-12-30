@@ -1,35 +1,27 @@
-# Stage 6 — Yield effect and uniformity — tile drainage system
+# Stage 6 — Yield effect and uniformity
 
-**Verdict: Fully functional** for the tile-relevant uniformity/water-stress wiring. `pivotUniformityFactor` matches the published formula, `inspect_pivot` → `walkPivotInspection`, `set_variable_irrigation` → `setVariableIrrigation`/`variableIrrigationFactor`, `schedule_irrigation` → `sensorIrrigationAdvice`, and settlement applies the uniformity factor to retained soil water so a clogged pivot visibly costs yield. `yield.ts#waterStressFactor` remains advisory with no production caller; live water stress is `soil.ts#waterStress` → `etWaterQualityFactor` and the ET-deficit path. Evidence class: **source-verified**.
+**Stage verdict: Fully functional for the yield channel; advisory helpers are
+correctly labelled (source-verified).** Tile drainage reaches yield through the
+persisted soil-water/WFPS channel; pivot uniformity/VRI/sensor advice are wired
+as claimed.
 
-## Complete trace
+## Trace
 
-- **Public tool/action + exact schema:** `inspect_pivot` (`field-work.ts#fieldWorkToolEntries`, order 15.16, phase `'*'`, optional `uniformityPct`/`uniformity_pct`); `set_variable_irrigation` (`crop-animal-expansion.ts`, order 146, `M/A/E`, `rates[]` with `zoneId`/`factor`); `schedule_irrigation` (order 146.5, `M/A/E`, `fieldId`).
-- **Registration & availability predicate:** each registered once; no placeholder/shadow.
-- **Handler:** `inspect_pivot` validates 0..100 and calls `walkPivotInspection`; `set_variable_irrigation` calls `setVariableIrrigation` (bounds 0.5–1.5, ≤6 zones, duplicate-zone rejection); `schedule_irrigation` calls `sensorIrrigationAdvice(field, state.sensors, clock, seed)` (bounded noisy reading, hidden truth never published) then `createIrrigateWorkOrder` + `assertIrrigationOrderGates`.
-- **Engine mutation:** `setVariableIrrigation` persists zone multipliers; `variableIrrigationFactor` scales effective water at settlement; `water-rights.ts#applyIrrigateCompletion:1865-1903` applies `uniformityFactor` from `pivotUniformityFactor` (≥85 → 1; else `max(0.5, 0.55 + pct/200)`), `stageWeight`, setback efficacy and VRI to `effectiveMm`, then writes `field.soil.waterMm`. A clogged pass emits `PIVOT_UNIFORMITY` with the missed share.
-- **Scheduler/Night caller:** irrigation work orders settle via `crop-completion.ts#applyIrrigateCompletion` dispatch; drainage/yield quality via agronomy tick.
-- **Persisted state & invariants:** `field.pivotUniformityPct`, `field.zoneIrrigation` (VRI), `field.soil.waterMm`, `field.cropStand` cumulative quality; `sensor-irrigation.ts#SENSOR_DRIFT_ACCRUAL_PER_DAY` / `accrueSensorDrift`, `advanceSensorDriftNight`.
-- **Observation/alert:** `get_drainage_status`, `observability.ts#get_field_status` (uniformity factor), `PIVOT_UNIFORMITY` notice, `waterOpsAlerts`.
-- **Ledger/NAV settlement:** irrigation energy posted once (stage 11); uniformity changes water delivered per cent, not caller-set economics.
-- **Exact source symbols:** `water-rights.ts#pivotUniformityFactor#walkPivotInspection`, `variable-irrigation.ts#setVariableIrrigation#variableIrrigationFactor`, `sensor-irrigation.ts#sensorIrrigationAdvice`, `yield.ts#waterStressFactor` (advisory), `soil.ts#waterStress`, `agronomy.ts#etWaterQualityFactor`, `tools/registry/crop-animal-expansion.ts#schedule_irrigation#set_variable_irrigation`, `tools/registry/field-work.ts#inspect_pivot`.
+| Item | Evidence |
+|---|---|
+| `yield.ts#waterStressFactor` is advisory only (documented "no production settlement caller") | `yield.ts:88-101` |
+| Live water stress: `soil.ts#waterStress(soil)` feeds `legacyWaterQuality` in `etWaterQualityFactor`, combined with `etDeficitYieldFactor` via `min` | `agronomy.ts:189-200, 1978-1990`, `soil.ts:673` |
+| Tile drainage changes `soil.waterMm` via `updateSoilWithFlux`, so it reaches `waterStress`, WFPS, `drainedWaterloggingFactor` and yield quality | `agronomy-field-weather.ts:296-320`, `agronomy.ts:1853-1865` |
+| `pivotUniformityFactor`: ≥85% → 1, else `max(0.5, 0.55 + pct/200)`, `clogged` below 70% | `water-rights.ts:987-1006` |
+| `walkPivotInspection`: clogged share = `(85 − pct)/100`, recommendation string | `water-rights.ts:1008-1030` |
+| `inspect_pivot` tool calls `walkPivotInspection`; `applyIrrigateCompletion` calls it for the `PIVOT_UNIFORMITY` notice | `field-work.ts:483-540`, `water-rights.ts:1875-1880` |
+| `setVariableIrrigation` stores bounded 0.5..1.5 zone multipliers; `variableIrrigationFactor` (acreage mean) and `settleVariableIrrigation` (per-zone) applied at settlement | `variable-irrigation.ts:116-210`, `water-rights.ts:1900-1910` |
+| `sensorIrrigationAdvice` proposes a pass from noisy, hidden moisture; installed probe narrows error; never publishes exact moisture | `sensor-irrigation.ts:265+`, `crop-animal-expansion.ts:336` |
+| Tool names: `sensorIrrigationAdvice` → `schedule_irrigation`; `walkPivotInspection` → `inspect_pivot`; `setVariableIrrigation` → `set_variable_irrigation`; `setDrainageOutlet` → `manage_water_ops` | source-verified |
 
-## Evidence matrix
+## Notes
 
-| Gate | Status | Source evidence | Evidence class |
-|---|---|---|---|
-| Exposed | Pass | Three single registrations, complete schemas | source-verified |
-| Reachable | Pass | `M/A/E`; sensor advice creates a real work order; hidden moisture not required | source-verified |
-| Executed | Pass | Handlers call the named helpers; settlement applies factors | source-verified |
-| Effective | Pass | Lower uniformity → lower `effectiveMm` → lower retained soil water → lower yield quality; `waterStress` reaches `etWaterQualityFactor` (`agronomy.ts:1946-1953`) | source-verified |
-| Observable and recoverable | Pass | `inspect_pivot` reports under-watered share; `servicePivot` raises uniformity 8 points (`water-operations.ts#servicePivot`) | source-verified |
-| Settled and durable | Pass | VRI multipliers and uniformity persist on field; energy cost posted from engine-derived volume | source-verified |
-| Repeatable and economical | Pass | Advisory helpers (`yield.ts#waterStressFactor`, `timing-curves.ts#lodgingLossFactor`) confirmed to have no production caller; drift accrues and priced recalibration writes it down | source-verified |
-
-## Findings at this stage
-
-- None. `yield.ts#waterStressFactor` is correctly left advisory (public export and authority-map entry only; no settlement call site found), so it is not double-counted as a live multiplier.
-
-## Resolved since prior audit
-
-- None specific to uniformity; the live/advisory split is current source behavior (source-verified).
+The prompt's live-tool-name notes match the tree. `yield.ts#waterStressFactor`
+has no production caller (confirmed), while `soil.ts#waterStress` reaches
+`etWaterQualityFactor` (confirmed). Tile-drainage yield effect therefore runs
+through persisted soil water rather than any caller assertion.

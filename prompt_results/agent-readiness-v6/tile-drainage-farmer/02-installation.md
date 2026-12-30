@@ -1,49 +1,71 @@
-# Stage 2 — Installation (`install_tile`)
+# 02 Installation
 
-**Stage verdict:** Partially functional. The real install loop (field lookup, frozen-ground gate, cash gate, engine install, ledger post, invariant-bound state) works, but the handler discards every caller design/geometry argument and installs a hard-coded system, leaving the whole waterway/wet-spot branch of the drainage tech tree unreachable (TD-01/D-02, TD-04), and the cost is capitalized rather than expensed (D-01).
+## Scope
 
-Seed `1` / standard / opening with no `drainage` seam / 365 days. **No runtime probe** — all claims **source-verified** unless labeled.
-
-## Public contract
-
-| Item | Value |
-| --- | --- |
-| Tool / action | `install_tile` / `install_tile` |
-| Registration | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, order 19, domain `field_work`, phase `M/A/E`, description "Install subsurface tile drainage on a field at catalog cost; drained fields reopen sooner when saturated." |
-| Schema | generated fallback via `input-schema-fallbacks.ts#fallbackArgKeysFor('install_tile')`; JSON table `input-schema-fallbacks.json#tools.install_tile` admits `fieldId`, `field_id`, `action`, `spacingM`, `depthM`, `drainageCoefficientMmPerDay`, `wetSpotFraction`, `waterwayFraction`, `tileCondition`, `waterwayCondition` |
-| Availability | phase M/A/E only; no state predicate; `availableToolsForState` (`registry.ts:1054`) applies |
-| Dispatcher | `normalizeToolArgKeys` then `validateToolArgs` before invoke (`dispatcher.ts:1361–1362`); validation schema is the closed domain-wide `validationSchemaFor('field_work', true)` (`registry.ts:260–279, 884`), whose `VALIDATION_ARG_KEYS` includes the design keys via `ALL_TOOL_ARG_KEYS` (`registry.ts:638–653`) — so the keys genuinely reach the handler |
-| Handler | `field-work.ts:1388–1501` |
-| Engine mutation | `src/farmbench/engine/tile-drainage.ts#installTile` (161–168), `#tileInstallationCostCents` (143–157), `#validateTileSystem`/`TILE_DESIGN_BOUNDS` (84–140) |
-| Ledger | `postLedgerEntry(state.ledger, state.clock, 'Tile installation', [debit structures, credit cash])` (`field-work.ts:1461–1473`) |
-| Invariants | `assertFieldDrainage` in engine + `assertDrainageState` (`state/invariants-extra.ts:2267–2283`) validate bounds on every night close / snapshot read |
-| Observation | `get_field_status` publishes the resulting `drainage` (`observability.ts:634`); `get_drainage_status` publishes condition/effective capacity (`infrastructure.ts:993–1004`) |
-
-## Trace by gate
-
-- **Exposed / Reachable / Executed — Pass.** One registry entry, M/A/E, provider-visible, generated schema admits `fieldId`/`field_id` and every ignored design key; dispatcher routes to the real handler. `installTile` calls `validateTileSystem` on the (default) system before writing, and `assertFieldDrainage` on the incoming field.
-- **Gates actually enforced by the handler:**
-  - field id required (`field-work.ts:1391–1397`) and field must exist (`1398–1407`);
-  - already-tiled refusal (`1408–1414`);
-  - frozen ground: `field.soil.temperatureC <= 0` → `VALIDATION_ERROR` with reason `frozen ground cannot be trenched` (`1415–1421`);
-  - cash: `state.finance.cashCents < costCents` → `INSUFFICIENT_FUNDS` with `enablingTool: borrow_operating_line` (`1450–1460`);
-  - cost = `tileInstallationCostCents(field.acres, system)` with `system = DEFAULT_TILE_SYSTEM` (`1422, 1449`) → 95,000 c/acre × whole acres (`tile-drainage.ts:70–75, 143–157`). The "catalog cost" in the description is a published code constant, not a catalog row (**source-verified**).
-- **Effective — Partial.** The installed tile persists (`drainage.tileInstalled: true`, `tile: {...DEFAULT_TILE_SYSTEM}`, `tileCondition: 1`) at `field-work.ts:1432–1488` and immediately raises `effectiveDrainageCoefficientMmPerDay` (`tile-drainage.ts:185–203`) and `drainageTrafficabilityGain` (`tile-drainage.ts:369–381`); the live soil-water path consumes it in stage 3. **But**:
-  - **TD-01/D-02 (Low):** `const system: TileSystem = DEFAULT_TILE_SYSTEM` (`field-work.ts:1422`); the caller's `spacingM`, `depthM`, `drainageCoefficientMmPerDay`, `wetSpotFraction`, `waterwayFraction`, `tileCondition`, `waterwayCondition` are filtered into `ignoredArgs` (`1423–1431`) and echoed in the result (`1498`). `TILE_DESIGN_BOUNDS` (`tile-drainage.ts:84–92`) is therefore never applied to a caller design — only to the constant.
-  - **TD-04 (High):** `priorDrainage` pins `wetSpotFraction: 0` and `waterwayFraction: 0` (`field-work.ts:1432–1438`), and the contractor tiling path does the same (`src/farmbench/engine/coop-system.ts:917–923`). A grep over `src/farmbench` finds **no** public writer that sets either fraction positive (the only positive value is in `src/farmbench/validity/metamorphic.ts:315`, a non-play fixture). Consequences: `waterwayConveyanceShare` is always 0 (`tile-drainage.ts:362–366`), `waterwayAnnualMaintenanceCents` always 0 (`668–673`), `wetSpotPondingDays` returns 0 (`346`) so tiled `pondDepthMm` is always 0, and `waterwayCondition` never changes sediment loss. `get_drainage_risk` still publishes `sedimentLossKgHa` (`observability.ts:2474–2481`) from that inert path — materially misleading.
-- **Settled / durable — Partial (D-01).** Ledger debit is `structures` (an asset account, `src/farmbench/engine/ledger.ts#CHART_OF_ACCOUNTS`), credit `cash`; NAV `structures` is computed from `state.structures[]` plus registered infrastructure/manure facilities (`src/farmbench/engine/scoring.ts#rawNavSums`, lines 784–796), **not** from the ledger `structures` balance. The install therefore removes cash but adds no scored asset, and never appears as a P&L expense.
-- **Repeatable / economical — Partial.** A second install is refused (`already tiled`); the guard paths fail safely. No profitability claim is made from source alone (see `07-profit.md`).
+Trace `install_tile`: field aliases, spacing/depth/coefficient bounds, frozen-ground and cash
+gates, catalog-derived cost, ledger posting, and the registry `M/A/E` phase versus dispatcher
+mutation locks.
 
 ## Evidence matrix
 
-| Gate | Status | Source symbol(s) | Evidence class |
-| --- | --- | --- | --- |
-| Exposed | Pass | `field-work.ts#fieldWorkToolEntries:1379–1386`, `registry.ts#TOOL_BY_NAME/#exportToolSchemas` | source-verified |
-| Reachable | Pass | `registry.ts#availableToolsForState`, `registry.ts#validationSchemaFor:260–279` | source-verified |
-| Executed | Pass | `dispatcher.ts:1361–1362`, `field-work.ts#invoke:1388–1501` | source-verified |
-| Effective | Partial — TD-01/D-02, TD-04 | `field-work.ts:1422–1447`, `tile-drainage.ts#installTile/#TILE_DESIGN_BOUNDS`, `coop-system.ts:917–923` | source-verified |
-| Observable/recoverable | Pass | `observability.ts:634`, `infrastructure.ts:993–1004`, rejection codes `VALIDATION_ERROR`/`INSUFFICIENT_FUNDS` | source-verified |
-| Settled/durable | Partial — D-01 | `field-work.ts:1461–1481`, `ledger.ts#postLedgerEntry`, `scoring.ts#rawNavSums:784–796`, `state/invariants-extra.ts#assertDrainageState` | source-verified |
-| Repeatable/economical | Partial | `field-work.ts:1408–1414` (duplicate guard) | source-verified |
+| Gate | Exact source | Result | Class |
+|---|---|---|---|
+| Registration | `field-work.ts#fieldWorkToolEntries` order 19, name `install_tile`, domain `field_work`, action `install_tile`, phase `'M/A/E'`, no placeholder | exactly one entry (**source-verified**) | source-verified |
+| Provider schema | generated closed schema (`fallbackInputSchema`) from `fallbackArgKeysFor('install_tile')`; properties include `action`, `verb`, `field_id`, `spacingM`, `depthM`, `drainageCoefficientMmPerDay`, `tileCondition`, `waterwayCondition`, `waterwayFraction`, `wetSpotFraction`, `dry_run`; no `required` array | survives `validateToolArgs`; handler validates `fieldId` (**source-verified**) | source-verified |
+| Aliases | `normalizeToolArgKeys` (`registry-types.ts`) mirrors `field_id`→`fieldId`; handler `stringArgAny(input,'fieldId','field_id')` | works (**source-verified**) | source-verified |
+| Availability | `availableToolsForState` → phase `M/A/E`; no `prerequisite`; not `placeholder` | reachable in M/A/E (**source-verified**) | source-verified |
+| Phase locks | dispatcher `isToolAvailableInPhase` → `PHASE_NOT_ALLOWED`; non-interactive night guard also refuses non-read-only tools | `M/A/E` only (**source-verified**) | source-verified |
+| Dry run | `field_work` ∈ `DRY_RUN_DOMAINS` → `withDryRunEntries` wraps the mutation; `dry_run:true` previews isolated state | supported (**source-verified**) | source-verified |
+| Field existence | handler: `fieldId === ''` → `VALIDATION_ERROR`; unknown id → `VALIDATION_ERROR` `field does not exist` | fails closed (**source-verified**) | source-verified |
+| Already tiled | handler: `field.drainage?.tileInstalled === true` → `VALIDATION_ERROR` | repeat install refused (**source-verified**) | source-verified |
+| Frozen ground | handler: `field.soil.temperatureC <= 0` → `VALIDATION_ERROR` | fails closed (**source-verified**) | source-verified |
+| Geometry bounds | `waterwayFraction`/`wetSpotFraction` checked finite in `[0,1]`; defaults from `derivedDrainageGeometry({slopePct, soilClass})` | bounded (**source-verified**) | source-verified |
+| Design bounds | `spacingM`/`depthM`/`drainageCoefficientMmPerDay` finite, then `validateTileSystem(system)` against `TILE_DESIGN_BOUNDS` (`spacingM [5,60]`, `depthM [0.3,3]`, coefficient `[1,50]`); `installCostCentsPerAcre` is always `DEFAULT_TILE_SYSTEM` and never caller-settable | out-of-band rejected, no state/ledger write (**source-verified**) | source-verified |
+| Engine mutation | `installTile(priorDrainage, system, geometry)` sets `tileInstalled:true`, copies `tile: {...system}`, ensures `waterwayCondition ?? 1` | persisted on `field.drainage` (**source-verified**) | source-verified |
+| Cost | `tileInstallationCostCents(field.acres, system)` = `Math.round(acres × system.installCostCentsPerAcre)`; `installCostCentsPerAcre` fixed at 95,000 (`DEFAULT_TILE_SYSTEM`) | catalog-derived (**source-verified**) | source-verified |
+| Cash gate | `state.finance.cashCents < costCents` → `INSUFFICIENT_CASH` with `enablingTool: 'borrow_operating_line'` | fail closed before ledger posting (**source-verified**) | source-verified |
+| Ledger | `postLedgerEntry(ledger, clock, 'Tile installation', debit structures, credit cash)`; `finance.cashCents = cashCents − costCents` | one posting; capital account (**source-verified**) | source-verified |
+| Persisted install year | `installYearIndex: state.clock.yearIndex` on the candidate drainage | feeds age-aware blowout probability (**source-verified**) | source-verified |
+| Invariants | `assertDrainageState` bounds fractions, design, condition, trafficability gain; `assertInfrastructureState` for the asset inventory | verified in `assertStateInvariants` hub (**source-verified**) | source-verified |
+| Observation | `get_field_status` publishes `tileInstalled`, `tileConditionPct`, `effectiveDrainageMmPerDay`, `drainage`; observation `projectFieldBlocks` publishes the same drainage fields (`observe-views.ts`) | visible (**source-verified**) | source-verified |
+| NAV | `scoring.ts#fieldTileValueCents` = `round(installCostCentsPerAcre × acres × condition × effective/design)`, added into `structures` | cash→asset at install (NAV-neutral at condition 1) (**source-verified**) | source-verified |
+| Alternative path | `hire_contractor service='tiling'` → `coop-system.ts#contractorTileInstallEffect` installs `DEFAULT_TILE_SYSTEM`; charged at `BASE_RATE_CENTS.tiling` (12,000 c/ac) via `contractorRate`, not 95,000 c/ac | TD-03 (**source-verified**) | source-verified |
 
-**Runtime behavior not re-probed.**
+## Trace
+
+1. **Registry → provider.** `fieldWorkToolEntries` is spread into `orderedTools`; `TOOL_REGISTRY`
+   sorts by order, wraps `field_work` entries with `withDryRunEntries`, builds a canonical closed
+   `inputSchema`, and `providerVisibleTools()` admits it (`isAgentAdmitted`). `exportToolSchemas()`
+   emits it. (**source-verified**)
+2. **Admission.** `availableToolsForState(state, phase)` filters by phase (`M/A/E`), agent
+   admission, prerequisite (none) and the state predicates (none for this tool). (**source-verified**)
+3. **Boundary.** `invokeTool` → phase check → `normalizeToolArgKeys` → `validateToolArgs`
+   (AJV + ignored-arg policy) → `tool.invoke` inside a `try` that converts handler throws to
+   classified codes. (**source-verified**)
+4. **Handler.** Reads `fieldId`, finds the field, refuses already-tiled/frozen, checks geometry
+   and design bounds, builds `installedDrainage`, computes `costCents`, refuses on cash, posts
+   the ledger, then swaps `field.drainage` in one state return. (**source-verified**)
+5. **Engine → invariants.** `installTile` mutates only the drainage record; the next tick's
+   `assertSummaryInvariants`/`assertStateInvariants` runs `assertDrainageState`. (**source-verified**)
+6. **Observation → NAV.** `get_field_status` and the observation projection read the same
+   persisted drainage; `fieldTileValueCents` prices the capital in NAV. (**source-verified**)
+
+## Findings touching this stage
+
+- **TD-03 (High)** — `install_tile` charges 95,000 c/ac while `hire_contractor service=tiling`
+   charges the contractor quote (12,000 c/ac base, `contractorRate` up to the ceiling) for the
+   same `DEFAULT_TILE_SYSTEM`, and the contractor path drops geometry and `installYearIndex`
+  (**source-verified**).
+- **TD-04 (Medium)** — the design coefficient (1–50 mm/day) is a caller choice at a flat
+  per-acre price, so 50 mm/day costs the same as 12 mm/day (**source-verified**).
+- **TD-01 (Medium)** — installation correctly capitalizes to `structures`; the *repair* posting
+   is also capitalized (see 04-failure).
+- **TD-10 (Low)** — the fallback `repair_tile` key table still advertises `repairCostCents`
+   (see 04-failure).
+
+## Status
+
+- Evidence class: **source-verified** only
+- Runtime probe: not performed
+- Outcome: installation path is exposed and executable; economics are inconsistent (TD-03/TD-04).
+

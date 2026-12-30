@@ -1,79 +1,69 @@
-# Stage 4 — Sale settlement
+# Sale
 
-Question: does `auctionSale` resolve a winner and apply commission, shrink and yardage to cash?
+## Scope
 
-## Live caller chain (source-verified)
-
-`manage_livestock` (`livestock.ts#livestockToolEntries`) → `manageLivestock`
-(`registry-livestock.ts:416`) → `manageLivestockDepth` auction branch
-(`registry-livestock-depth.ts:269`) → `auctionSale` (`livestock-processing.ts:678`) →
-`cullSettlementCents` (`livestock-processing.ts:590`) → back in the branch:
-`removeHeadAndValue` (`livestock-value.ts:140`) + `livestockSaleBookValueEntries`
-(`livestock-value.ts:369`) → `postLedgerEntry` (`ledger.ts`) → `accountBalanceCents(ledger,'cash')`.
-
-## What works (runtime probe, seed 1)
-
-One layer auctioned, `headCount: 1`:
-
-```
-code OK, sold true, buyer-b, winning 538 c/head
-gross 538, commission 11, shrink 13, yardage 150, fee 161, spread 13, net 353
-settlement: {gross 538, commission 11, yardage 150, fee 161, shrink 13, spread 13, net 353}
-transportScore 75, appliedBidSpreadFraction 0.136
-valueRemovedCents 800
-cash 10,000,000 -> 10,000,353 (+353)
-herd H-001 60 -> 59 head, value 48,000 -> 47,200
-NAV delta -447 (measured before/after with computeNav)
-```
-
-The settlement is real and single-shot:
-
-- commission is `round(gross × commissionBps / 10_000)` (`cullSettlementCents`, line 624);
-- yardage is `yardageCentsPerHead × head` (line 625);
-- shrink is `round(gross × shrinkPct / 100)` and is reported as `spreadCents` (lines 627-628);
-- the transport welfare multiplier is applied once to the remainder (line 629-631);
-- the ledger entries credit `livestock` book value and debit `cash`; when net proceeds are below
-  book, the difference is debited to `losses`, and when above, credited to `livestock_sales`
-  (`livestockSaleBookValueEntries`, lines 392-429). NAV moves exactly once: −447 in the probe.
-- `AUCTION_BASE_COMMISSION_BPS` (200) and `AUCTION_YARDAGE_CENTS_PER_HEAD` (150) drive the fee
-  schedule through `auctionFeeSchedule` (`livestock-processing.ts:541-561`).
-
-## What is broken or missing
-
-1. **No buyer-standing effect.** The branch never calls `recordBuyerSale` / `recordSaleReputation`
-   for `livestock_buyer`, unlike `sellLivestock` (`registry-livestock.ts:2986`) and product sales
-   (`registry-livestock-sales.ts:1499`). Probe: reputation map and
-   `extendedSystems.marketSalePaths` are byte-identical before/after, and no notice is emitted.
-2. **No procedure-history multiplier.** The shared sale-pricing seam
-   `livestock-sale-gate.ts#procedureAdjustedSaleCents` is applied by the sell path
-   (`registry-livestock.ts:2799`) and published in observation (`observe.ts:565`), but the auction
-   prices only grade + welfare. A calving complication docks the same herd at `sell` but not at the ring.
-3. **No welfare-violation record.** `transportWelfare` is computed, and its payout multiplier is
-   applied, but `transport.violation` is ignored. The sell path (`registry-livestock.ts:2927-2929`) and
-   processor path (`registry-livestock-depth.ts:757-759`) call `recordWelfareViolation`; the auction does not.
-4. **Low-value lots become harness errors.** `auctionSale` can produce a negative net when the
-   per-head hammer is below fee + yardage + shrink; `cullSettlementCents` then throws
-   `RangeError('cull settlement proceeds are unsafe')` (line 632-634). Probe:
-   `auctionSale({head:1,bids:[{bidderId:'buyer-a',priceCentsPerHead:100}],reserveCentsPerHead:0,
-   commissionBps:200,yardageCentsPerHead:150,shrinkPct:2.5})` throws; `classifyToolError` returns
-   `{code:'HARNESS_ERROR', harness:true}`. A sales outcome should be a domain refusal, not a fault that
-   fails the attempt.
-5. **Sealed bids and reserve are not returned** (see [03-bids.md](03-bids.md)).
+Does `auctionSale` resolve a winner and apply commission, shrink and yardage to cash?
 
 ## Verdict
 
-The sale half works end-to-end. The deductions are real and reconcile. The missing standing update,
-procedure multiplier and violation record make the ring economically and reputationally inconsistent
-with the other live-animal outlets, and the low-value path can crash the attempt.
+**Works.** The highest sealed bid wins; commission, yardage and shrink are all applied
+through `cullSettlementCents`; the net proceeds are posted to cash and a balanced ledger
+entry records the difference against the removed livestock book value.
 
-## Fix
+## Source trace (source-verified)
 
-- At the end of the auction branch, wrap the returned state with
-  `recordBuyerSale(state, 'livestock_buyer', result.netCents)` (or `recordSaleReputation` on the
-  `getBuyerStanding` key) before returning, and have `auctionSpreadFractionForState` read
-  `getBuyerStanding(state,'livestock_buyer').score` instead of the raw `counterpartyStanding` seam.
-- Apply `procedureAdjustedSaleCents(base, procedureSaleMultiplier(herd.procedures, day))` to the
-  auction base, and call `recordWelfareViolation` when `transport.violation` is true.
-- In `auctionSale`, when the computed net would be negative, return
-  `{sold:false, reason:'PROCEEDS_BELOW_FEES', netCents:0, settlement:null}` (or clamp net at 0 and
-  report the shortfall) instead of letting `cullSettlementCents` throw.
+- `src/farmbench/engine/livestock-processing.ts:718` — `auctionSale` sorts bids descending
+  by `priceCentsPerHead` with a `compareCodeUnits` tie-break, then compares the winner to
+  `reserveCentsPerHead`.
+- On a sale it calls `cullSettlementCents` (`:630`) with
+  `grossCents = winningBid × head`, `commissionBps`, `yardageCentsPerHead`, `shrinkPct`,
+  `payoutMultiplier` (transport welfare).
+- `src/farmbench/tools/livestock/registry-livestock-depth.ts:425` — the live caller, passing
+  `commissionBps` from `auctionFeeSchedule`, `yardageCentsPerHead` (150), `shrinkPct`
+  (2.5) and `transportPayoutMultiplier`.
+- `registry-livestock-depth.ts:449-461` — `removeHeadAndValue(herd, headCount, { status: 'sold' })`
+  then `livestockSaleBookValueEntries(removal.valueRemovedCents, { proceedsCents: result.netCents, proceedsAccountId: 'cash' })`.
+- `src/farmbench/engine/livestock-value.ts:369` — the shared posting helper; it debits
+  `cash` with proceeds, credits `livestock` with book value, and debits `losses` for any
+  shortfall.
+
+## Runtime probe (seed 1, day 1 morning, herd H-001 layer 60 head)
+
+```
+SALE {"ok":true,"code":"OK","sold":true,"winning":538,"gross":538,
+      "commission":11,"shrink":13,"fee":161,"net":353,"valueRemoved":800,
+      "spread":0.136,"ignored":[]}
+CASH {"before":10000000,"after":10000353,"delta":353}
+NAV  {"before":22137700,"after":22137933,"delta":233}
+HERD_AFTER [{"id":"H-001","head":59,"value":47200}]
+LEDGER_LAST {"id":"POST-000002","memo":"Auction layer x1",
+  "entries":[
+    {"accountId":"cash","direction":"debit","amountCents":353},
+    {"accountId":"livestock","direction":"credit","amountCents":800},
+    {"accountId":"losses","direction":"debit","amountCents":447}]}
+```
+
+The arithmetic is exact: `538 − 11 (200 bps) − 150 (yardage) − 13 (2.5 % shrink) = 353`.
+The ledger is balanced (`353 + 447 = 800`). A second sale in the same phase loses 25 bps
+commission (repeat-seller loyalty) — observed `net: 355` versus `353`.
+
+## Observations and defects
+
+- **A full-herd sale drops the movement record.** When `removal.herd.head <= 0`,
+  `registry-livestock-depth.ts:455-458` splices the herd out before `appendHerdMovement`, so
+  a 60-head auction leaves `state.livestock` empty, `movements: null`, and no notice —
+  only the ledger posting (`probe6`). Nothing in state records the buyer or the sale
+  beyond the ledger memo.
+- **No notice is emitted** for a settled auction (`notices` stayed empty).
+- **Buyer is never persisted**: `buyerId` is only in the result envelope.
+- Yardage (150¢/head) is flat and dwarfs low-value lots (28 % of a 538¢ layer), which is
+  intended by the published fee schedule but worth a floor/ceiling review.
+- The sale result does not publish the reserve it compared against, so an agent cannot
+  reconstruct why a lot did or did not sell.
+
+## Fixes
+
+- Append a persisted `AUCTION_SOLD` notice (or `appendHerdMovement` before splicing a
+  fully-sold herd) in `manageLivestockDepth` around `:449-475`.
+- Return `reserveCentsPerHead` and `reserveBasis` on the result envelope.
+- Consider writing buyer standing from the settled `buyerId` via `recordSaleReputation`.

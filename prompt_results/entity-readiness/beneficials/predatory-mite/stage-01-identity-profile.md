@@ -1,71 +1,83 @@
 # Stage 1 — Identity and profile
 
-**Verdict: partial.** The profile, the six-release cap and the 0.4 floor exist and are exported,
-but the profile's target pest does not match the prompt (or the source register), and the static
-profile table is not published by `scout_field` itself.
+**Stage verdict: Fully functional for the shipped profile (source-verified;
+runtime not re-probed), with one Low provenance-label defect (P-02).**
 
-Context (reasoning only; **no run**): seed `'1'`, ruleset `realism_v1`, opening `standard`,
-difficulty `standard`, observability `full`, horizon `365` days. No claim here is
-runtime-probed.
+## Audited entity and scenario
 
-## Trace
+- Entity: `predatory_mite` (Predatory mites).
+- Profile (source): efficacy `0.25`, `costCentsPerAcre: 2000`,
+  `persistenceDays: 28`, `targetPestIds: ['two_spotted_spider_mite']`.
+- Probe coordinates (recorded, not executed): seed `predatory-mite-audit-2026`,
+  ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
 
-| Trace element | Detail | Evidence class |
+## Gate trace
+
+| Gate | Evidence | Result |
 |---|---|---|
-| Public tool/schema | `release_beneficials` (`field_work`, order 24.6, phase `M/A/E`); schema is generated from `fallbackArgKeysFor('release_beneficials')` = `action, beneficialId, beneficial_id, fieldId, field_id, lotId, lot_id` plus `COMMON_TOOL_ARG_KEYS`, with required alternatives `fieldId/field_id` and `beneficialId/beneficial_id` (`registry.ts#REQUIRED_TOOL_ARGS`) | source-verified |
-| Registration/availability predicate | One entry in `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`; no `available` predicate and no `prerequisite`; not a placeholder, so `availableToolsForState` admits it in `M/A/E` for every farm | source-verified |
-| Handler | `field-work.ts#fieldWorkToolEntries` invoke at lines 1730–1797 | source-verified |
-| Engine mutation | `beneficials.ts#releaseBeneficials` (profile lookup, crop gate, cap, lot, cash, record) | source-verified |
-| Scheduler/Night caller | none; immediate action, no work order | source-verified |
-| Persisted state/invariants | `FieldState.beneficials?: BeneficialRelease[]` (`field-state.ts`); `invariants-extra.ts#assertCropAnimalCareState` checks active cap, global id uniqueness and `untilDay` bounds; hub call `invariants.ts:141` | source-verified |
-| Observation | top-level `Observation.catalogues.beneficials` (profiles + `maxActivePerField`) from `observe.ts:363–374`, placed at `4600–4609`; `FieldObservation.beneficialReleases` at `observe-alerts.ts:3900`; `scout_field` result `beneficialReleases` at `field-work.ts:994` | source-verified |
-| Ledger/NAV settlement | release posts `crop_protection` debit / `cash` credit; the profile itself carries no asset | source-verified |
+| Profile loaded | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` (line 21; `predatory_mite` at 46) | yes — efficacy `0.25`, cost `2000`, persistence `28`, target `two_spotted_spider_mite` |
+| Cap constant | `src/farmbench/engine/beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD` (line 60) | `6` |
+| Suppression floor | `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` (line 63) | `0.4`, exported |
+| Input product id | `src/farmbench/engine/beneficials.ts#beneficialInputProductId` (line 69) | `beneficial:predatory_mite` |
+| Catalog purchasable row | `src/farmbench/catalog/data/products/bee_supply.json` (line 111) | `beneficial:predatory_mite`, 2,000¢, unit `each`, supplier `coop_standard` |
+| Catalogue surfaced from state | `src/farmbench/engine/observe.ts#buildObservation` → `catalogues.beneficials` (line 490) | publishes `id`, `name`, `targetPestIds`, `targetKind`, `efficacy`, `costCentsPerAcre`, `persistenceDays`, `provenanceId`, `provisional`, `enablingTool: 'release_beneficials'`, plus `maxActivePerField: 6` |
+| Per-field profile disclosure | `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection` (line 4353) spread into fields by `observe.ts` (line 6153) | `beneficialReleases`, `beneficialCap`, `beneficialEligibility`, `strongestBeneficialRelease` |
+| Scouting disclosure | `src/farmbench/tools/registry/field-work.ts#scout_field` (line 1033) | returns `beneficialReleases: activeBeneficialReleaseView(field, state.clock)` |
+| Provisional provenance registered | `src/farmbench/catalog/provisional.ts:928`, `src/farmbench/catalog/source-register.ts:1506` | `beneficial-predatory-mite-release-band`, tolerance 25%, unit `fraction; cents/acre; days`, owner `beneficials` |
+| Provenance id resolver | `src/farmbench/engine/beneficials.ts#beneficialProvenanceId` (line 233) | `beneficial-predatory-mite-release-band` |
+| Target pest exists | `src/farmbench/engine/pests.ts#PEST_PROFILES.two_spotted_spider_mite` (line 368) | insect, `cropIds: ['soybean']`, `maxYieldLossPct: 0.3`, susceptible stages vegetative/flowering/grain_fill |
+| Target host crop gate | `src/farmbench/engine/beneficials.ts#beneficialTargetsCrop` (line 448) | allowed on soybean; refused on corn (`gray_leaf_spot` host) |
 
-## Identity facts (source-verified)
+## The `gray_leaf_spot` mismatch (source-verified)
 
-- `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES.predatory_mite` (lines 46–53):
-  `id: 'predatory_mite'`, `name: 'Predatory mites'`, `targetPestIds: ['two_spotted_spider_mite']`,
-  `efficacy: 0.25`, `costCentsPerAcre: 2000`, `persistenceDays: 28`.
-- `src/farmbench/engine/beneficials.ts#MAX_BENEFICIAL_RELEASES_PER_FIELD` = `6` (line 60).
-- `src/farmbench/engine/beneficials.ts#MIN_SUPPRESSION` = `0.4`, exported (line 63), used only in
-  `beneficialFieldFactor` and `beneficialSuppression`.
-- `src/farmbench/engine/pests.ts#PEST_PROFILES.two_spotted_spider_mite` (lines 368–381): insect,
-  `cropIds: ['soybean']`, `maxYieldLossPct: 0.3`, susceptible stages vegetative/flowering/grain_fill.
-- `src/farmbench/engine/pests.ts#PEST_PROFILES.gray_leaf_spot` (lines 382–396): **disease**,
-  `cropIds: ['corn', 'corn_early']`, `maxYieldLossPct: 0.18`.
-- `src/farmbench/engine/beneficials.ts#cropRelevantPestIds` + `#beneficialTargetsCrop`: a release is
-  accepted only when one of the profile's targets has a published profile for the field crop.
-  For `predatory_mite` that is soybean only; a corn field returns `INCOMPATIBLE_BENEFICIAL`.
-- `src/farmbench/catalog/provisional.ts` row `beneficial-predatory-mite-release-band`
-  (“efficacy 0.25; 2000 cents/acre; 28 days”, confidence 25, owner `beneficials`) and
-  `src/farmbench/catalog/source-register.ts` row of the same id with
-  `applicableRange: 'gray leaf spot releases on corn, central Iowa'`.
-- `beneficials.ts#beneficialProvenanceId('predatory_mite')` returns
-  `beneficial-predatory-mite-release-band`, which resolves in both registers.
+The prompt states the entity targets `gray_leaf_spot`. That is not what current
+source says:
+
+- `BENEFICIAL_PROFILES.predatory_mite.targetPestIds === ['two_spotted_spider_mite']`
+  (`src/farmbench/engine/beneficials.ts:49`).
+- `PEST_PROFILES.gray_leaf_spot` is a **corn** disease profile
+  (`src/farmbench/engine/pests.ts:382`, `cropIds: ['corn', 'corn_early']`).
+- `beneficialTargetsCrop('predatory_mite', 'corn')` is `false`, so a
+  `predatory_mite` release on a corn field returns `INCOMPATIBLE_BENEFICIAL`
+  before any charge.
+- The only surviving "gray leaf spot" mention is the source-register metadata
+  row `beneficial-predatory-mite-release-band`
+  (`src/farmbench/catalog/source-register.ts:1515`, `applicableRange: 'gray
+  leaf spot releases on corn, central Iowa'`). That is stale metadata (P-02).
 
 ## Evidence matrix
 
-| Claim | Evidence class | Source |
+| Claim | Class | File / symbol |
 |---|---|---|
-| Profile loads with 0.25 / 2,000¢/ac / 28 days | source-verified | `beneficials.ts#BENEFICIAL_PROFILES` |
-| Cap is 6 active releases per field | source-verified | `beneficials.ts:60`, `invariants-extra.ts:485–513` |
-| Floor is 0.4 and applied with `Math.max` | source-verified | `beneficials.ts:298,378` |
-| Target is `two_spotted_spider_mite`, not `gray_leaf_spot` | source-verified | `beneficials.ts:49`, `pests.ts:368,382` |
-| Register claims gray leaf spot on corn | source-verified | `source-register.ts:1498–1511` |
-| `scout_field` publishes active releases but not the static profile table | source-verified | `field-work.ts:994`; catalogue only at `observe.ts:363–374` |
-| `MIN_SUPPRESSION` is not published to the agent | source-verified | no observation/register row references it |
-| Release on corn is refused | source-verified (predicate) | `beneficialTargetsCrop` + `PEST_PROFILES.cropIds` |
+| `predatory_mite` profile is 0.25 / 2,000¢ / 28d / `two_spotted_spider_mite` | `source-verified` | `src/farmbench/engine/beneficials.ts#BENEFICIAL_PROFILES` |
+| `MAX_BENEFICIAL_RELEASES_PER_FIELD = 6` | `source-verified` | `src/farmbench/engine/beneficials.ts:60` |
+| `MIN_SUPPRESSION = 0.4` is exported | `source-verified` | `src/farmbench/engine/beneficials.ts:63` |
+| Profile is discoverable from observation state | `source-verified` | `src/farmbench/engine/observe.ts#buildObservation` (`catalogues.beneficials`) |
+| Profile is discoverable from field projection + scouting | `source-verified` | `observe-alerts.ts#fieldDecisionProjection` (4353); `field-work.ts#scout_field` (1033) |
+| Efficacy/cost/persistence has a provisional provenance row | `source-verified` | `provisional.ts:928`; `source-register.ts:1506` |
+| Purchasable catalog input row exists at 2,000¢ `each` | `source-verified` | `src/farmbench/catalog/data/products/bee_supply.json:111` |
+| Source-register `applicableRange` still names corn / gray leaf spot | `source-verified` | `src/farmbench/catalog/source-register.ts:1515` |
+| Target pest is `two_spotted_spider_mite` (soybean) | `source-verified` | `src/farmbench/engine/pests.ts:368` |
+| Committed tests pin the spider-mite target and provisional provenance | `committed-artifact` | `tests/unit/engine/beneficial-window.test.ts`, `tests/unit/biofixes-beneficials.test.ts`, `tests/unit/midfixes-rest-beneficials.test.ts` |
 
-## Stage assessment
+## Required trace summary
 
-- **Exposed**: yes for the tool (one registry entry, correct phase/domain, no placeholder).
-- **Reachable**: yes on soybean; no on corn, i.e. no for the prompt's stated entity.
-- **Executed**: yes at the engine level (see stage 2).
-- **Effective**: path exists for the spider-mite target (stage 3); none for gray leaf spot.
-- **Observable**: profile catalogue and active releases are published; the floor and the
-  provisional status are not.
+| Trace item | Value |
+|---|---|
+| Public tool / action | `release_beneficials` (action `release_beneficials`, order 24.6, phase `M/A/E`); reads via `get_observation`, `scout_field` |
+| Exact schema | required alternatives `fieldId`/`field_id` and `beneficialId`/`beneficial_id` (`registry.ts:578`); closed root schema; `lotId`/`lot_id` admitted via `COMMON_TOOL_ARG_KEYS`; committed projection in `docs/reference/tools/field-work-14.json` |
+| Registration / availability | single `TOOL_REGISTRY` entry (`field-work.ts:1876`), provider-visible (`isAgentAdmitted`), no `available`/`prerequisite`, phase `M/A/E` |
+| Handler | `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries` → `release_beneficials` |
+| Engine mutation | `src/farmbench/engine/beneficials.ts#releaseBeneficials` |
+| Scheduler / Night caller | none needed; static profile read by observation/scouting |
+| Persisted state / invariants | `FieldState.beneficials: BeneficialRelease[]`; `invariants-extra.ts#assertCropAnimalCareState` (537) |
+| Observation / alert | `observe.ts:490` catalogue; `fieldDecisionProjection`; `beneficialExpiryAlerts` |
+| Ledger / NAV settlement | stage 2 |
+| Evidence class | `source-verified` |
 
-## Findings
+## Notes
 
-- **BEN-01 (Medium)** target mismatch between the profile and its provenance/prompt.
-- **BEN-09 (Low)** `MIN_SUPPRESSION` and provenance status are not published.
+- Profile `name` is plural ("Predatory mites"); the prompt's "Predatory mite" is
+  cosmetic.
+- The 2,000¢ band is per acre; the catalog input row is 2,000¢ per `each`
+  (see P-04).

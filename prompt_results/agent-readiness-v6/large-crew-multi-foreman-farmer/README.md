@@ -1,49 +1,81 @@
-# Large-crew farmer with multiple foremen - agent-readiness audit (v6)
+# The large-crew farmer with multiple foremen — agent-readiness v6 audit
 
-Prompt: `prompts/scenario-prompts/05-large-crew-multi-foreman-farmer.md`
-Audited: FarmBench source tree at `/workspace/farmer-bench` (`realism_v1`, the sole ruleset).
-Mode: **source-only audit**. Per the operator constraints, no tests, no full check chain, no live model provider and no fixed-seed dispatcher probe were run. **No claim below is runtime-probed.**
+Audit of `prompts/scenario-prompts/05-large-crew-multi-foreman-farmer.md`, re-derived from the current
+source tree on 2026-12-28. Every claim is labelled with its evidence class:
 
-**Overall verdict: Partially functional**
+- **source-verified** — read/derived from the current `src/` tree in this pass.
+- **committed-artifact** — committed report, baseline or test artifact; not re-executed.
+- **runtime-probed** — a fixed-seed dispatcher run was executed. **None in this pass.**
+- **historical** — an earlier audit's lead, used only to locate code.
 
-- **Technical support: Partially functional.** The crew-management loop is exposed, registered once and wired to real engine mutation: hiring and firing (`src/farmbench/tools/registry/labor.ts#laborToolEntries`), the foreman tree (`src/farmbench/engine/delegation.ts#assignReport`, `#orgChart`, `#assertOrgHierarchy`), specialties/exams/authority/rosters (`src/farmbench/engine/workforce.ts`), one-off chore delegation and task tickets (`src/farmbench/engine/task-assignments.ts#planChore`), the task lifecycle (`src/farmbench/engine/delegation.ts#verifyTask`, `#advanceDelegationNight`), payroll and comp (`src/farmbench/tools/registry/labor-payroll.ts#laborPayrollToolEntries`, `src/farmbench/engine/finance/payroll-night.ts#payrollPenaltyNight`) and real crew capacity (`src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`). But several advertised keys are dropped from the provider-facing schemas (notably `verify_task.outcome`/`reviewer_id`, `set_autonomy_policy.autoVerify`, `delegate_work_order.manager_id`), withheld wages are re-withheld every Night and cannot be released, and wages accrue on weather-paused orders that the capacity authority says release the operator.
-- **Economic result: Not established (Not verifiable).** No fixed-seed 365-day crew run exists in the repository, and no committed artifact shows added crew output covering wages. The only committed 365-day economic artifact is unprofitable on every published seed (`docs/reference/scripted-year-baseline.json`, committed-artifact: -23,045,970 / -27,508,202 / -16,597,981 cents against a 35,110,638-cent opening NAV, zero harvested crop lots). Source arithmetic makes a full large crew expensive: the published wage-band floor (`src/farmbench/catalog/data/labour/labour.json`) times a 10-hand, 8 h/day, 365-day crew is 43,800,000 cents, 4.38x the 10,000,000-cent opening cash (`src/farmbench/engine/scenario.ts#STARTING_CASH_CENTS`).
+## Persona setup (recorded for any follow-up probe)
 
-## Persona record
-
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed | `1` (fixed for any hypothetical run; **no run executed**) |
-| Ruleset | `realism_v1` (sole ruleset; `src/farmbench/engine/run-config.ts#resolveRunConfig`) |
-| Opening scenario | canonical `standard` opening (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`): field `F-001` (40 ac, two zones), herd `H-001` (60 layers), 10,000,000c cash, 5,000,000c operating line, 10-unit starting fleet, 1,000 L diesel |
-| Horizon | 365 days / 1,460 ticks (4 phases/day), one crop year |
-| Difficulty / observability / perturbation / stance | `standard` / `full` / `baseline` / `pragmatist` (settings defaults) |
-| Persona | Owner-manager of a large operation: hires many hands including two or more foremen, builds a foreman-led org tree, sets specialties, certifications, spend limits and autonomy policies, delegates work orders and chores, reviews tasks, keeps payroll/compliance current, and supervises rather than hand-plowing every field. |
+| Fixed seed | `crew-foreman-v6` (chosen; the hire-market draw is keyed on `context.seed`, which the dispatcher sets to `session.run.seed`) |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts#resolveRunConfig`, default difficulty `standard`) |
+| Opening scenario | canonical `createRun` opening (10,000,000c cash, owner-only, no `labour` seam) |
+| Horizon | 365 days / 1,460 ticks, 4 phases/day (`morning`,`afternoon`,`evening`,`night`) |
+| Runtime probe | **not run** — source-only (no operator authorization for a live dispatcher probe) |
 
-## Stages
+## Overall verdict
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Hiring | [01-hiring.md](01-hiring.md) | Partially functional |
-| 2 | Org design | [02-org-design.md](02-org-design.md) | Partially functional |
-| 3 | Crew configuration | [03-crew-configuration.md](03-crew-configuration.md) | Partially functional |
-| 4 | Delegation | [04-delegation.md](04-delegation.md) | Partially functional |
-| 5 | Task lifecycle | [05-task-lifecycle.md](05-task-lifecycle.md) | Partially functional |
-| 6 | Payroll and compliance | [06-payroll-and-compliance.md](06-payroll-and-compliance.md) | Partially functional |
-| 7 | Outcome | [07-outcome.md](07-outcome.md) | Partially functional (technical) / Not verifiable (economic) |
+**Partially functional** (source-verified).
 
-Supporting documents:
+- **Technical support: partially functional.** Every stage tool is registered once, provider-visible and
+  reachable after the first hire, and the handler → engine → Night → observation → ledger/scoring chain is
+  present and traceable. Two **High** gaps break advertised behaviour (a refused critical ticket is not
+  held — it fails closed at the next Night and can no longer be re-instructed; labour-filing enforcement
+  only engages once the optional `labourCompliance` seam exists), plus several Medium/Low defects.
+- **Economic result: not verifiable source-only.** No fixed-seed 365-day crew run was executed, so the
+  open CRE-01 question ("do added hands pay for their wages?") is *not* resolved here. Source arithmetic
+  shows hands do add real schedulable hours (`phaseCapacity.crewHours`), but that is capacity, not margin.
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact file/symbol fixes, positive and negative regression scenarios.
-- [verification.md](verification.md) - method, symbol verification table, evidence inventory, coverage gaps.
+## Findings at a glance
 
-## Evidence labels
+| ID | Severity | Summary |
+|---|---|---|
+| CRE6-01 | High | `refuse_task` does not hold: an overdue `refused` critical task is rewritten to `failed` at the next Night and `reinstruct_task` then refuses it (`TASK_NOT_REINSTRUCTABLE`) |
+| CRE6-02 | High | Labour filing enforcement is gated on the optional `labourCompliance` seam; an untouched crew pays only a flat 2-day follow-up (3,000/4,000/4,000c) instead of the capped penalty (up to 144,000c/yr), and a later late filing can exceed the published cap |
+| CRE6-03 | Medium | `delegate_work_order` (and the `assign_task` manager path) never checks `supervisorAvailable(managerId)`, so an exhausted/injured/on-leave foreman can still delegate |
+| CRE6-04 | Medium | `delegate_work_order` advertises `activate_work_order` for any non-queued order, including `paused_*` orders whose real recovery is `resume_work_order` |
+| CRE6-05 | Low | `set_worker_schedule` defaults `timeOffDays` to 0 and silently cancels an active `rest_worker` booking |
+| CRE6-06 | Low | `get_worker_performance` returns `OK` for an unknown worker id (null report) instead of `UNKNOWN_WORKER` |
+| CRE6-07 | Low | `delegationQualityPct` is measured over the unretired task window (80 of 120 tickets), so the conduct metric can move when history retires |
+| CRE6-08 | Low | The `LABOUR_FILING_UNFILED` notice from the finance Night carries no `enablingTool` |
 
-- **source-verified** - read directly in current `src/farmbench` source during this session.
-- **committed-artifact** - a checked-in artifact or lat.md statement: dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** - **none** in this audit.
-- **historical** - prior audit notes, used only as leads after current-source analysis. The prior v6 report archive named by the operator (`/tmp/opencode/agent-readiness-v6-archive/large-crew-multi-foreman-farmer/`) was not present in this environment, so no historical document was consulted.
+Details, exact file/symbol fixes and positive/negative regression scenarios: [findings-and-fixes.md](findings-and-fixes.md).
 
-## Scope guardrails applied
+## Previously reported items — current status
 
-Crew management was the lens. Crop/animal production depth was read only where needed to prove delegated work completes (work-order dispatch, harvest skill factor, care-task duty path). Household/retirement/succession were not audited. `plans/` and `deferred/` were not read. No source, test, catalog, configuration or `lat.md` file was modified.
+| ID | Previously reported | Status this pass |
+|---|---|---|
+| CRE-02 | `OPERATOR_EXHAUSTED` recovery was a dead end for hired hands | **Resolved (source-verified)**: `delegate_work_order` returns `enablingTool: rest_worker`; `rest_worker` books `timeOffDays`, Night recovers 12/night |
+| CRE-03 | `spanLimit` / `foremanAllowlist` not published | **Resolved**: observation carries `foremanAllowlist`, `foremanBlockedOperations`, owner `spanUsed`/`spanLimit`, per-worker `spanUsed`/`spanLimit` |
+| CRE-04 | `get_labour_compliance_status` hid unfiled penalties | **Resolved** (`unfiledMarkers`, `chargedUnfiledPenaltyCents`, observation `unfiledForms` with `enablingTool`); see CRE6-02 for the hollow detail |
+| CRE-05 | withheld pay not disclosed | **Resolved**: `failedReviewWithholdingCents` + `pay_payroll.reviewWithheldCents` |
+| — | `verify_task` defaulted reviewer to the task's foreman | **Resolved**: reviewer defaults to `ORG_OWNER_ID`; outcome is a closed `ok`/`bad` enum both in the schema and in `verifyTask` |
+| CRE-01 | crew economics unproven | **Still open / not verifiable** — source-only pass, no fixed-seed crew margin |
+
+## Stage documents
+
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Hiring | [01-hiring.md](01-hiring.md) | functional (source-verified) with Low schema friction |
+| 2. Org design | [02-org-design.md](02-org-design.md) | functional (source-verified) |
+| 3. Crew configuration | [03-crew-configuration.md](03-crew-configuration.md) | partially functional (CRE6-05) |
+| 4. Delegation | [04-delegation.md](04-delegation.md) | partially functional (CRE6-03, CRE6-04) |
+| 5. Task lifecycle | [05-task-lifecycle.md](05-task-lifecycle.md) | partially functional (CRE6-01) |
+| 6. Payroll and compliance | [06-payroll-and-compliance.md](06-payroll-and-compliance.md) | partially functional (CRE6-02, CRE6-08) |
+| 7. Outcome | [07-outcome.md](07-outcome.md) | not verifiable (no probe) |
+
+## Method
+
+- Read the required `lat.md/` docs and root `README.md`/`CHANGELOG.md` first, then `TOOL_REGISTRY` →
+  `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `normalizeToolArgKeys` /
+  `validateToolArgs` → `invokeTool` → handler → engine mutation → scheduler/Night → observation →
+  ledger/scoring → invariants.
+- The generated provider schemas for the audited tools were materialised directly from
+  `TOOL_REGISTRY` (import the registry, print each tool's `inputSchema.properties`) — a deterministic
+  source derivation, not a dispatcher probe.
+- No `bun test`, no full check chain, no live model provider, no file outside this folder was modified.

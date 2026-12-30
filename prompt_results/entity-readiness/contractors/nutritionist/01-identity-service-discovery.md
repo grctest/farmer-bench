@@ -1,57 +1,57 @@
-# Stage 1 - Identity, service ID and discovery
-
-Fixed audit parameters: seed `farmbench-audit-nutritionist-01` · ruleset `realism_v1` ·
-canonical `standard` opening · 365-day horizon · runtime **not re-probed**.
+# 1. Identity, service ID and how the agent discovers it
 
 ## Scope
 
-Is the `nutritionist` one discoverable expert with a complete, provider-visible tool
-surface? Checks: exactly one registry entry, correct phase/domain, complete schema,
-no placeholder or shadow registration, `SPECIALISTS` profile and topic routing.
+Verify the specialist ID is exactly `nutritionist`; that `SPECIALISTS` carries
+the display name, 12,000¢ fee, 2-day lag, 0.82 reliability, 0.10 bias,
+`CONFLICT OF INTEREST = true` and `nutrition` topic; that `SPECIALIST_TOPICS`
+routes `nutrition` to it; and that `consultationToolEntries` exposes
+`request_consultation` once with a complete schema, with `exportToolSchemas`
+publishing it provider-visible with every argument and alias.
 
 ## Evidence matrix
 
-| Gate | Evidence | Result | Class |
-|---|---|---|---|
-| Exposed | `SPECIALISTS.nutritionist` = label `Nutritionist`, 12,000 c, 2-day lag, 0.82 accuracy, 0.10 bias, `conflict: true` (`src/farmbench/engine/consultation.ts:53-60`) | Pass | source-verified |
-| Exposed | `SPECIALIST_TOPICS.nutritionist = ['nutrition']` (`consultation.ts:160-169`, line 165); `CONSULT_TOPICS` includes `nutrition` (`:144-151`) | Pass | source-verified |
-| Exposed | One canonical entry `manage_consultation` (order 92.6, domain `observe`, phase `M/A/E`) in `consultationToolEntries` (`src/farmbench/tools/registry/consultation.ts:59-357`), spread once at `src/farmbench/tools/registry.ts:149` | Pass | source-verified |
-| Exposed | `TOOL_BY_NAME` throws on a duplicate name at construction (`registry.ts:908-917`); no shadow entry | Pass | source-verified |
-| Exposed | Alias `request_consultation` (order 92.61) delegates to the same handler (`registry/consultation.ts:427-444`); alias map `CONSULTATION_TOOL_ALIASES` (`:32-34`) used by `TOOL_NAME_ALIASES` (`registry.ts:936-945`) | Pass with NUT-L2 | source-verified |
-| Exposed | Hand-written schema lists `action`/`verb`, `specialistId`/`specialist_id`, `topic`/`subject`, `brief`/`question`, `id`/`requestId`, `secondId`/`secondConsultationId`, `requestKey`/`key`, `consultationId`; `allOf` requires an action verb and, for `request`, specialist + topic + brief alternatives (`registry/consultation.ts:67-163`); dispatch-side conditional required args at `registry.ts:625-634` | Pass with NUT-L3 | source-verified |
-| Exposed | `exportToolSchemas` projects `providerVisibleTools()` (canonical + aliases) with `schemaVersion` 1 (`registry.ts:1157-1218`); `docs/reference/tools/observe-8.json` carries `manage_consultation` | Pass | source-verified + committed-artifact |
-| Reachable | `availableToolsForState` has no `available` predicate for the consult tool, no `prerequisite`, and it is not in `LIVESTOCK_ONLY_TOOLS`; it is in the `M/A/E` phase index | Pass | source-verified |
-| Executed | `invoke` dispatches `request`, `status`, `apply_advice`, `cancel`, `resolve_second_opinion`; unknown action -> `VALIDATION_ERROR` (`registry/consultation.ts:166-355`) | Pass | source-verified |
+| Check | Tool / schema | Registration / availability | Handler | Mutation | Persistence / invariant | Observation | Ledger / NAV | Symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|
+| Specialist catalog | `manage_consultation action=status` `specialists[]` | `TOOL_REGISTRY` | `consultationToolEntries` `status` | read-only | catalogue `SPECIALISTS` | `specialists` row | none | `consultation.ts#SPECIALISTS` | source-verified |
+| ID `nutritionist` | id string | — | — | — | `SPECIALISTS.nutritionist` | status | — | `isSpecialistId` | source-verified |
+| Display name | `label: 'Nutritionist'` | — | — | — | — | status row | — | `SPECIALISTS.nutritionist` | source-verified |
+| Fee | `costCents: 12_000` | — | `requestConsultation` | ledger debit | `record.costCents` | status + alert `costCents` | `professional_fees` debit / `cash` credit | `SPECIALISTS.nutritionist` | source-verified |
+| Lag | `lagDays: 2` | — | `requestConsultation` + `addInfoDays` | arrival stamp | `arrivalYearIndex/arrivalDay` | alert + notice | — | `consultation.ts#requestConsultation` | source-verified |
+| Accuracy / bias | `accuracy: 0.82`, `bias: 0.1` | — | `advanceConsultationNight` | confidence/suggestion | `record.confidence` | status row | — | `advanceConsultationNight` | source-verified |
+| Conflict | `conflict: true` | — | `requestConsultation` writes `conflictOfInterest`; `advanceConsultationNight` writes `conflictNoted` | persisted boolean | `assertConsultationState` requires equality with catalog | status + alert `conflictOfInterest` | — | `SPECIALISTS.nutritionist` | source-verified |
+| Topic scope | `SPECIALIST_TOPICS.nutritionist = ['nutrition']` | — | `requestConsultation` topic checks | rejects out of scope | — | — | no charge | `consultation.ts#SPECIALIST_TOPICS` | source-verified |
+| One canonical tool | `manage_consultation` | `consultationToolEntries` (order 92.6, domain observe, phase `M/A/E`) | single `invoke` | yes | — | — | — | `consultation.ts#consultationToolEntries` | source-verified |
+| `request_consultation` alias | request-only schema with `specialistId|specialist_id`, `topic|subject`, `brief|question` | `CONSULTATION_TOOL_ALIASES` + `consultationAliasToolEntries` (order 92.61) | delegates to canonical `invoke` with `action=request` | yes | — | — | — | `consultationAliasToolEntries` | source-verified |
+| Provider schema export | `exportToolSchemas()` | `providerVisibleTools()` includes aliases | — | — | — | — | — | `registry.ts#exportToolSchemas` | source-verified (schema check) |
+| Availability | phase `M/A/E`; no `available`/`prerequisite` predicate | `availableToolsForState` includes `manage_consultation` and the alias in Morning/Afternoon/Evening | — | — | — | — | — | `registry.ts#availableToolsForState` | source-verified |
+| No shadow registration | `listTools()` contains one `manage_consultation`; `request_consultation` is alias-only | asserted in test NUT-008 | — | — | — | — | — | `registry.ts#listTools`, `findTool` | source-verified |
 
-## Full trace
+## Trace
 
-1. `SPECIALISTS` is a frozen literal keyed by specialist id; `SpecialistId` is
-   `keyof typeof SPECIALISTS` and `isSpecialistId` uses `Object.hasOwn`
-   (`consultation.ts:36-93`). The nutritionist row carries every advertised field.
-2. `SPECIALIST_TOPICS` routes the `nutrition` topic to `nutritionist`; `requestConsultation`
-   enforces the routing rather than treating the topic as free text (`consultation.ts:386-398`).
-3. `consultationToolEntries` registers `manage_consultation`; `consultationAliasToolEntries`
-   registers the `request_consultation` alias; `consult_union_rep` is a separate direct
-   booking entry (`registry/consultation.ts:358-412`).
-4. The registry spreads the group once (`registry.ts:149`), sorts by fractional order,
-   and builds the frozen name index; the alias list is concatenated only in
-   `providerVisibleTools()`/`availableToolsForState` (`registry.ts:948-970`, `1054-1088`).
-5. `exportToolSchemas()` emits both names; the committed reference manifest confirms the
-   canonical entry is on the published surface.
-6. The nutritionist reply is only reachable through `manage_consultation`; there is no
-   second nutritionist tool and no placeholder entry.
+- **Exposed:** `SPECIALISTS.nutritionist` (`src/farmbench/engine/consultation.ts:59`)
+  has `label: 'Nutritionist'`, `costCents: 12_000`, `lagDays: 2`,
+  `accuracy: 0.82`, `bias: 0.1`, `conflict: true`. `SPECIALIST_TOPICS` maps
+  `nutritionist: ['nutrition']`.
+- **Registration:** `consultationToolEntries` exposes `manage_consultation`
+  once (actions `request`, `status`, `apply_advice`, `cancel`,
+  `resolve_second_opinion`). `consultationAliasToolEntries` exposes the
+  provider-visible alias `request_consultation` whose schema requires
+  specialist, topic and brief alternatives and forces `action=request` in the
+  invoke wrapper.
+- **Schema parity:** `TOOL_NAME_ALIASES` resolves `request_consultation` →
+  `manage_consultation`; `CONDITIONAL_REQUIRED_TOOL_ARGS.manage_consultation`
+  enforces the same request/apply/cancel required alternatives at the boundary.
+- **Discovery:** `manage_consultation action=status` returns `specialists` rows
+  (id, label, costCents, lagDays, accuracy, bias, conflict, topics),
+  `budgetYearIndex`, `requestsUsed/Max`, `perSpecialistUsed`,
+  `requestsUsedLifetime`, `maxPerSpecialist`, and `nutritionistStanding`.
+- **Provider-visible export:** `exportToolSchemas()` maps over
+  `providerVisibleTools()`, which includes `manage_consultation`,
+  `request_consultation` and `consult_union_rep` (source-derived schema check).
 
-## Findings
+## Stage outcome
 
-- **NUT-L2** (Low): the alias inherits the canonical schema's `action`/`verb`
-  requirement even though its handler forces `action=request`.
-- **NUT-L3** (Low): no conditional required ids for `apply_advice`, `cancel`,
-  `resolve_second_opinion`.
-- **NUT-L8** (Low, committed-artifact drift): the NUT-008 test asserts object identity
-  between the alias and canonical `findTool` results, which current source cannot satisfy.
-
-## Stage result
-
-**Pass.** One canonical registry entry plus one alias descriptor, correct domain and
-phase, complete provider schema, correct specialist profile and topic routing; two Low
-schema-ergonomics findings.
+**Exposed: fully functional (source-verified).** No duplicate/shadow
+registration and no schema gap for the nutritionist action set. Runtime
+behaviour not re-probed.

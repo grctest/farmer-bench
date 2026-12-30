@@ -1,47 +1,105 @@
-# Verification — fuel-logistics farmer (source-only re-audit)
+# Verification
 
-## Method and constraints
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/82-fuel-logistics-farmer.md`.
 
-- **Source-first.** Current findings were derived from current `src/farmbench` before consulting prior audits. The prior `fuel-reserve-gating` report was read only afterwards as a lead; no status was inherited from it.
-- **Design intent read (committed-artifact):** all non-test Markdown directly under `lat.md/` (focused on `machinery-labor.md# Fuel and logistics`, `# Machinery wear`, `# Labor`, `# Inputs and upkeep`; `scheduler.md# Capacity`, `# Scheduling loop`, `# Carry-over and resume`, `# Crew capacity caveat`; `events-markets.md# Supply shocks and competitors`, `# Events`; `environmental-systems.md# Environmental readiness integration`; `land-water.md# Farm utilities`; `finance.md# Ledger`, `# Night settlement`, `# Obligations, tax, and bankruptcy`; `finance-night.md# Tax and obligations`; `enterprise-economics.md# Upkeep, insurance, and lending`; `scoring.md# NAV and outcomes`, `# Single-authority valuation adjustments`; `tool-catalog.md# Machinery and labor`, `# Markets and logistics`, `# Observation and memory`; `tool-plumbing.md# Machinery and operations tools`; `validity-evidence.md# Coverage and methodology`), plus root `README.md` and `CHANGELOG.md`. `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were not read. There is no literal "Agent-readiness v4 remediation sweep" heading in `validity-evidence.md`; the `Coverage and methodology` content was used.
-- **No tests, no dispatcher probe, no live provider.** Per operator instruction, no `bun test`, no check chain, no fixed-seed public-dispatcher probe, and no LLM API call was made. **Runtime behaviour was not re-probed.** All claims are **source-verified**; intent statements are **committed-artifact**; the prior audit's seed 1 result is **historical**.
-- **Seed / ruleset / opening / horizon:** no runtime evidence is attached to any claim. Static claims apply to all seeds. The historical lead used `--seed 1`, standard ruleset, standard opening (1,000 L summer diesel lot `L-001`, full machine tanks), 365-day horizon — recorded as historical only.
-- **Evidence rule applied:** a helper, constant, state field or notice without a live caller is not an implemented loop. This is how FL-05 was found (`stampMachineFuelQuality` has no caller) and how the resolved price-authority fix was confirmed (`postWorkOrderCosts` now calls `dieselQuoteCentsPerL` + `fuelConsumptionPosting`).
+## Method
 
-## Source files and symbols traced
+- Source-first: read the required `lat.md/` docs, then traced
+  `TOOL_REGISTRY` → `providerVisibleTools` / `exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs` / `normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutation → scheduler/Night → observation →
+  ledger/NAV → invariants.
+- No `bun test`, no full check chain, no live model provider, no fixed-seed
+  dispatcher probe (no operator authorization). No files under `src/`, `tests/`,
+  catalogs, config or `lat.md/` were modified.
+- Evidence class for every claim in this report: **source-verified**. No
+  `runtime-probed` or `committed-artifact` claims were added. Historical items
+  (prior audit IDs F1/F2/F3) are labelled **historical** where referenced; the
+  current state of each was re-derived from source.
 
-| Area | Symbols checked | Result |
+## Context recorded
+
+| Field | Value |
+|---|---|
+| Seed | Not bound — no runtime probe executed |
+| Ruleset | `realism_v1` (`src/farmbench/engine/run-config.ts`) |
+| Opening scenario | `standard` (canonical; `src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
+| Horizon | 365-day crop year, 4 phases/day (`src/farmbench/core/calendar.ts`) |
+| Opening diesel | 1,000 L at 120 c/L, summer, clean (`src/farmbench/engine/scenario.ts#OPENING_DIESEL_LOT`) |
+
+## Anchor resolution
+
+### Section-4 named symbols
+
+| Symbol | Owner | Resolved |
 |---|---|---|
-| Pricing leaf | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`, `#DIESEL_PRICE_CENTS_PER_L`, `#FUEL_DELIVERY_FEE_CENTS_PER_L`, `#fuelLotExitGate`, `#fuelLotOutletGate`, `#postFuelTankLeakCostOnce` | source-verified; tiers and fee live; exit gate has no burn caller (FL-05) |
-| Machinery helpers | `machinery.ts#dieselQuoteCentsPerL`, `#machineFuelBurnL`, `#machineWeightFuelUpliftPct`, `#fuelBurnAgainstReserve`, `#lowFuelReserveObservation`, `#refuelTank`, `#YARD_TANK_CAPACITY_L`, `#FUEL_TANK_RESERVE_L`, `#deliveredFuelPriceCentsPerL`, `#fuelConsumptionPosting`, `#stampMachineFuelQuality`, `#COLD_WEAR_MULTIPLIER`, `#COLD_START_UPSET_PCT` | source-verified; weight uplift live in `machinery-system.ts#regimeFuelUplift`; stamp dead (FL-05) |
-| Tool surface | `tools/registry/machinery-logistics.ts#refuelToolEntry`, `#orderYardFuel`, `#scheduleFuelDelivery`, `#consumeDiesel`, `#pendingFuelLitres`; `machinery.ts#machineryToolEntries`; `inputs.ts#inputsToolEntries`; `registry.ts#TOOL_REGISTRY/#providerVisibleTools/#exportToolSchemas/#availableToolsForState`; `runner/dispatcher.ts#invokeTool/#invokeToolCore`; `runner/tool-validation.ts#validateToolArgs`; `registry-types.ts#normalizeToolArgKeys` | source-verified; exactly one `refuel` entry; M/A/E; schema admits all handler args; validation/idempotency precede handlers |
-| Engine loop | `machinery-system.ts#createMachinerySystem`, `#deliverDueFuel`, `#workOrderFuelBurnL`, `#regimeFuelUplift`, `#applyYardTankLeak`; `scheduler/index.ts#postWorkOrderCosts`, `#createSchedulerSystem` | source-verified; scheduler runs before machinery in `engine/systems.ts#createStandardSystems`; morning delivery and once-key leak posting live |
-| Shocks | `supply-shocks.ts#supplyShockPriceMultiplier`, `#rationedSupplyQuantity`, `#supplyShockRationingPct`; `input-market.ts#supplierOrderFill`, `#placeInputOrder`, `#deliverInputOrders`; `catalog/data/products/fuel.json` | source-verified; price caller live; rationing absent from all refuel paths (FL-02) |
-| Observation | `observe.ts#buildObservation`; `observe-views.ts`; `machinery.ts#get_machinery_status`; `advanced-systems.ts#get_supply_shocks`; `markets.ts#get_input_market`; `scheduler.ts#get_action_capacity` | source-verified; pending fuel details absent; quote omits catalog (FL-08) |
-| Finance / scoring | `ledger.ts#postLedgerEntry`, `#accountBalanceCents`, `#CHART_OF_ACCOUNTS`; `effects.ts#applyEffects`; `finance-system.ts#createFinanceSystem`; `scoring.ts#scoreFarmRun`, `#computeNav`, `#collectRawSums`; `state/invariants.ts#assertStateInvariants` | source-verified; cash mirror convention established; NAV inventory uses lot values; no fuel-specific invariant |
-| Power / changed file | `power-system.ts` generator fuel burn and pricing; `infrastructure.ts#refuel_generator` | source-verified; flat fallback price, no yard draw (FL-07) |
-| Historical leads | `prompt_results/agent-extra-readiness/interaction/fuel-reserve-gating-farmer/{README,findings-and-fixes}.md` | historical; used only after source findings were formed |
+| `FUEL_BULK_DISCOUNT_TIERS` | `src/farmbench/engine/fuel-pricing.ts` | yes (exported) |
+| `fuelBulkDiscountRate` | `src/farmbench/engine/fuel-pricing.ts` | yes (exported) |
+| `fuelDeliveryCostCents` | `src/farmbench/engine/fuel-pricing.ts` | yes (exported) |
+| `dieselQuoteCentsPerL` | `src/farmbench/engine/machinery.ts` | yes (exported) |
+| `machineFuelBurnL` | `src/farmbench/engine/machinery.ts` | yes (exported) |
+| `machineWeightFuelUpliftPct` | `src/farmbench/engine/machinery.ts` | yes (exported) |
+| `fuelBurnAgainstReserve` | `src/farmbench/engine/machinery.ts` | yes (exported) |
+| `lowFuelReserveObservation` | `src/farmbench/engine/machinery.ts` | yes (exported) |
+| `refuelTank` | `src/farmbench/engine/machinery.ts` | yes (exported, overloaded) |
+| `YARD_TANK_CAPACITY_L` | `src/farmbench/engine/machinery.ts` | yes (exported, 2000) |
+| `FUEL_TANK_RESERVE_L` | `src/farmbench/engine/machinery.ts` | yes (exported, 5) |
+| `refuelToolEntry` | `src/farmbench/tools/registry/machinery-logistics.ts` | yes (exported, order 73) |
+| `machineryToolEntries` | `src/farmbench/tools/registry/machinery.ts` | yes (exported) |
+| `inputsToolEntries` | `src/farmbench/tools/registry/inputs.ts` | yes (exported) |
+| `placeInputOrder` | `src/farmbench/engine/input-market.ts` | yes (exported) |
+| `createMachinerySystem` | `src/farmbench/engine/machinery-system.ts` | yes (exported) |
+| `deliverDueFuel` | `src/farmbench/engine/machinery-system.ts` | yes, module-local (line 1198; not exported — no external consumer needed) |
+| `postWorkOrderCosts` | `src/farmbench/engine/scheduler/index.ts` | yes (exported) |
+| `supplyShockPriceMultiplier` | `src/farmbench/engine/supply-shocks.ts` | yes (exported) |
+| `rationedSupplyQuantity` | `src/farmbench/engine/supply-shocks.ts` | yes (exported) |
+| `buildObservation` | `src/farmbench/engine/observe.ts` | yes (exported) |
+| `postLedgerEntry` | `src/farmbench/engine/ledger.ts` | yes (exported) |
+| `scoreFarmRun` | `src/farmbench/engine/scoring.ts` | yes (exported) |
+| `assertStateInvariants` | `src/farmbench/engine/state/invariants.ts` | yes (exported) |
+| `COLD_WEAR_MULTIPLIER` | `src/farmbench/engine/machinery.ts` | yes (exported, 4) |
+| `COLD_START_UPSET_PCT` | `src/farmbench/engine/machinery.ts` | yes (exported, 0.25) |
 
-## Gate-by-gate checklist
+### Docs and tool surfaces read
 
-| Stage | Exposed | Reachable | Executed | Effective | Observable/recoverable | Settled/durable | Repeatable/economical |
-|---|---|---|---|---|---|---|---|
-| 1 Orientation | pass | pass | n/a | pass | partial (FL-08) | n/a | n/a |
-| 2 Bulk tiers/purchase | pass | pass | pass | partial (FL-02/03) | pass | partial (FL-01/03) | not verifiable |
-| 3 Yard/machine reserves | pass | pass | pass | pass | partial (FL-06) | pass | not verifiable |
-| 4 Delivery | pass | pass | pass | pass | partial (count only) | partial (FL-03) | not verifiable |
-| 5 Burn accounting | pass | pass | pass | partial (FL-04/05) | pass | fail (FL-01) | not verifiable |
-| 6 Shock cover | pass | pass | pass | partial (price yes, ration no) | misleading (FL-02) | partial | not verifiable |
-| 7 Profit/repeatability | n/a | n/a | n/a | n/a | n/a | partial | **not verifiable** |
+`lat.md/` non-test docs read: `machinery-labor.md`, `scheduler.md`,
+`events-markets.md`, `environmental-systems.md`, `land-water.md`, `finance.md`,
+`finance-night.md`, `enterprise-economics.md`, `scoring.md`, `tool-catalog.md`,
+`tool-plumbing.md`, `validity-evidence.md`, `lat.md`, `provenance-integrity.md`,
+plus root `README.md` and `CHANGELOG.md` (head).
 
-## Explicitly not verified
+Tool registry checks:
+- `providerVisibleTools` / `exportToolSchemas` admit `refuel`, `order_input`,
+  `get_machinery_status`, `get_input_market`, `get_supply_shocks`,
+  `get_action_capacity`, `get_observation`, `get_inventory`; no duplicate
+  registry names (`TOOL_BY_NAME` throws on duplicates).
+- `refuel` generated schema admits `machineId`/`machine_id`, `litres`, `source`,
+  `grade`; `order_input` admits `product`/`item`, `quantity`/`qty`, `supplier`.
+- Phase availability: `refuel` and `order_input` are `M/A/E`; all read tools
+  used here are `*`.
 
-- No `_seed 1_` or any other seed was replayed; no 365-day terminal state was reached.
-- No claim that the persona is profitable, that bulk tiers beat a reference, or that a dry-tank recovery succeeds at runtime.
-- No proof that duplicate deliveries/notices cannot occur at runtime — only static evidence (`uniqueNoticeId`, lot-id existence check, scheduled-row removal) is offered.
-- No ledger/`assertLedgerBalanced` execution; each posting is statically balanced but the *cross-leg* drift in FL-01 is a source-level conclusion.
-- No `bun test`, no full check chain, no CI check, no model provider call.
+## Evidence ledger
 
-## Confidence
+| Claim family | Evidence class | Anchors |
+|---|---|---|
+| Fuel pricing tiers/fee/formula | source-verified | `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#fuelBulkDiscountRate`, `#fuelDeliveryCostCents`; `machinery.ts#dieselQuoteCentsPerL` |
+| Yard/machine capacities and reserve | source-verified | `machinery.ts#YARD_TANK_CAPACITY_L`, `#FUEL_TANK_RESERVE_L`, `#refuelTank`, `#fuelBurnAgainstReserve`, `#lowFuelReserveObservation`; `machinery-logistics.ts#refuelToolEntry` |
+| Delivery scheduling and arrival | source-verified | `machinery-logistics.ts#scheduleFuelDelivery`, `#orderYardFuel`; `machinery-system.ts#deliverDueFuel` |
+| Burn and dry-tank pause | source-verified | `machinery-system.ts#createMachinerySystem`; `machinery.ts#machineFuelBurnL`, `#machineWeightFuelUpliftPct` |
+| Shared burn/purchase price (F1 resolved) | source-verified | `scheduler/index.ts#postWorkOrderCosts` |
+| Shock pricing | source-verified | `supply-shocks.ts#supplyShockPriceMultiplier`; `machinery.ts#dieselQuoteCentsPerL` |
+| Shock rationing gap (F2) | source-verified | absence of `rationedSupplyQuantity` call in `machinery-logistics.ts` |
+| `order_input` diesel ungraded | source-verified | `input-market.ts#deliverDueInputOrders` (lot shape) + `machinery-logistics.ts#consumeDiesel` / `ungraded` refusal |
+| Cash write (F3) | source-verified | `machinery-logistics.ts` pump branch and `scheduleFuelDelivery` |
+| Observation / alerts / NAV / invariants | source-verified | `observe.ts#buildObservation`; `observe-views.ts`; `scoring.ts#scoreFarmRun`; `invariants.ts#assertStateInvariants` |
+| Runtime behaviour | **not re-probed** | No fixed-seed dispatcher probe was executed |
 
-High for all nine findings: each is tied to a named current symbol and, where relevant, to a caller-count grep across `src/farmbench`. Low for economic viability, which is explicitly not verifiable under a source-only audit.
+## Verification verdict
+
+- Technical support: **partial** — the primary `refuel` loop is source-complete;
+  the shock-rationing parity (F2) and the `order_input` diesel burn path (F-02)
+  are open, and F3 remains.
+- Economic viability: **not verified** — no runtime probe; source arithmetic is
+  not used to claim profitability.
+- Overall: **Partially functional**.

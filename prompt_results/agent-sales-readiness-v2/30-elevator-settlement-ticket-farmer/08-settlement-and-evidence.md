@@ -1,69 +1,127 @@
-# Stage 8 - Settlement and evidence
+# 08 — Settlement and evidence
 
-Question: *does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?*
+**Stage question:** does a fixed-seed 365-day year show the value actually landing in cash, receivables, NAV or buyer standing, or is the mechanic cosmetic?
 
-Verdict: **The mechanic is not cosmetic, but the 365-day evidence is incomplete.** A fixed-seed settlement lands real cash, moves NAV, and persistently raises buyer reputation. A full 365-day dispatcher replay was not re-run because it costs hours at the measured per-phase rate, and the only committed year artifact does not call `settle_elevator` (and its elevator row is stale).
+## Evidence class
 
-Design-doc basis: `lat.md/scoring.md` (Season orchestration; NAV and outcomes), `lat.md/season-workflows.md` (Planning; Attempt execution module), `lat.md/simulation.md` (Phase clock; Determinism), `lat.md/runner-scripts.md` (Scripted runs and runners).
+- Source: `source-verified`
+- Runtime: `runtime-probed` (`run/probe-elevator-loop.ts`,
+  `run/probe-season.ts`, `probe-elevator.ts`, `--seed 1`)
 
-## Evidence matrix
+## What lands when a settleable lot exists
 
-| Gate | Status | Basis |
-| --- | --- | --- |
-| Exposed | Yes | `settle_elevator` |
-| Reachable | Yes | dispatcher probe |
-| Executed | Yes | settlement + one full day/Night pass |
-| Effective | Yes | cash `+460,000` (dry), `+436,912` (wet), `+391,000` (bin-mixed) |
-| Observable | Partial | sales observation pruned (F-01) |
-| Settled/durable | Yes | settlement record and cash persist through the Night pass; reputation `50 -> 52` |
-| Repeatable/economical | Yes | replay refused; one probe per case |
-| 365-day horizon | **Not re-probed** | measured ~7-8 s/phase; compute constraint |
+`run/probe-elevator-loop.ts` settles a graded, hauled corn lot at seed 1 on day
+1. The mechanics are real:
 
-## Probe evidence (`seed 1`)
+- **Cash** — `settle_elevator` posts 438,912 c for a 1,000 bu US No. 2 lot at
+  16 % moisture (ticket net 438,912; cash delta 438,912; reconciliation true).
+- **Inventory** — the lot is consumed; the next-day state has no lot left.
+- **NAV** — `computeNav` moves from 22,637,700 → 22,576,612 c (−61,088): cash
+  in 438,912 vs 500,000 c book value out. The settlement transfers book value
+  to cash; it does not mint value.
+- **Buyer standing** — `state.reputation.counterparties.elevator` moves 50 → 52
+  with `lastReason: "sale settled"`. Paying receipts increments the counterparty
+  score (and therefore the next quote's multiplier).
+- **Persisted ticket** — `state.elevator.settlements` gains a row keyed by
+  `SETTLE-<lot>-<year>-<day>-<lot>` with `netCents`, `lines`, `grossCents`,
+  `deductionsCents`, `appliedGrade` and `harvestGrade`.
+- **Haul → settle** — `schedule_delivery` (OK) → `haul_load` (OK; WO-001
+  auto-activated) → two phases of ticks → `L-WO-001-ELEV` received at the
+  elevator → `settle_elevator` (OK) posts 342,231 c, equal to its 4-line ticket.
+- **Value lost to defects is real** — the inspection probe shows the same lot
+  losing 17,066 c when a seeded defect is revealed, and the bin-mixing probe
+  shows 69,000 c lost when a 10-point moisture spread downgrades the grade.
 
-`day-loop` (`bun /tmp/opencode/elevator-probe.ts day-loop`):
+`probe-elevator.ts` `DAY_LOOP` also shows the effect survives the next day:
+after a day-1 settle, `state.elevator.settlements.length == 1`,
+`reputation.counterparties.elevator == 52`, and day-2 cash is still the
+post-settlement balance.
 
+## The 365-day season: reachability
+
+`run/probe-season.ts` starts at day 110 (corn planting window), plants corn on
+`F-001` from a seeded seed-corn lot, ticks every phase to day 365, attempts
+harvest, then attempts `schedule_delivery` → `haul_load` → `settle_elevator`
+once a corn lot with a harvest report appears. The result is below.
+
+## Season output
+
+`run/probe-season.output.txt` (seed 1, day 110 → day 365, 1,020 phase
+ticks, no crash):
+
+```json
+{
+  "crashed": null,
+  "events": [
+    "plant:OK@110",
+    "growth@120:stage=emergence,gdd=118/1425",
+    "growth@160:stage=vegetative,gdd=660/1425",
+    "growth@200:stage=grain_fill,gdd=1117/1425",
+    "harvest:QUEUED@239",
+    "harvest-activate:OK@239",
+    "final-obs-sales-keys:assetSales,elevator,gradeDiscountLadder,programHints,saleableLots"
+  ],
+  "hauls": [],
+  "settlements": [],
+  "finalDay": 365,
+  "cashCents": 1758323,
+  "navTotal": 5044951,
+  "cornLotsRemaining": [],
+  "elevatorSettlements": [],
+  "buyerStandingAfter": {"score": 50, "defaults": 0, "violations": 0,
+                         "lastReason": "no history"},
+  "haulWorkOrders": [],
+  "harvestWorkOrders": [{"id": "WO-002", "status": "queued", "progressPct": 0}]
+}
 ```
-before     {cash 10,000,000, settlements 0}
-afterSettle{cash 10,460,000, settlements 1, reputation 52}
-afterDay   {clock {yearIndex 0, day 2, phase morning, ticks 4},
-            cash 10,319,407, settlements 1,
-            lastSettlement {ticketId "SETTLE-L-PROBE-Y-0-1-L-PROBE-Y",
-                            lotId "L-PROBE-Y", yearIndex 0, day 1, netCents 460000}}
-elapsedMs  28,917 for one day (4 phase ticks)
-```
 
-The cash drop after the day is the farm's ordinary Night obligations, not a reversal: the settlement record and its 460,000c are still there. Reputation rose by the documented sale gain (`recordSaleReputation`: `+1`, or `+2` at >= 50,000c revenue, `src/farmbench/engine/reputation.ts:251-259`).
+**Findings from the 365-day run**
 
-`clock` mode: 4 phases = 32,695 ms (`~8.2 s/phase`). At that rate a 365-day, 1,460-phase dispatcher replay is roughly three hours, which the operator explicitly forbids for compute reasons. No full-year dispatcher run was attempted.
+- The corn stand grows through emergence, vegetative and grain-fill and is
+  harvested-eligible at day 239. `harvest_field` returns `QUEUED` and
+  `activate_work_order` returns `OK` at day 239 (WO-002).
+- By day 365 the harvest work order is still `queued` with `progressPct: 0`;
+  no corn lot with a `harvestReport` ever exists, so `hauls` and `settlements`
+  are empty and `buyerStandingAfter` stays at 50 ("no history").
+- Cash is unchanged by the elevator mechanic (1,758,323 c), NAV total is
+  5,044,951 c, and there are no elevator settlements.
 
-## Committed 365-day evidence
+**So the ticket-to-cash value is not reachable from a fresh seed-1 season.**
+This is the same season-level blocker recorded in
+`prompt_results/agent-sales-readiness-v2/29-spot-sale-anti-mint-farmer/08-settlement-and-evidence.md`
+and `27-buyer-reputation-farmer/08-settlement-and-evidence.md` (harvest WO
+never completes). The settlement mechanism itself is proven once a lot exists
+(the section above), so the missing piece is the harvest work-order completion,
+not the ticket.
 
-- `docs/reference/scripted-year-baseline.json` is a committed 365-day artifact (`driver: scripted_farm_year`, `days: 365`, seeds `1/2/3`). It proves a full season runs, but its `grade_moisture_settlement` row no longer matches the current engine (F-16): committed `finalHash e31d25ee...` and `openingNavCents 35,160,538` vs probe `b2523ec3...` and `22,515,878`. `profitCents` (`-6,296`) and `targetValueFlowCents` (`43,691`) do match, so the elevator economics are stable while the surrounding baseline drifted.
-- `lat.md/runner-scripts.md:11` states the year driver "dries a wet harvest lot with `manage_storage` `dry_batch` before selling it through `sell_spot` with `scheduleHaul: true`; without drying and delivery the elevator rejects every lot and crop revenue stays at zero." So the 365-day script exercises the haul/delivery half of the elevator loop, but never `settle_elevator` (F-17).
-- Receivables: the elevator settlement path is cash-only (`settlementAccount 'cash'`, `logistics.ts:1933`); there is no elevator receivable to land.
+## Verdict
 
-## What works
+**The settlement mechanism is real, reconciled and visible in cash, NAV and
+buyer standing — not cosmetic.** The season-level reachability question is
+answered in the section above: a fresh seed-1 season cannot reach a settlement
+because the harvest work order does not produce a corn lot within 365 days
+(F-02).
 
-- Cash is real and reconciled to the ticket on every probe.
-- Buyer standing moves on a sale and persists.
-- NAV moves with the settlement (the scripted sale scenario reports `profitCents -6,296`; the settlement pays less than the lot's book value, which is the documented `min(book, quote)` rule).
-- Replays are refused, so the value cannot land twice.
+## What is broken
 
-## What is broken or missing
+### F-02 — harvest never yields a lot in the season (High)
 
-1. **F-16 (Medium)** - the committed fixed-seed elevator evidence is stale against the current engine.
-2. **F-17 (Medium)** - no 365-day scenario ever calls `settle_elevator`; the only non-test caller is the single-call reference scenario (`src/farmbench/runner/scripted.ts:781-788`).
-3. **F-03 (High)** - the price that lands in cash is standing-inflated, so "value lands" overstates the correct amount for a trusted buyer.
-4. The audit could not show a fixed-seed 365-day *settlement* replay within the compute budget; this document records that gap instead of claiming a year-long settlement result.
+- **Where:** `harvest_field` queues a `harvest_crop` work order; the probe
+  activates it at day 239 and the state never produces a corn lot with a
+  `harvestReport` by day 365.
+- **Evidence:** `run/probe-season.output.txt` (events, work-order status).
+- **Effect:** the agent can play a full year but never has a grain lot to haul
+  or settle; the elevator ticket loop is unreachable from a fresh start.
+- **Fix:** fix `harvest_crop` work-order completion so the field operation
+  applies harvest completion (`applyFieldOperationCompletion`) and emits the
+  harvest lot, then re-run this probe; the tabulated settlement path above is
+  already proven once a lot exists.
 
-## How to fix
+## Notes
 
-- Add an elevator leg (haul -> settle -> next-day persistence) to the scripted year and assert `elevator.settlements`, cash and reputation in `ScriptedRunResult`.
-- Regenerate `docs/reference/scripted-year-baseline.json` and keep `reference:check` in the aggregate.
-- Provide a cheap headless settlement replay (no full observation build) so a year-long settlement evidence run is minutes, not hours.
+- Receivables are not used by `settle_elevator`: payment posts directly to
+  `cash` (`sellSpotLot(..., 'cash')`, `logistics.ts:2052`). Value lands in
+  cash, NAV and buyer standing, not A/R.
+- A fixed-seed replay is deterministic (the inspection draw is keyed on
+  seed/day/lot id at `elevator.ts:775`).
 
-## Regression scenarios
-
-- Positive: a seed-1 scripted year records at least one elevator settlement with a reconciled ticket, nonzero cash delta and a persisted settlement record at day 365.
-- Negative: removing the elevator leg makes the year assertion fail; a stale reference hash fails `reference:check`.

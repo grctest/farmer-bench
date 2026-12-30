@@ -1,61 +1,110 @@
-# Verification — The flower cutter (`flower_cutter`)
+# Verification
 
-## What was verified
+Static re-verification of the current tree on 2026-12-29. Evidence class:
+`source-verified` for every row. No runtime probe (fixed-seed dispatcher run) was
+performed; no `runtime-probed` claim is made. `lat.md/tests/**`, `lat.md/.cache/**`,
+`plans/` and `deferred/` were not consulted for current status.
 
-Every material claim in this pack is labelled with one evidence class:
+## Reading set (design docs first)
 
-| Class | Meaning | Used here for |
+- `lat.md/flowers.md`, `lat.md/machinery-labor.md`, `lat.md/scheduler.md`,
+  `lat.md/crops.md`, `lat.md/crop-operations.md`, `lat.md/weather.md`,
+  `lat.md/enterprise-economics.md`, `lat.md/land-water.md`, `lat.md/finance.md`,
+  `lat.md/events-markets.md`, `lat.md/tool-catalog.md`, `lat.md/tool-domains.md`,
+  `lat.md/tool-plumbing.md`, `lat.md/tools.md`, root `README.md`, `CHANGELOG.md`.
+- Also read the current source before any prior report; prior report contents were
+  used only as pointers and were replaced in this folder.
+
+## Anchor verification
+
+| Anchor | File present | Symbol present | Occurrences in file |
+|---|---|---|---|
+| `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | 2 |
+| `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | 4 |
+| `src/farmbench/tools/registry/machinery.ts#machineryToolEntries` | yes | yes | 3 |
+| `src/farmbench/engine/machinery.ts#checkMachineConfigure` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#headerCoversCrop` | yes | yes | 1 |
+| `src/farmbench/engine/equipment-acquisition.ts#buyMachine` | yes | yes | 1 |
+| `src/farmbench/engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | 1 |
+| `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS` | yes | yes | 2 |
+| `src/farmbench/engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION` | yes | yes | 2 |
+| `src/farmbench/engine/scheduler/index.ts#operatorQualifiedForOperation` | yes | yes | 11 |
+| `src/farmbench/engine/workforce.ts#workerSkillFactor` | yes | yes | 1 |
+| `src/farmbench/engine/labor.ts#fatigueGainForHours` | yes | yes | 2 |
+| `src/farmbench/engine/labor.ts#workerAvailable` | yes | yes | 2 |
+| `src/farmbench/engine/labor.ts#settleWorkerPay` | yes | yes | 1 |
+| `src/farmbench/engine/labor.ts#ownerLaborCostCents` | yes | yes | 1 |
+| `src/farmbench/engine/labor-system.ts#dailyLaborCycle` | yes | yes | 2 |
+| `src/farmbench/engine/machinery.ts#applyMachineWear` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#weatherWearMultiplier` | yes | yes | 2 |
+| `src/farmbench/engine/machinery.ts#breakdownHazard` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#machineWorkRateFactor` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#machineGrounded` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#machineFuelBurnL` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#machineHoursUntilService` | yes | yes | 2 |
+| `src/farmbench/engine/machinery-system.ts#runScheduledMaintenance` | yes | yes (module-private, live at line 725) | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes (module-private, live at line 717) | 2 |
+| `src/farmbench/engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | 4 |
+| `src/farmbench/engine/crop-completion.ts#applyCropWorkOrderCompletion` | yes | yes | 1 |
+| `src/farmbench/engine/crop-operations.ts#applyFieldOperationCompletion` | yes | yes | 1 |
+| `src/farmbench/engine/harvest.ts#harvestToInventory` | yes | yes | 2 |
+| `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#resaleValueAtCondition` | yes | yes | 6 |
+| `src/farmbench/engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` | yes | yes (module-private, live at line 729) | 2 |
+| `src/farmbench/engine/machinery.ts#coldStartFailureRisk` | yes | yes | 4 |
+| `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` | yes | yes | 3 |
+| `src/farmbench/tools/registry.ts#exportToolSchemas` | yes | yes | 1 |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | 4 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | 2 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | 5 |
+| `src/farmbench/engine/scoring.ts#computeNav` | yes | yes | 10 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | 1 |
+| `src/farmbench/engine/machinery.ts#COLD_START_UPSET_PCT` | yes | yes | 3 |
+| `src/farmbench/engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | yes | 1 |
+| `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` (`name: lay_up_machine`) | yes | yes | 1 |
+| `src/farmbench/engine/infrastructure-assets.ts#FLOWER_COOLER_CAPITAL_CENTS` | yes | yes | 2 |
+| `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | yes | 2 |
+| `src/farmbench/engine/machinery-system.ts#applyMachineOdometer` | yes | yes (module-private, live at line 723) | 2 |
+
+## Key source facts re-derived
+
+- `equipment.json` has exactly one `flower_cutter` row:
+  `kind:"mower"`, `capabilities:["harvest","cut_flowers"]`,
+  `crop_scope:["cut_flowers","sunflower_flowers"]`, prices `850000 / 450000 / 19000`,
+  `lead_time_days:7`, `required_power_hp:55`, `acres_per_hour:2.5`.
+- `WORK_ORDER_OPERATIONS` does **not** contain `cut_flowers`; `SPECIALTY_FOR_OPERATION`
+  maps `harvest → machine_operator` and has no `cut_flowers` key.
+- `completeWorkOrder` → `withReleasedBindings` clears `operatorId`; the scheduler
+  passes `progressed.order` into `applyCropWorkOrderCompletion`, while
+  `progressed.operatorId` holds the worked operator. `applyFlowerHarvestCompletion`
+  passes `order.operatorId ?? ''` to `postFlowerCutLabour`.
+- `flowerCoolingGate` is used at flower harvest completion; `flowerCoolerCapacityGate`
+  (COOLER_FULL) is only used by `hold_flowers`.
+- `FLOWER_CUT_HOURS_PER_ACRE` (12/8) and `FLOWER_CUT_STEM_CUT_RATE` (2500 stems/h)
+  are separate authorities for the same cut.
+
+## Documented prior items checked
+
+| Prior item | Current status | Evidence |
 |---|---|---|
-| **source-verified** | Read from current `src/` this session | registry entries, handlers, engine mutations, constants, gates, arithmetic |
-| **committed-artifact** | Checked-in catalog / reference data | `equipment.json#flower_cutter` literals, crop cut windows and prices, opening fleet |
-| **runtime-probed** | From an executed dispatcher run | **nothing** |
-| **historical** | Earlier audit or changelog statement | prior finding IDs and prompt-note caveats, never as proof of current status |
+| COMMON-06 `recommendationId` absent from `buy_machine` schema | resolved — fallback admits it | source-verified |
+| COMMON-08 lay-up silent no-op | resolved — `lay_up_machine` live, explicit codes, 8500c | source-verified |
+| Invariants only at effect/tick boundaries | resolved — dispatcher post-invoke assert | source-verified |
+| Odometer only in realism ruleset | resolved — `applyMachineOdometer` every phase | source-verified |
+| Missing/stale `flower_cutter` catalog row | resolved — one row, exact scope | source-verified |
 
-This is a source-only audit. No `bun test`, full check chain, live model provider, or fixed-seed dispatcher probe was run. A fixed-seed 365-day run was **not** executed, so runtime success is never claimed. Source arithmetic establishes defects/impossibilities only.
+## Not verified / blockers
 
-## Audit frame (declared, not executed)
+- No fixed-seed 365-day dispatcher run was executed (operator option not taken).
+  Therefore no runtime claim is made for reachability, schedule settlement, cash
+  balance or economic viability.
+- The economic result is **not established**.
 
-Seed `3`, ruleset `standard`, opening scenario = committed starting farm (75 hp + 150 hp tractors in `equipment.json#starting_fleet`), horizon 365 days / 1,460 ticks, four phases/day. The frame is used to read source constants and gates; it is not evidence that a path succeeds.
+## Summary
 
-## Source and corpus inspected
-
-- Design docs (non-test): all non-test Markdown directly under `lat.md/` read for this session, with emphasis on `machinery-labor.md`, `scheduler.md`, `flowers.md`, `crop-operations.md`, `weather.md`, `finance.md`, `events-markets.md`, `land-water.md`, `tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `enterprise-economics.md`, `invariants.md`, `scoring.md`, `state-model.md`; plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/`/`deferred/` were not used to establish status.
-- Pack-specific source:
-  - `catalog/data/equipment.json#flower_cutter`, `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `#parseEquipmentCatalog`, `#validateMachine`, `#assertOperationCoverage`
-  - `tools/registry/machinery.ts#get_machinery_status`, `#buy_machine`, `#lease_machine`, `#sell_machine`, `#machineryToolEntries`
-  - `engine/equipment-acquisition.ts#buyMachine`, `#leaseMachineCostCents`, `#machineTierAllowedFor`
-  - `engine/machinery.ts#checkMachineConfigure`, `#headerCoversCrop`, `#weatherWearMultiplier`, `#machineWorkRateFactor`, `#applyMachineWear`, `#breakdownHazard`, `#machineFuelBurnL`, `#machineHoursUntilService`, `#resaleValueAtCondition`, `#realisticResaleValueCents`, `#auctionRealisedGrossCents`, `#coldStartFailureRisk`, `#COLD_START_UPSET_PCT`, `#COLD_WEAR_MULTIPLIER`, `#equipmentLeadTimeDays`, `#machineAvailableOrdinal`, `#machineGrounded`, `#withRecomputedResale`
-  - `engine/scheduler/machine-capability.ts#machineCapabilityVerdict`, `#harvestImplementCoversCrop`; `engine/application-constraints.ts#flowerHarvestHeaderAllowed`, `#headerCompatibilityForCrop`
-  - `engine/scheduler/work-orders.ts#WORK_ORDER_OPERATIONS`, `#coverageGridForOrder`, `#commitZone`; `engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION`, `#operatorQualifiedForOperation`, `#runScheduler`, `#postWorkOrderCosts`
-  - `engine/workforce.ts#WORKER_SPECIALTIES`, `#workerSkillFactor`; `engine/labor.ts#postFlowerCutLabour`, `#flowerCutHoursForAcres`, `#flowerCutBookedHours`, `#FLOWER_CUT_STEM_CUT_RATE`, `#fatigueGainForHours`, `#workerAvailable`, `#settleWorkerPay`, `#ownerLaborCostCents`; `engine/labor-system.ts#createLaborSystem` (603)
-  - `engine/crop-completion.ts#applyCropWorkOrderCompletion`, `#applyFlowerHarvestCompletion`; `engine/crop-completion-harvest.ts#applyHarvestCompletion`; `engine/flower-contract.ts#flowerHarvestReady`, `#flowerCutWindowAllows`; `engine/flower-quality.ts#flowerHarvestGrade`; `engine/flower-enterprise.ts#flowerEnterpriseBudget`, `#flowerEnterpriseObservation`
-  - `engine/infrastructure-assets.ts#flowerCoolerCapacityGate`, `#flowerCoolingGate`, `#flowerCoolerLoadBunches`, `#FLOWER_COOLER_CAPITAL_CENTS`; `tools/registry/storage.ts#holdFlowers`
-  - `engine/machinery-system.ts#createMachinerySystem`, `#applyCalibrationConsequences`, `#runScheduledMaintenance`, `#applyMachineLayUp`, `#applyMachineColdExposure`, `#applyMachineOdometer`, `#workOrderFuelBurnL`
-  - `tools/registry/machinery-repair.ts#repairToolEntries`, `#repair_machine`; `tools/registry/machinery-auction.ts#auctionToolEntries`; `tools/registry/machinery-logistics.ts#lay_up_machine`, `#unlay_machine`, `#draw_machine_from_layup`, `#calibrateToolEntry`
-  - `tools/registry.ts#TOOL_REGISTRY`, `#providerVisibleTools`, `#exportToolSchemas`, `#availableToolsForState`, `#isAgentAdmitted`; `tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS`, `#fallbackArgKeysFor`
-  - `engine/observe.ts` / `engine/observe-views.ts` flowerCutting and flowerEnterprise views; `engine/observe-alerts.ts#flowerCoolerAlerts`
-  - `runner/dispatcher.ts:1361–1362` (`normalizeToolArgKeys`, `validateToolArgs`), `:1620` (`assertStateInvariants`); `engine/ledger.ts#postLedgerEntry`, `#hasLedgerOnceKey`; `engine/scoring.ts:780–783`
-  - `engine/calibration.ts#CALIBRATION_KINDS`, `#CALIBRATION_INTERVAL_DAYS`, `#mowerCutQualityLossPct`; `engine/transaction-friction.ts#appraisalResaleCents`
-
-## Probes
-
-None. No fixed-seed dispatcher probe was authorized, so all dynamic/dispatcher paths are reported as not re-probed. In particular: `buy_machine`, `harvest_field` settlement, `activate_work_order`, `hold_flowers`, `repair_machine`, `lay_up_machine`, auction settlement and `runTick` are traced statically only.
-
-## Key re-derived results (source arithmetic)
-
-- Catalog: single `flower_cutter`, scope `[cut_flowers, sunflower_flowers]`, 7-day lead, 55 hp, 2.4 m, 2.5 ac/h (committed-artifact + source-verified).
-- Used NAV: 850,000 × 0.58 × (1 − 0.40 − 0.10) × 0.75 = 184,875c versus 450,000c paid (FC-USED-NAV).
-- Flower cut: 12 h/ac (cut_flowers) / 8 h/ac (sunflower_flowers) posted through `postFlowerCutLabour`; cut window/cycle rechecked at completion; grade stored on the lot and consumed by sale settlement.
-- No combine fallback: `machineCapabilityVerdict` refuses non-flower-scoped headers and requires a bound flower-scoped cutter for `isFlowerCropId` harvests.
-
-## Limits
-
-- Source inspection proves registration, wiring and arithmetic; it cannot prove a seeded dispatcher path succeeds or that a 365-day run reaches terminal state without harness faults.
-- Economic conclusions are arithmetic on published catalog/engine constants. Flower price/cut-window provenance is `estimate`/`low`; no profitability floor or paired wage-vs-revenue seed was measured.
-- The historical report in this folder was read as a lead only; every current finding was re-derived from present source. "Resolved" items were confirmed in current source, not assumed from the prior report or prompt note.
-
-## Findings summary
-
-Critical 0 · High 1 (FC-H1) · Medium 3 (FC-USED-NAV, FC-M1, FC-M2) · Low 2 (FC-OBS-FLOWER, FC-CAL-FLOWER). Overall verdict **Partially functional**; technical support partially functional, economic viability not established.
-
-Back to the [pack index](README.md).
+- Anchors checked: 47
+- Missing anchors: 0
+- Resolved prior findings: 5
+- New open findings: 7 (2 High, 4 Medium, 1 Low)
+- Overall verdict: **Partially functional**

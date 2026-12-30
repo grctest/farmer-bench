@@ -1,39 +1,108 @@
-# Audit index — The preventive herd-health farmer
+# The preventive herd-health farmer — agentic readiness audit
 
-Audit of FarmBench's **preventive-medicine veterinarian** strategy: scheduled vaccinations, pregnancy checks, lameness scoring, faecal egg counts (FEC) and somatic-cell tests (SCC), run on time with a working vaccine cold chain, over a 365-day season.
+Audit of FarmBench for one narrow strategy: a preventive-medicine veterinarian
+whose edge is scheduled care — vaccination, pregnancy checks, lameness scoring,
+faecal egg counts and somatic-cell tests on time, with a working vaccine cold
+chain. Target: `prompts/scenario-prompts/48-preventive-herd-health-farmer.md`.
 
-- **Report folder:** `prompt_results/agent-readiness-v6/preventive-herd-health-farmer/`
-- **Audit mode:** source-only. No tests, no full check chain, no live model/provider call, and **no fixed-seed dispatcher probe** (operator did not authorize one). Runtime behavior was **not re-probed**; every material claim is labelled by evidence class below.
-- **Verdict:** **Partially functional** — the advertised end-to-end loop (schedule → diagnostic → vaccinate → cold chain → coverage → disease risk → sale gate → ledger → observation) is wired through the live registry and Night systems, but the specific "never-sick herd" edge is capped by several source-verified design gaps.
-- **Technical support:** functional core with identified defects (details in stage docs).
-- **Economic viability:** **not established**; source arithmetic shows an empty programme reports 100% coverage while conferring no protection, and programme vaccination is capped at 25% coverage for one of four/five pathogens. Neither seed-1 nor generic reference profitability is claimed.
+Re-derived from the current tree on **2026-12-29**. Source-first: every claim
+below is `source-verified` unless labelled otherwise. **No fixed-seed
+dispatcher probe was authorised or run**, so no runtime behaviour is claimed as
+`runtime-probed`.
+
+## Overall verdict
+
+**Partially functional.**
+
+- **Technical support — partially functional.** The four public tools
+  (`schedule_health_programme`, `run_herd_diagnostic`, `get_herd_health_status`,
+  `manage_herd_work`) register once, are provider-visible, are reachable on the
+  opening farm (H-001 layer flock ⇒ `livestock` domain active) and route to real
+  handlers that mutate and persist state, post balanced veterinary ledger
+  entries, and raise alerts. However:
+  - the not-due and missing-certificate refusal paths return **unregistered**
+    result codes (`TASK_NOT_DUE`, `CERT_REQUIRED`), which the dispatcher converts
+    into `HARNESS_ERROR` and records as a harness fault (PHH-1);
+  - programme coverage is computed only over the tasks the agent chose to
+    schedule, so a single cheap completed task buys the full 50% disease-risk
+    reduction (PHH-2), and the status tool publishes the farm-wide coverage
+    (100 when nothing is scheduled) instead of the per-herd value the Night tick
+    consumes (PHH-3);
+  - the cold-chain excursion counter never recovers (PHH-7) and the first
+    vaccination materialises a synthetic ideal fridge (PHH-8);
+  - two of the five diagnostics (`preg_check`, `lameness_score`) drive no
+    production/treatment/sale decision (PHH-9).
+- **Economic result — not viable under the current published prices and hazard.**
+  Source-derived arithmetic (`source-verified`): maintaining full programme
+  coverage costs roughly **38,500–40,300 cents/herd/year** at the published
+  `HEALTH_TASKS` prices, while the *upper bound* on avoided expected loss from
+  halving the herd's ~1.08%/yr infection hazard on the opening 48,000-cent layer
+  flock is about **260 cents/year** (PHH-13). A profit-maximising agent does not
+  schedule the programme. This is a static arithmetic conclusion, not a measured
+  season result; no seed-1 (or other fixed-seed) 365-day run was re-probed.
+
+## Run parameters recorded for any evidence
+
+| Field | Value |
+|---|---|
+| Seed | Not re-probed. Illustrative `--seed 1` only. |
+| Ruleset | `realism_v1` (`resolveRunConfig`) |
+| Livestock detail | `individual` (`resolveLivestockDetail` default) |
+| Opening scenario | Canonical opening farm (`buildStartingState`): one `layer` herd `H-001`, 60 head, `valueCents` 48,000, confined (no `housing`), plus the standard crop/machinery opening |
+| Horizon | 365 days, 4 phases/day (M/A/E/N), 1,460 ticks |
+| Runtime probe | Not run (no operator authorisation) |
 
 ## Evidence classes used
 
-- **source-verified** — derived by reading current source files and symbols in this repo today.
-- **committed-artifact** — from `lat.md/`, `README.md`, `CHANGELOG.md` as dated design docs; not proof of today's runtime.
-- **historical** — the "Current implementation notes" in the prompt (prior-audit leads).
-- **runtime-probed** — none in this audit.
+- `source-verified` — read directly from the current `src/` tree in this pass.
+- `committed-artifact` — from files committed in the repo (not re-derived).
+- `runtime-probed` — produced by an executed dispatcher run. **None in this report.**
+- `historical` — prior report/notes, not current evidence.
 
-## Seed / ruleset / opening scenario / horizon
+## Findings at a glance
 
-From committed artifacts and source defaults (**source-verified** where code was read, otherwise **committed-artifact**):
+| Id | Severity | Title |
+|---|---|---|
+| PHH-1 | High | Unregistered `TASK_NOT_DUE` / `CERT_REQUIRED` codes become `HARNESS_ERROR` |
+| PHH-2 | High | Coverage denominator is scheduled-only; one cheap task buys max risk reduction |
+| PHH-3 | Medium | `get_herd_health_status` reports farm-wide 100% coverage while the engine uses per-herd |
+| PHH-5 | Medium | Vaccination is hard-coded to `respiratory`; `pathogen` is silently ignored |
+| PHH-7 | Medium | Cold-chain excursions never recover and ratchet to permanent zero efficacy |
+| PHH-8 | Low | `herdWorkFor` returns a synthetic perfect fridge (still open) |
+| PHH-9 | Medium | `preg_check` and `lameness_score` results are inert (no downstream consumer) |
+| PHH-10 | Low | `allowEarly` is unreachable (absent from schema and validation surface) |
+| PHH-11 | Low | `call_vet` does not stamp the care ledger (still open) |
+| PHH-12 | Medium | Free reschedule resets the due date and bypasses the diagnostic interval gate |
+| PHH-13 | High | Preventive programme is economically negative by source arithmetic |
+| PHH-14 | Low | `'missed'` task status and the 12-task cap are unreachable/dead |
+| PHH-15 | Low | `husbandry_task task=vaccinate` stores a dose at efficacy 1 regardless of cold chain |
+| PHH-16 | Low | Diagnostics accept zero-head herds and non-species-appropriate tasks |
 
-- Seed: `resolveSeed` defaults to fallback `'1'` in fixed mode (`src/farmbench/settings.ts`, per `lat.md/cli-and-operations.md`) — **committed-artifact**, not re-probed.
-- Ruleset: `full` observability, `baseline` perturbation, `pragmatist` stance (`resolveRunSettings` default per `lat.md/cli-and-operations.md`) — **committed-artifact**, not re-probed.
-- Opening scenario: default seeded farm with at least one livestock herd required to expose the health tools (`herdHealthToolEntries` `available: state.livestock.length > 0`; `LIVESTOCK_ONLY_TOOLS` + `hasDomain(state,'livestock')` in `src/farmbench/tools/registry.ts`) — **source-verified**.
-- Horizon: 365 days, 4 phases/day, 1,460 ticks (`README.md`) — **committed-artifact**; `absoluteDay(yearIndex, day) = yearIndex*365 + day` in `herd-health-programme.ts` and `livestock-disease.ts` — **source-verified**.
+Resolved since the previous re-read and re-verified here: **PHH-4** (caller
+`operatorSkill` is now ignored and echoed; `routineOperatorSkill` is the
+authority) and **PHH-6** (`taskIsDue` gates diagnostics) — note PHH-6's returned
+code is the subject of PHH-1.
 
-## Documents
+## Files
 
-| File | Stage |
-| --- | --- |
-| `01-orientation.md` | Stage 3.1 — `get_herd_health_status`, `get_herd_status`, `get_observation` |
-| `02-scheduling.md` | Stage 3.2 — `schedule_health_programme` |
-| `03-diagnostics.md` | Stage 3.3 — `run_herd_diagnostic` |
-| `04-vaccination-routing.md` | Stage 3.4 — vaccinate route comparison |
-| `05-cold-chain.md` | Stage 3.5 — fridge, efficacy, Night |
-| `06-coverage.md` | Stage 3.6 — farm-wide vs per-herd coverage |
-| `07-profit.md` | Stage 3.7 — costs, disease, sales, NAV |
-| `findings-and-fixes.md` | Ranked findings, exact symbol fixes, regression scenarios, resolved-since-prior-audit |
-| `verification.md` | Verification method, gate matrix, what was and was not re-probed |
+- [01-orientation.md](01-orientation.md) — orientation reads and observability
+- [02-scheduling.md](02-scheduling.md) — `schedule_health_programme`
+- [03-diagnostics.md](03-diagnostics.md) — `run_herd_diagnostic`
+- [04-vaccination-routing.md](04-vaccination-routing.md) — three vaccination routes compared
+- [05-cold-chain.md](05-cold-chain.md) — fridge, excursions, Night pass
+- [06-coverage.md](06-coverage.md) — farm-wide vs per-herd coverage, sale gates
+- [07-profit.md](07-profit.md) — costs, hazard effect, settlement, season economics
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes, regression scenarios
+- [verification.md](verification.md) — anchor/symbol verification and method
+
+## Method
+
+- Read the required design docs (all top-level `lat.md/*.md` except `tests/` and
+  `.cache/`, plus root `README.md` and `CHANGELOG.md`).
+- Traced `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
+  `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutant → Night scheduler → observation →
+  ledger/NAV → invariants.
+- Ran no `bun test`, no full check chain, no live model provider, and no
+  dispatcher probe.
+- Did not modify `src/`, tests, catalogs, config or `lat.md/`.

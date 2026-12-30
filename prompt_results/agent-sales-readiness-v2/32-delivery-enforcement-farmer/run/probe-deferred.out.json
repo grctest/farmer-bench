@@ -1,0 +1,16 @@
+{
+  "deferredSell": {
+    "code": "DELIVERY_DEFERRED",
+    "data": {
+      "crop": "corn",
+      "lotId": "L-DEFER-PROBE",
+      "destination": "coop_contract",
+      "quantity": 6000,
+      "queuedBu": 0,
+      "deferredBu": 1000,
+      "queueWaitHours": 0
+    },
+    "cashDelta": 0,
+    "lotQtyAfter": 7000
+  }
+}

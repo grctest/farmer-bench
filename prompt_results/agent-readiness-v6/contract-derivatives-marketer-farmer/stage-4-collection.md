@@ -1,59 +1,32 @@
-# Stage 4 - Collection
+# Stage 4 — Collection
 
-**Persona intent.** Collect deferred-pay receivables, survive a buyer default through the published
-haircut or a delayed collection, appeal a blacklist, and reconcile cash/NAV once.
+**Status: defect (F-02 High); deferred-pay settlement and appeal mechanics otherwise source-supported.**
 
-**Evidence basis.** seed: none executed (source-only); rulesetId: `realism_v1`; opening scenario:
-`standard`; horizon: 365 days / 1,460 ticks. No dispatcher probe was run.
-
-**Stage verdict: Not functional.** The deferred receivable itself posts and clears correctly, but
-there is no genuine buyer-default event: the only writer of the buyer-default marker is the farm's
-own shortfall, which then punishes the buyer and the farm's own receivable. The delayed-collection
-arm is arithmetically unreachable, and the appeal always grants.
+Run identity: 365-day season; `seed` / `rulesetId` / opening scenario not exercised. All claims `source-verified`.
 
 ## Evidence matrix
 
-| Function | Public tool/action & schema | Registration / availability | Handler | Engine mutation | Night/scheduler caller | Persisted state & invariants | Observation / alert | Ledger / NAV settlement | Exact source symbols | Evidence class |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Delivery settlement | automatic when a contract is due at its delivery slot | no tool; markets system | `settleDueForwardContracts` sells matching lots at contract price × standing × grade, books shrink/drying | inventory down; cash or `receivables` up; contract status | `createMarketSystem` every phase | contract fields + `grossDeliveredQuantity`, `scaleShrinkQuantity`, `dryingFeeCents`; invariant reconciliation (see CDM-01) | `receipt` on contract; `get_contract_settlement` | `sellSpotLot` posts `cash`/`receivables` debit, `crop_sales` credit, `storage` debit for drying | `src/farmbench/engine/marketing-contracts.ts#settleDueForwardContracts` line 832; `src/farmbench/engine/markets.ts#sellSpotLot` line 932 | source-verified |
-| Deferred payment | automatic on/after `paymentDay` in evening | no tool | pays `receivableCents` minus optional buyer haircut | cash up; receivable 0; contract settled | `settleDueForwardContracts` evening branch lines 863-935 | `receivableCents` zeroed; `status: settled` only from `pending_payment` | ledger memo | cash debit, marketing debit (haircut), receivables credit | `marketing-contracts.ts` lines 863-935 | source-verified |
-| Buyer-default haircut | automatic, only if `buyer_default:<contractId>` marker exists | marker written by seller-shortfall path | haircut = 50% of receivable; write-off notice; optional collection | blacklists buyer, docks standing 25, `recordDefaultReputation` | evening settlement | marker in `programsState.applications`; `marketSalePaths.blacklistedBuyers`, `counterpartyStanding` | `BUYER_DEFAULT`, `BUYER_DEFAULT_WRITE_OFF` notices | 50% of receivable never reaches cash | `marketing-contracts.ts#BUYER_DEFAULT_HAIRCUT_PCT` line 148; branch lines 936-1038 | source-verified |
-| Seller shortfall marker | automatic at contract settlement | no tool | on shortfall writes `buyerDefaultKey(contract.id)`, docks buyer standing, calls `recordDefaultReputation(buyer)` | marker + standing + reputation | settlement | same marker read as a buyer default | `CONTRACT_DEFAULT` notice | buyback via `payOrAccrue`, lien scheduled | `marketing-contracts.ts` lines 1367-1411; `#buyerDefaultKey` line 151 | source-verified |
-| Delayed collection | no tool | scheduled item kind `collection` | `settleDueCollections` posts amount when due in evening | cash up, scheduled item removed | called from settlement; no producer | unique id `COLLECT-<contractId>` | `COLLECTION_RECEIVED` | cash debit, marketing credit | `marketing-contracts.ts#settleDueCollections` line 323 | source-verified |
-| Collection booking | inside buyer-default branch | n/a | `recoverableCents = haircut × BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` | books collection only if > 0 | n/a | `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT = 0` | `COLLECTION_PENDING` only in that branch | would recover later | `marketing-contracts.ts` lines 156-163, 940-1035 | source-verified |
-| Appeal default | `appeal_contract_default`, phase `M/A/E` | `marketChannelsToolEntries`, order 79, domain `markets` | requires buyer blacklisted + evidence argument + corroborating marker/notice; 25,000c fee | clears blacklist, +10 standing, restores reputation, clears violations | none | `marketSalePaths`, `reputation`, `programsState.applications` | `APPEAL_GRANTED` notice | fee marketing debit / cash credit | `src/farmbench/tools/registry/market-channels.ts#appeal_contract_default` line 269; `marketing-contracts.ts#appealEvidenceSatisfied` line 174 | source-verified |
+| Gate | Result | Evidence | Source |
+|---|---|---|---|
+| Exposed | Pass | `appeal_contract_default` (order 79, `M/A/E`, domain `markets`, schema requires buyer + evidence). | `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` |
+| Reachable | **Fail (F-02)** | Buyer-default haircut/collection branch requires a persisted `buyer_default:<contractId>` marker; no registered tool writes that marker. `appeal_contract_default` also requires the buyer to be on `blacklistedBuyers`, which is only written in the same unreachable branch. | `src/farmbench/engine/marketing-contracts.ts#buyerDefaultKey`; grep of all `applications` writers shows none emits it |
+| Executed | Pass for deferred-pay payment | `settleDueForwardContracts` pays due `deferred_pay` receivables in the evening, emulating collection; `settleDueCollections` drains scheduled `collection` rows. | `#settleDueForwardContracts`, `#settleDueCollections` |
+| Effective | Partial | Non-default payment clears the receivable and credits cash once (`DEFERRED-PAY:<id>` ledger once-key); default haircut/blacklist/standing/collection are dead without the marker. | `#settleDueForwardContracts` (duePayments block) |
+| Observable | Pass | `namedDeadlines` surfaces deferred payment deadline with receivable amount and `get_contract_settlement`; `get_market_standing` shows defaults/blacklist/standing; `COLLECTION_PENDING`/`BUYER_DEFAULT_WRITE_OFF` notices exist. | `src/farmbench/engine/observe-alerts.ts`; `market-channels.ts` |
+| Settled/durable | Pass | Receivable is a ledger asset counted by `computeNav`; payment replaces receivable with cash; invariant holds (`pending_payment` must carry positive receivable). | `src/farmbench/engine/scoring.ts#computeNav`; `state/invariants.ts` |
 
-## Trace details
+## Trace
 
-1. **Receivables post once.** A deferred-pay delivery routes revenue to `receivables`
-   (`sellSpotLot(..., 'receivables')`), stores the amount on the contract, and zeroes it at payment.
-   The ledger identity holds: cash debit + marketing debit (haircut) = receivables credit.
-2. **The buyer-default marker has the wrong writer.** `buyerDefaultKey` is documented as "marking a
-   buyer default on one deferred-pay contract" (`marketing-contracts.ts:150-153`). The only writer in
-   the tree is the *seller-shortfall* branch at lines 1367-1377. So a farm that under-delivers marks
-   its own contract as buyer-defaulted; when the deferred payment arrives the farm loses 50% of its
-   own receivable, the buyer is blacklisted, and the buyer's standing and reputation are docked
-   twice (once at shortfall, once at payment). The documentation statement in
-   `lat.md/marketing-channels.md` that "no current public workflow writes that marker" is
-   contradicted by this writer.
-3. **No genuine buyer default exists.** Nothing in the engine makes a buyer fail to pay: the
-   payment branch always pays unless the marker is present, and the marker comes only from the
-   seller. A buyer-nonpayment event would need its own seeded or state-derived trigger.
-4. **Delayed collection is dead arithmetic.** `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT` is 0, so
-   `recoverableCents` is always 0 and no `collection` scheduled item is ever created;
-   `settleDueCollections` therefore has no producer. The only outcome is the immediate write-off.
-5. **Appeal.** The seeded `draw` is computed and returned as `reviewDraw`, but `granted` is the
-   literal `true`; the outcome is decided solely by `appealEvidenceSatisfied`, which accepts *any*
-   `buyer_default:` marker (not scoped to the appealed buyer or contract), any safety-inspection
-   notice, or a filed force majeure. The 25,000c fee is charged on the granted path.
-6. **Invariant coupling.** If delivery produced scale shrink or moisture-excused bushels, the
-   contract state written before collection is already invalid (CDM-01), so the Night close fails
-   before the receivable can mature.
+- **Delivery settlement / deferred-pay**: when a `deferred_pay` contract settles, `sellSpotLot` posts `receivables` debit / `crop_sales` credit; the contract becomes `pending_payment` with `receivableCents`; at the evening of `paymentDay`, `settleDueForwardContracts` debits cash, credits receivables, zeroes `receivableCents`, and flips the contract to `settled` under once-key `DEFERRED-PAY:<id>`.
+- **Buyer default branch (unreachable)**: reads `buyerDefaultKey(contract.id)` from `state.programsState.applications`; applies `BUYER_DEFAULT_HAIRCUT_PCT=0.5`; books loss to `marketing`; writes `buyerDefaultKey` bookkeeping? (no), adds buyer to `blacklistedBuyers`, subtracts 25 standing, emits `BUYER_DEFAULT` and `BUYER_DEFAULT_WRITE_OFF`, and schedules a collection at `paymentDay + BUYER_DEFAULT_COLLECTION_DELAY_DAYS` with `BUYER_DEFAULT_COLLECTION_RECOVERY_PCT=0` (already 0 → no collection row). The branch is reachable only if a marker exists, and no public tool writes one.
+- **Collections**: `settleDueCollections` runs only inside `settleDueForwardContracts` on the evening and only when `state.market.contracts` is defined; collection id is `COLLECT-<contractId>`; amount is `haircut * recovery%` (0 by default).
+- **Appeal** (`appeal_contract_default`): requires the buyer on `blacklistedBuyers`; `appealEvidenceSatisfied` requires a non-empty evidence string plus corroborating state (buyer-default marker, safety inspection, or filed force-majeure); costs 25,000c; outcome is a seeded draw (`<0.5` grants); on grant removes the blacklist entry, +10 standing, clears buyer-default markers and restores 30 reputation points via `restoreDefaultReputation`. Without a marker, the appeal cannot be reached.
 
-## Findings
+## Primary finding
 
-- **CDM-01 (Critical):** settlement can write invariant-invalid contract state before collection.
-- **CDM-04 (High):** seller shortfall is recorded as a buyer default and haircuts the farm's own
-  receivable.
-- **CDM-07 (Medium):** appeal always grants; draw unused; evidence unscoped.
-- **CDM-08 (Medium):** delayed collection unreachable; no genuine buyer-default event.
+- **F-02 (High)** — buyer-default haircut, delayed collection and `appeal_contract_default` form a closed advertised loop whose entry marker is never written by any public workflow. See [findings-and-fixes.md](findings-and-fixes.md) for the fix (add a buyer-nonpayment trigger or remove the advertised branch) and positive/negative regression scenarios.
+
+## Conclusion
+
+Deferred-pay collection and receivable clearing are real and NAV-consistent. The buyer-default side is dead code from the dispatcher surface: the persona cannot experience a buyer default, be blacklisted by one, or recover through the advertised appeal, which materially weakens the stage-4 promise.
+

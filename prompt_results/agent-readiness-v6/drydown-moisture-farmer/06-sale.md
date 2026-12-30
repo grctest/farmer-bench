@@ -1,37 +1,43 @@
-# Stage 6 — Sale (`settle_elevator`, `sell_spot`, specialty/direct outlets)
+# Stage 6 — Sale
 
-Verdict: **Partially functional** — both outlets derive price/grade from persisted lot truth and share severe-moisture rejection with `dry_batch` recovery, but two outlet-parity gaps exist: `sell_spot` re-bills drying already paid (F-02) and does not apply co-storage contagion that `settle_elevator` applies (F-03).
+Goal: compare `settle_elevator` (`M/A/E`) and `sell_spot` (`E`) for identical severe-moisture rejection, drying/shrink, grade/mycotoxin, lien, delivery and caller-price gates; include specialty/direct outlets; trace `ELEVATOR_REJECTED` → `manage_storage action=dry_batch`, paid vs gross bushels, ticket reconciliation and inventory/NAV.
 
-Audit context: seed not re-probed · `realism_v1` · canonical default opening · 365-day horizon · evidence class **source-verified**.
+Evidence basis: `source-verified`. seed: not run; rulesetId: `realism_v1`; opening: default `buildStartingState`; horizon: 365 days.
 
-## Evidence matrix
+## Public surface
 
-| Gate | Status | Evidence (exact symbol) | Class |
+| Tool | Order / domain | Phase | Registration symbol |
 |---|---|---|---|
-| Exposed | Pass | `tools/registry/logistics.ts#logisticsToolEntries` → `settle_elevator` (order ~28, `'M/A/E'`); `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` → `sell_spot` (markets, `'M/A/E'`); specialty/direct via `markets-specialty.ts`, `market-channels.ts`. | source-verified |
-| Reachable | Pass | `settle_elevator` requires a hauled lot at elevator, no lien block, no replay, passing `assertLotSaleable`; `sell_spot` requires a saleable crop/grade and checks buyer standing, delivery and advice references. | source-verified |
-| Executed | Pass | `sellSpotLot` (`markets.ts#sellSpotLot`) and `buildSettlementTicket` (`elevator.ts#buildSettlementTicket`) post balanced ledger entries; ticket replay key `elevatorSettlementTicketId`; `sell_spot` reuses `settledLotPriceCents`. | source-verified |
-| Effective | **Fail** | Severe-moisture refusal and grade gates share lot truth, but `sell_spot` computes `dryingFeeCents` without crediting `dryingFeePaidCents` while `settle_elevator` does (`logistics.ts:1646–1663`); and `sell_spot` grades via `settlementGradeCapForLot` with a projection that omits `coStoredMateRiskIndexes`, while `settle_elevator` calls `effectiveGradeForLot(lot)` which applies co-storage contagion. | source-verified |
-| Observable/recoverable | Pass | `ELEVATOR_REJECTED` carries `enablingTool: manage_storage`, `action: dry_batch`, `targetMoisturePct`; `ALREADY_SETTLED` on replay; `NOT_AT_ELEVATOR` names `haul_load`; `CROP_QUALITY_REFUSED`, `NO_CONTRACT` with enabling tools; ticket reconciliation rows. | source-verified |
-| Settled/durable | Pass | `postLedgerEntry` balanced `cash`/`crop_sales`; inventory lot consumed; `assertLedgerBalanced` and state invariants; NAV reads cash + remaining inventory once. | source-verified |
-| Repeatable/economical | Pass (mechanical) | One posting per ticket via `elevatorSettlementTicketId` + `ALREADY_SETTLED` guard; caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` ignored at `settle_elevator` (echoed `ignoredArgs`); advice refs bounded by `ADVICE_SALE_PRICE_CAP_BPS`. Persona profitability not established. | source-verified |
+| `settle_elevator` | 54 / `logistics` | `M/A/E` | `src/farmbench/tools/registry/logistics.ts#logisticsToolEntries` |
+| `sell_spot` | 22 / `markets` | `E` | `src/farmbench/tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries` |
+| `sell_direct` | 78 / `markets` | `M/A/E` | `src/farmbench/tools/registry/market-channels.ts#marketChannelsToolEntries` |
+| `sell_product` | 52 / `markets` | `M/A/E` | `src/farmbench/tools/registry/markets.ts#marketsToolEntries` |
+| `sign_specialty_contract` / specialty outlets | `markets` | `M/A/E` | `src/farmbench/tools/registry/markets-specialty.ts#specialtyMarketToolEntries` |
+| `haul_load` / `schedule_delivery` | `logistics` | `M/A/E` | `logisticsToolEntries` |
+
+## Gate parity matrix
+
+| Gate | `settle_elevator` | `sell_spot` | `sell_direct` | Evidence |
+|---|---|---|---|---|
+| Severe moisture (`ELEVATOR_REJECTED`) | `assertLotSaleable` → `ELEVATOR_REJECTED` with `manage_storage`/`dry_batch` target | same gate (`assertLotSaleable` path returns `ELEVATOR_REJECTED` for grain elevator lots) | same `assertLotSaleable` call | `elevator.ts#assertLotSaleable`; `logistics.ts`; `markets-tool-sell-spot.ts`; `market-channels.ts` |
+| Drying fee + scale shrink | `wetLotSettlementAdjustment` (catalog rates, credits `dryingFeePaidCents`, caps once) | same helper | same helper | `market-sale-paths.ts#wetLotSettlementAdjustment` |
+| Grade + mycotoxin | `effectiveGradeForLot` + `binGradeAfterMixing` + `inspectionDefectReveal` | `settlementGradeCapForLot` + `mycotoxinRiskIndex` | `effectiveGradeForLot` + `settledLotPriceCents` | `drying.ts#effectiveGradeForLot`; `crop-quality.ts#settlementGradeCapForLot` |
+| Lien | `lienSaleStatusForLot` → `SALE_REQUIRES_LIEN_RELEASE` | `lienSaleGuard` per lot and crop | `lienSaleStatusForLot` | `lender.ts#lienSaleGuard`; `market-sale-paths.ts` |
+| Delivery | requires `lot.storageStructureId === 'elevator'` else `NOT_AT_ELEVATOR`; receiving queue / `DELIVERY_DEFERRED` | optional `enforceDelivery`; queue | channel volume limits | `logistics.ts`; `markets-tool-sell-spot.ts` |
+| Caller price | `priceCentsPerBu`/`basis`/`premium` are not read; `settledLotPriceCents` engine quote | `CALLER_PRICING_IGNORED` → `INVALID_SALE`; `settledLotPriceCents` | caller prices ignored in `settledLotPriceCents` | `logistics.ts`; `markets-tool-sell-spot.ts`; `market-sale-paths.ts#settledLotPriceCents` |
+| Replay | `elevatorSettlementTicketId` + `ALREADY_SETTLED` (lot or receipt id) | partial/replay keyed by lot+quantity+N; `ALREADY_SETTLED` | lot consumed | `elevator.ts#elevatorSettlementTicketId`; `markets-tool-sell-spot.ts` |
+| Partial bushels | `quantityBu` partial keeps lot; paid vs gross disclosed | same | channel caps | `logistics.ts`; `markets-tool-sell-spot.ts` |
+| Ornamental bunches | `bushelOnlyLotBlock` refuses via shared code | refuses (bushel-only outlet) | bunch channel accepts | `market-sale-paths.ts#bushelOnlyLotBlock` |
+| Ticket reconciliation | `ticketPriceCentsPerBu`, grade haircut line, drying/shrink lines, net equals cash (`settledPricing`) | settlement result | settlement result | `logistics.ts` |
 
 ## Complete trace
 
-- **Public tool/action + schema.** `settle_elevator{lotId|ticketId, inspect?}` — caller price/basis/premium ignored; `sell_spot{crop, lotId, quantity, priceCentsPerBu?, dest?, signalRef?, scheduleHaul?, enforceDelivery?}`; `sell_direct`/`settle_specialty_contract` for specialty channels. Severe-moisture refusal is identical in both (`elevator.ts#assertLotSaleable`, used at `logistics.ts:1473`, `market-channels.ts:826`, `markets-specialty.ts:928`, and re-implemented with the same gate at `markets-tool-sell-spot.ts:505–530`).
-- **Registration/availability.** `logisticsToolEntries`/`sellSpotToolEntries` orders; `TOOL_REGISTRY` unique names; phase `'M/A/E'`; sale tools admitted without domain prereqs.
-- **Handler.** `settle_elevator` replay guard → `assertLotSaleable` → `lienSaleStatusForLot` → delivery gate → ticket build; `sell_spot` resolves dest quote → severe gate → drying/shrink preview → grade cap → `settledLotPriceCents` → `sellSpotLot` → standing/friction.
-- **Engine mutation.** `elevator.ts#buildSettlementTicket`, `#elevatorSettlementTicketId`, `#elevatorMoistureDisposition`, `#assertLotSaleable`; `market-sale-paths.ts#settledLotPriceCents`, `#lotQualityPricingInputs`, `#saleRefusalFor`, `#cropShareReservedQuantity`, `#haulReservedQuantity`; `markets.ts#sellSpotLot`, `#marketPriceUnit`; `lender.ts#lienSaleStatusForLot`, `#lienSaleGuard`; `drying.ts#effectiveGradeForLot`, `#mycotoxinRiskIndex`, `#mycotoxinRiskContextForLot`; `crop-quality.ts#settlementGradeCapForLot`, `#cropQualityRefusal`.
-- **Scheduler/Night caller.** Night `applyDeliveryWindowMisses`, `settleLimitOrdersNight`, `settleDueForwardContracts`, co-storage stamp run in `createMarketSystem` before/alongside sale fills; limit-order fills use the same grade/drying gates.
-- **Persisted state/invariants.** `state.elevator.settlements[]` replay rows, `state.inventory` lot consumption/grade, `programsState.applications` liens, `buyer standing`, `dryingFeePaidCents`, `coStoredMateRiskIndexes`; ledger balance invariant.
-- **Observation/alert.** `ELEVATOR_REJECTED` recovery payload, `ALREADY_SETTLED`, `NOT_AT_ELEVATOR`, `CROP_QUALITY_REFUSED`, buyer-standing blocks, ticket line items (gross/paid bushels, drying, shrink, grade, mycotoxin, fees).
-- **Ledger/NAV settlement.** Balanced `crop_sales`/`inventory` or `cash` postings; `recordBuyerSale` standing; NAV cash + inventory updated once; `terminalSettlementPosting` only on forced basis.
-- **Exact source symbols.** As listed above; plus `buyer-standing.ts#getBuyerStanding`, `#buyerStandingBlock`; `market-advice.ts#adviceSalePriceMultiplier`, `#ADVICE_SALE_PRICE_CAP_BPS`.
+1. `settle_elevator`: replay guard → lot lookup → `assertLotSaleable` (`ELEVATOR_REJECTED` + `enablingTool: manage_storage`, `action: dry_batch`) → lien → `NOT_AT_ELEVATOR` → graded shelf-life block → `lotSettlementGuard` → buyer standing → queue → `wetLotSettlementAdjustment` → mycotoxin → `inspectionDefectReveal` → `effectiveGradeForLot` → `settledLotPriceCents` → malting/certification → `sellSpotLot(..., priceIsStateDerived=true)` → dockage ledger → buyer standing record → `recordBuyerSale`.
+2. `sell_spot`: buyer standing → lien → caller price ignore → severe-moisture gate → `wetLotSettlementAdjustment` → `mycotoxinRiskIndex` → `settlementGradeCapForLot` → `settledLotPriceCents` → optional delivery queue → `sellSpotLot` → friction ledger.
+3. `ELEVATOR_REJECTED` recovery: the refusal names `manage_storage`, `action: dry_batch`, `targetMoisturePct` (catalog drying gate). The agent re-runs `manage_storage action=dry_batch` (dry to gate → `ALREADY_DRY` at/below) then re-settles; the drying fee already paid is credited by `wetLotSettlementAdjustment` (`dryingFeeAlreadyPaidCents`), so no double charge. The `dryGrainLot` fee is currently under-charged (DD-01), so the credit is smaller than the elevator's gross fee — part of the same High finding.
+4. Inventory/NAV: `sellSpotLot` consumes the lot (`consumeInventoryQuantity`, pro-rating `valueCents`), posts `crop_sales` credit and `cash` debit; `computeNav` sums remaining `lot.valueCents` with a forced-liquidation haircut and a refused-lot haircut.
+5. Settlement ticket: the ticket denominations are derived from `settlement.paidQuantityBu`, not the gross quantity; `ticketPriceCentsPerBu` adds the grade-haircut line so the ticket net reconciles to the cash paid.
 
-## Parity findings
+## Stage verdict
 
-1. **Drying credit (F-02).** `settle_elevator` subtracts `lot.dryingFeePaidCents` from the raw elevator drying fee; `sell_spot` does not. A partially dried lot still above the gate pays the fee twice at spot but once at elevator.
-2. **Co-storage contagion (F-03).** `settle_elevator` grades with `effectiveGradeForLot`, which composes `coStoredMycotoxinRisk(ownRisk, lot.coStoredMateRiskIndexes)`. `sell_spot` grades with `settlementGradeCapForLot` on a projection without `coStoredMateRiskIndexes`, and `lotQualityPricingInputs` does not carry them either. A lot that samples at the elevator can pass at spot.
-3. **Shared gates that do work.** Severe-moisture rejection, buyer lien guard, NO_CONTRACT/UNSELLABLE/CROP_QUALITY_REFUSED, NO_CONTRACT, caller-price rejection, and once-per-ticket posting are shared across outlets.
-
-No runtime probe was run; F-02/F-03 are source-derived from the two handler bodies.
+**Fully functional** (source-verified) for sale parity: the severe-moisture rejection, drying/shrink, grade/mycotoxin, lien, delivery, replay and caller-price gates are shared across the elevator, spot and direct channels, and the `ELEVATOR_REJECTED` recovery path is actionable and idempotent. The only sale defect is inherited from the drying fee unit (DD-01).

@@ -1,0 +1,51 @@
+{
+  "seed": "1",
+  "registryRows": [
+    {
+      "name": "get_observation",
+      "registered": true,
+      "phase": "*",
+      "providerVisible": true,
+      "admittedMorning": true,
+      "schemaExported": true
+    },
+    {
+      "name": "husbandry_task",
+      "registered": true,
+      "phase": "M/A/E",
+      "providerVisible": true,
+      "admittedMorning": true,
+      "schemaExported": true
+    },
+    {
+      "name": "get_herd_status",
+      "registered": true,
+      "phase": "*",
+      "providerVisible": true,
+      "admittedMorning": true,
+      "schemaExported": true
+    },
+    {
+      "name": "manage_herd_work",
+      "registered": true,
+      "phase": "M/A/E",
+      "providerVisible": true,
+      "admittedMorning": true,
+      "schemaExported": true
+    }
+  ],
+  "observeCall": {
+    "ok": true,
+    "code": "OK",
+    "hasReadiness": true,
+    "readinessKeys": [
+      "crew",
+      "herdCare"
+    ],
+    "herdCareRowCount": 1
+  },
+  "husbandryCall": {
+    "ok": true,
+    "code": "OK"
+  }
+}

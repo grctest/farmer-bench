@@ -10,7 +10,11 @@ import { DAYS_PER_CROP_YEAR } from '../core/calendar.ts';
 import { uniqueNoticeId } from '../core/ids.ts';
 import type { SimClock } from './clock.ts';
 import { recordViolation } from './compliance.ts';
-import { eventSeverityMagnitude, isEventActive } from './events.ts';
+import {
+  eventSeverityMagnitude,
+  isDroughtEventId,
+  isEventActive,
+} from './events.ts';
 import {
   ignoredLotOutletArgs,
   refusedLotDisposal,
@@ -99,6 +103,9 @@ export const DEFAULT_WELL_FLOW_LPM = 3_000;
 
 /** Provisional pumping energy per megalitre at perfect efficiency. */
 export const DEFAULT_ENERGY_KWH_PER_ML = 1.8;
+
+/** Proportional pumping-energy uplift at full drought severity (percent). */
+export const DROUGHT_ENERGY_UPLIFT_PCT = 35;
 
 /** Provisional electricity price fallback (cents per kWh). */
 export const DEFAULT_ELECTRICITY_CENTS_PER_KWH = 12;
@@ -384,21 +391,33 @@ export function wellCapacityMm(
 }
 
 /**
- * Drought severity in 0..1 from the active farm events and clock.
- * Purpose: drives the published graded cuts once, for advice and settlement.
- * Owner: engine/water-rights.ts. Sync: the event-present flag is the gate, the
- * event's severity band (with compound amplification) is the magnitude; an
- * absent event stays 0 and the shipped high-severity drought stays 1.
+ * Drought severity in 0..1 from the active farm events, persisted climate
+ * regime and clock. Purpose: drives the published graded cuts once, for advice
+ * and settlement. Owner: engine/water-rights.ts. Sync: the event-present flag
+ * or a drought climate regime is the gate, the event's severity band (with
+ * compound amplification) or the regime baseline (0.4 + 0.6 * severity) is the
+ * magnitude, and the larger of the two wins; an absent event in a non-drought
+ * regime stays 0 and the shipped high-severity drought event stays 1.
  */
 export function droughtSeverityForState(state: FarmState): number {
-  if (!isEventActive(state.events, 'drought', state.clock.ticks)) return 0;
-  const active = state.events.find(
+  const regime = state.climate?.regime;
+  const regimeBaseline =
+    regime?.kind === 'drought'
+      ? clamp(0.4 + 0.6 * clamp(regime.severity ?? 1, 0, 1), 0, 1)
+      : 0;
+  const active = state.events.filter(
     (event) =>
-      event.eventId === 'drought' &&
+      isDroughtEventId(event.eventId) &&
       event.startTick <= state.clock.ticks &&
       state.clock.ticks < event.expiresAtTick,
   );
-  return active === undefined ? 1 : clamp(eventSeverityMagnitude(active), 0, 1);
+  const eventMagnitude =
+    active.length === 0
+      ? 0
+      : Math.max(
+          ...active.map((event) => clamp(eventSeverityMagnitude(event), 0, 1)),
+        );
+  return Math.max(eventMagnitude, regimeBaseline);
 }
 
 /**
@@ -869,11 +888,17 @@ export function irrigationVolumeLitres(mm: number, acres: number): number {
   return mm * acres * LITRES_PER_ACRE_MM;
 }
 
+/** Multiplier applied to pumping energy for the active drought severity. */
+export function droughtEnergyUpliftFactor(droughtSeverity = 0): number {
+  return 1 + (DROUGHT_ENERGY_UPLIFT_PCT / 100) * clamp(droughtSeverity, 0, 1);
+}
+
 /** Pumping energy for an irrigation pass in kWh. */
 export function irrigationEnergyKwh(input: {
   readonly mm: number;
   readonly acres: number;
   readonly well?: Pick<WellCapacityState, 'pumpEfficiency' | 'energyKwhPerMl'>;
+  readonly droughtSeverity?: number;
 }): number {
   const litres = irrigationVolumeLitres(input.mm, input.acres);
   const efficiency = clamp(
@@ -885,7 +910,11 @@ export function irrigationEnergyKwh(input: {
   if (!Number.isFinite(energyPerMl) || energyPerMl < 0) {
     throw new RangeError('pumping energy must be finite and non-negative');
   }
-  return (litres / LITRES_PER_ML) * (energyPerMl / efficiency);
+  return (
+    (litres / LITRES_PER_ML) *
+    (energyPerMl / efficiency) *
+    droughtEnergyUpliftFactor(input.droughtSeverity)
+  );
 }
 
 /** Irrigation energy cost in whole cents. */
@@ -894,6 +923,7 @@ export function irrigationEnergyCostCents(input: {
   readonly acres: number;
   readonly well?: Pick<WellCapacityState, 'pumpEfficiency' | 'energyKwhPerMl'>;
   readonly electricityCentsPerKwh?: number;
+  readonly droughtSeverity?: number;
 }): number {
   const price =
     input.electricityCentsPerKwh ?? DEFAULT_ELECTRICITY_CENTS_PER_KWH;
@@ -1340,8 +1370,11 @@ export function frostPlantingGate(input: {
   }
   const effectiveForecast = forecast + Math.max(0, input.protectedBufferC ?? 0);
   // Tender seedlings fail near +2 °C; early spring grains tolerate roughly
-  // −5 °C, so the gate threshold comes from the crop hardiness table.
-  const thresholdC = input.hardinessC ?? frostHardinessForCrop(input.cropId);
+  // −5 °C, so the gate threshold comes from the published planting table.
+  const thresholdC =
+    input.hardinessC ??
+    PLANTING_FROST_HARDINESS_C[input.cropId] ??
+    DEFAULT_FROST_HARDINESS_C;
   if (effectiveForecast > thresholdC) {
     return {
       gated: false,
@@ -1511,7 +1544,9 @@ export function fieldSetbackDistancesFromFeatures(
   return {
     distanceToWaterM: list.includes('flood_risk') ? 8 : 60,
     distanceToWellM: list.includes('home_yard') ? 45 : 60,
-    distanceToHouseM: list.includes('home_yard') ? 25 : 60,
+    // Must clear the 90 m calibrated manure house setback; a home-yard field
+    // sits exactly at that minimum and other parcels further out.
+    distanceToHouseM: list.includes('home_yard') ? 90 : 120,
   };
 }
 
@@ -1797,13 +1832,9 @@ export function applyIrrigateCompletion(
   const remainingRightMl = remainingMlForRight(right);
   const remainingRightMm =
     (remainingRightMl * LITRES_PER_ML) / (order.acres * LITRES_PER_ACRE_MM);
+  const droughtSeverity = droughtSeverityForState(state);
   const remainingCapacityMm =
-    wellCapacityMm(
-      well,
-      order.acres,
-      droughtSeverityForState(state),
-      right.sourceType,
-    ) -
+    wellCapacityMm(well, order.acres, droughtSeverity, right.sourceType) -
     pumpedTodayLitres(
       resolved.water,
       field.id,
@@ -1914,6 +1945,7 @@ export function applyIrrigateCompletion(
     mm: appliedMm,
     acres: order.acres,
     well,
+    droughtSeverity,
   });
   // The purchased right carries the catalog tariff; the source-type literals
   // stay only as the legacy fallback for rights written before that seam.
@@ -1929,6 +1961,7 @@ export function applyIrrigateCompletion(
     acres: order.acres,
     well,
     electricityCentsPerKwh: tariffCentsPerKwh,
+    droughtSeverity,
   });
   const rights = (resolved.water.rights ?? []).map((candidate) =>
     candidate.id === right.id
@@ -2095,9 +2128,10 @@ export function cropDayOrdinal(yearIndex: number, day: number): number {
 }
 
 /**
- * Canonical frost-guard predicate: a guard stamped for the previous crop-year
- * night still protects today. Agronomy and water passes should both call this
- * instead of carrying their own `guard === now - 1` comparison.
+ * Canonical frost-guard predicate: an arm protects the crop-year night it was
+ * bought for, so the guard ordinal must equal today's ordinal. Agronomy,
+ * observation and water status all call this instead of carrying their own
+ * comparison (FR-03).
  */
 export function frostGuardActiveOn(
   guardOrdinal: number | undefined,
@@ -2106,7 +2140,7 @@ export function frostGuardActiveOn(
 ): boolean {
   return (
     guardOrdinal !== undefined &&
-    guardOrdinal === cropDayOrdinal(yearIndex, day) - 1
+    guardOrdinal === cropDayOrdinal(yearIndex, day)
   );
 }
 
@@ -2121,6 +2155,13 @@ export interface FieldWaterBudgetView {
   readonly droughtAdjustedWellCapacityLpm: number;
   /** Bounded 0..1 drought severity applied to the adjusted capacity. */
   readonly droughtSeverity: number;
+  /**
+   * Where the displayed right comes from: `purchased` is persisted in state,
+   * `default` is the lazily created home-yard well `irrigate_field` would
+   * resolve, and `none` means neither exists. Keeps the readout in parity with
+   * the write path.
+   */
+  readonly rightSource: 'purchased' | 'default' | 'none';
   readonly lastIrrigationDay?: number;
   readonly lastIrrigationYearIndex?: number;
   readonly windowAdvice: IrrigationWindowAdvice;
@@ -2174,12 +2215,34 @@ export function fieldWaterBudgetView(
   state: FarmState,
   field: FieldState,
 ): FieldWaterBudgetView {
-  const rights = (state.water?.rights ?? []).filter(
+  const persistedRights = (state.water?.rights ?? []).filter(
     (right) => right.id === permitId(field.id),
   );
-  const wells = (state.water?.wells ?? []).filter(
+  const persistedWells = (state.water?.wells ?? []).filter(
     (well) => well.id === wellId(field.id),
   );
+  // Resolve the same lazily created right/well that `irrigate_field` uses so
+  // the readout and the write path cannot disagree about the home-yard well.
+  // Only resolve when no persisted right exists: `ensureFieldWater` normalises
+  // yearly use, which would erase the persisted `usedMl` read on a fresh year.
+  const resolved =
+    persistedRights.length > 0
+      ? undefined
+      : ensureFieldWater(
+          state.water,
+          field,
+          state.clock.yearIndex,
+          field.parcelFeatures,
+          state.clock.day,
+        );
+  const rights = resolved === undefined ? persistedRights : [resolved.right];
+  const wells = resolved === undefined ? persistedWells : [resolved.well];
+  const rightSource: FieldWaterBudgetView['rightSource'] =
+    resolved === undefined
+      ? persistedRights.length > 0
+        ? 'purchased'
+        : 'none'
+      : 'default';
   const rightsMl = rights.reduce(
     (total, right) => total + right.annualLimitMl,
     0,
@@ -2221,6 +2284,8 @@ export function fieldWaterBudgetView(
         droughtAvailability *
         100,
     ) / 100;
+  const advisoryState =
+    resolved === undefined ? state : { ...state, water: resolved.water };
   return {
     fieldId: field.id,
     rightsMl,
@@ -2232,6 +2297,7 @@ export function fieldWaterBudgetView(
     wellCapacityLpm,
     droughtAdjustedWellCapacityLpm,
     droughtSeverity: Math.round(droughtSeverity * 100) / 100,
+    rightSource,
     ...(last === undefined
       ? {}
       : {
@@ -2252,6 +2318,6 @@ export function fieldWaterBudgetView(
       yearIndex: state.clock.yearIndex,
       day: state.clock.day,
     }),
-    waterPriorityAdvisory: waterPriorityAdvisory(state, field.id),
+    waterPriorityAdvisory: waterPriorityAdvisory(advisoryState, field.id),
   };
 }

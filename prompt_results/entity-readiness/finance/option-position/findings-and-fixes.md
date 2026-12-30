@@ -1,69 +1,223 @@
 # Findings and fixes — option position
 
-Re-derived from current `src/` on 2026-12-18. No tests, no probe, no source edits. Severity rubric from the prompt: Critical (core-loop blocker / state corruption / harness crash / money mint), High (advertised capability dead, materially misleading, economically exploitable, major compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low (localized schema/document/helper drift).
+Re-derived 2026-12-29 from the current tree for `prompts/plan-prompt/finance-04-option-position.md`.
+Evidence class: **source-verified** only (no runtime probe, no `bun test`).
 
-Counts: Critical 0 · High 0 · Medium 2 · Low 4. All findings are **source-verified**.
+Severity: **Critical** (core-loop blocker / state corruption / harness crash / money mint),
+**High** (advertised capability dead, materially misleading, economically exploitable, major
+compliance gap), **Medium** (partial mechanic, hidden state, material agent friction), **Low**
+(localized schema/document/helper drift).
 
-## OPT-A — Medium — option premium is priced from the processor's standing, not an options counterparty
+## Summary
 
-- Where: `src/farmbench/tools/registry/advanced-systems.ts#openOptionTool.invoke` line 1106 `getReputationScore(state, COUNTERPARTY.processor)` → `src/farmbench/engine/options.ts#quoteOptionPremiumCents` line 115 `standingPriceFactor(input.standingScore)`; `COUNTERPARTY` in `src/farmbench/engine/reputation.ts#COUNTERPARTY` has no options/broker/exchange key. The same processor score is reused by `src/farmbench/engine/market-system.ts#futuresMaintenanceFloorCents` line 1237.
-- Why: the instrument's premium moves up to ±10% with a meat processor's reputation (`recordProcessorStanding`, livestock sales/defaults), while opening/settling options never moves that score. An agent cannot build or repair option standing through option activity, and the advertised "standing reaches market terms" (`lat.md/finance.md#Final finance parity pass`) is attributed to an unrelated counterparty. It is a live, persisted score — not a caller label — so this is a partial mechanic / material agent friction, not a caller-forgery defect.
-- Fix: add `optionsBroker` (or `exchange`) to `COUNTERPARTY` in `reputation.ts`, seed it via `Object.values(COUNTERPARTY)` in `createReputationState`, resolve it in `getOptionsContracts`/`get_options`, and replace both `COUNTERPARTY.processor` reads in `advanced-systems.ts#open_option` and `market-system.ts#futuresMaintenanceFloorCents` with the new key; keep `processor` for processor-only channels. Publish the score source in `get_options` (`standingSource`) and document the seam in `lat.md/finance.md`.
-- Positive regression: identical contract/strike/close/days with broker score 85 quotes a strictly lower per-unit premium than broker score 50; score 50 stays exactly the catalog-floor×time-value quote (`standingPriceFactor(50) === 1`).
-- Negative regression: changing only the processor score (via `recordProcessorStanding`) leaves the option premium unchanged; a caller-supplied `standingScore` key is still ignored/echoed.
+| Id | Severity | Where | Finding |
+|---|---|---|---|
+| F-01 | High | `options.ts#optionTimeValueCents` / `#optionMarkValueCents`; `market-system.ts#optionMarkOf` / `#openPositionMarkToMarketCents` | Mark-to-market values a freshly opened position at intrinsic + 20% of the *whole* premium, not the premium paid. An OTM long is marked at ~20% of cost (P&L −79%); a deep-ITM long is marked above cost (unearned NAV gain). |
+| F-02 | Low | `market-system.ts#optionMarkOf`, `#postOptionMarginCalls`; `financial-lifecycle.ts#advanceFinancialLifecycles`; `options.ts#optionMarginCallCents` | Option maintenance margin/floor ignores persisted standing; the standing-aware `futuresMaintenanceFloorCents` is not shared with options. |
+| F-03 | Low | `tools/registry/quotes.ts#getOptionContracts` | Contract board quotes at neutral standing and a fixed 30-day remaining time, so the displayed premium can differ from the premium `open_option` charges. |
+| F-04 | Low | `tools/input-schema-fallbacks.ts#toolArgSchema` + `open_option` schema | `quantity` and `strikeCentsPerUnit` are untyped numbers in the provider schema; fractional quantity is rejected only in the handler. (OP-03 no longer produces a harness error.) |
+| F-05 | Low | `tools/registry/advanced-systems.ts#openOptionTool` | `floorPriceCentsPerUnit` is admitted and echoed but is dead for plain options (OP-04). |
+| F-06 | Low | `catalog/data/options/contracts.json#contract_size` + `get_options` | Contract size (5,000 bu) is published but not enforced; `quantity` is per underlying unit. |
+| F-07 | Low | `tools/registry/finance.ts#upcomingNamedDeadlines` | `get_upcoming_obligations` filters option expiries to `expiresYearIndex === clock.yearIndex`, dropping a rolled series. |
+| F-08 | Low | `state/invariants-advanced-systems.ts#assertOptionsPosition` | New persisted mark fields (`markValueCents`, `markPriceCents`, `markYearIndex`, `markDay`, `pnlCents`, `marginFloorCents`) are not validated. |
+| F-09 | Low | `tools/registry/advanced-systems.ts#settleOptionTool` response | `data.cashCents` is the lifetime position cash (includes premium paid at open), not the settlement delta; the delta is a separate field. |
+| F-10 | Low | `tools/registry/advanced-systems.ts#settleOptionTool` vs `financial-lifecycle.ts#advanceFinancialLifecycles` | Manual settle uses raw `marketPrice` (0 if missing) while Night auto-settle falls back to the strike. |
 
-## OPT-B — Medium — options opened after their listed expiry roll into the next crop year, outside the 365-day horizon
+## F-01 (High) — option value / NAV mark does not reconcile to the premium
 
-- Where: `src/farmbench/engine/options.ts#optionContractExpirySeries` lines 215–227 rolls `expiresYearIndex` to `yearIndex + 1` when `expiresDay < day`; `open_option` (`advanced-systems.ts` lines 1046–1094) calls it unconditionally; catalog expiries (`catalog/data/options/contracts.json`) are corn Dec 20 (run day 265), soybean Oct 20 (day 234), wheat Jun 20 (day 112) on a March–February crop-year calendar (`src/farmbench/core/calendar.ts#CROP_YEAR_MONTHS`).
-- Why: an opening after the listed expiry day sends `expiresYearIndex` to 1. Within a 365-day run (year 0 only) `advanceFinancialLifecycles` (`financial-lifecycle.ts` line 84) never sees `optionExpired`, and the short-side precondition in `settle_option` (`advanced-systems.ts` lines 1291–1305) forbids an early manual close. Premium and short margin stay booked, the position is still `open` at terminal, and `get_upcoming_obligations` (`tools/registry/finance.ts` line 283) hides the deadline because it filters `expiresYearIndex === state.clock.yearIndex`. This is a source-derived horizon impossibility, not a runtime claim; observation still lists the deadline via `namedDeadlines` (`observe-alerts.ts` lines 673–682), so the state is not truly hidden from the agent.
-- Fix: in `open_option`, refuse an opening whose `state.clock.day > runDayFromCalendarDate(contract.expiry_month, contract.expiry_day)` with a specific `VALIDATION_ERROR` (`reason: 'listed expiry already passed this crop year'`, `allowedSeries: [series]`, `enablingTool: 'open_option'`) before any cash move; and drop the `expiresYearIndex === state.clock.yearIndex` filter in `finance.ts#upcomingObligations` so a rolled position's deadline is disclosed with its year.
-- Positive regression: an opening on day 234 for the soybean contract is accepted and auto-settles at expiry day 234 of the same year; a rolled position's deadline appears in `get_upcoming_obligations` with its year.
-- Negative regression: an opening on day 300 for the corn contract posts no premium/fee/position and returns the specific validation code; a second Night pass on an open short never double-posts margin.
+**Evidence (source-verified, arithmetic).**
 
-## OPT-C — Low — published option `contract_size` is never enforced or read
+`src/farmbench/engine/options.ts#optionTimeValueCents` computes
 
-- Where: `src/farmbench/catalog/data/options/contracts.json` publishes `contract_size: 5000` for all four contracts and `catalog/schemas.ts#OptionContractDefinition` requires it; `open_option` reads only a positive integer `quantity` (`advanced-systems.ts` line 991) and `options.ts#requirePositiveQuantity` (lines 593–599). Repository-wide, `contract_size` appears only in the schema and catalog data.
-- Why: the instrument is advertised as exchange-traded with a 5,000-bu contract, but an agent can open 1 bu or 5,001 bu with the same per-unit premium and margin. Localized catalog/engine drift rather than a broken settlement path.
-- Fix: in `open_option`, require `quantity % contract.contract_size === 0` (return `VALIDATION_ERROR` with `contractSize` and `reason`), or stop publishing `contract_size` as a term and document `quantity` as a free lot size in `lat.md/enterprise-economics.md#Options and negotiation` and `get_option_contracts`.
-- Positive regression: `quantity = 5000` opens and prices exactly as today; `get_option_contracts` echoes `contractSizeCents`/`contractSizeUnits` from the catalog row.
-- Negative regression: `quantity = 5001` is refused before any cash move; a caller-supplied `contractSize` key is echoed in `ignoredArgs`.
+```
+round(premiumCentsPerUnit × quantity × sqrt(remaining/totalDays) × (volatilityPct/100) × sign)
+```
 
-## OPT-D — Low — margin calls have no option-specific cure tool and their notice points at a read tool
+using the **stored whole premium**, which already contains intrinsic value and the quoted time
+value. `#optionMarkValueCents = optionIntrinsicValueCents + optionTimeValueCents`, and
+`market-system.ts#openPositionMarkToMarketCents` adds that mark to the NAV `margin` bucket;
+`#optionMarkOf` sets `pnlCents = mark − entry`.
 
-- Where: `src/farmbench/engine/market-system.ts#postOptionMarginCalls` (lines 2135–2194) and `financial-lifecycle.ts#advanceFinancialLifecycles` (lines 168–206) debit `margin`/credit `cash` directly; the notice carries only a message and no `enablingTool`; `src/farmbench/engine/observe-alerts.ts` line 4476 maps `OPTION_MARGIN_CALL` to `get_options` (a read tool). Futures have `deposit_futures_margin` / `FUTURES_MARGIN_ENABLING_TOOL` (`market-system.ts` lines 1242–1248); there is no equivalent for options.
-- Why: a cash-poor farm is pushed negative and swept by the operating line with no actionable top-up path named to the agent. The charge is posted once and netted through `optionMarginCallCents`, so it is not destructive, but the recovery route is material friction.
-- Fix: register `deposit_option_margin` in the `options` domain (mirroring `depositFuturesMargin`, with a published cure-day count), or at minimum add `enablingTool: 'borrow_operating_line'` to the `OPTION_MARGIN_CALL` notice/message and expose `marginCallCents`/`cureByDay` in `get_options` (already exposes `marginCallCents`, so add the deadline and tool).
-- Positive regression: a shortfall is posted once, the notice names an executable cure tool, and a top-up restores the maintenance floor without further cash movement.
-- Negative regression: a second Night pass on the same position posts no further call (`optionMarginCallCents` nets posted `marginCents`), and a long position never receives a call.
+Worked example (source constants: `opt-corn-call-dec`, `premium_pct 4`, expiry run-day 324, corn
+`basePriceCents` 500, day 1, qty 1,000, standing 50):
 
-## OPT-E — Low — `open_option` reads `expiresYearIndex`/`expiresDay` that its provider schema does not declare
+| Case | Premium quoted/paid | Entry mark | `get_options` P&L | NAV change at open |
+|---|---|---|---|---|
+| Long call K=400 (ITM 100¢) | 103,000¢ | 121,000¢ | **+18,000¢** | **+18,000¢** |
+| Long call K=600 (OTM) | 24,000¢ | 5,000¢ | **−19,000¢** | **−19,000¢** |
 
-- Where: `advanced-systems.ts#openOptionTool` reads `input['expiresYearIndex']`/`input['expiresDay']` (lines 1064–1071, 1131–1142) but builds its schema with `schemaWithExtraArgs('open_option', 'options', { floorPriceCentsPerUnit })` (line 974); `schemaWithExtraArgs` (`tools/registry/schema-extras.ts`) unions only `fallbackArgKeysFor(name)` + extras, and neither `TOOL_ARG_KEYS_BY_NAME` nor `COMMON_TOOL_ARG_KEYS` in `tools/input-schema-fallbacks.ts` contains those keys (repository grep finds no `expiresYearIndex`/`expiresDay` there). The schema is `additionalProperties: false`.
-- Why: the documented "caller may shorten the term" input and its out-of-series rejection/echo branch cannot be reached through the provider tool surface; dispatch validation refuses the unknown key as `VALIDATION_ERROR` before the handler runs. The handler's explicit `allowedSeries` feedback is therefore dead code from the agent's viewpoint.
-- Fix: add `expiresYearIndex`, `expiresDay`, `expires_year_index` and `expires_day` to `CROSS_CUTTING_HANDLER_ARG_KEYS.open_option` in `tools/input-schema-fallbacks.ts` (and to `TOOL_ARG_ALIASES` where appropriate), or delete the unreachable handler branches and document caller expiry as unsupported.
-- Positive regression: a provider call with a listed shortened expiry is admitted, accepted, and the resulting position expires on that day; the premium reflects the shorter term.
-- Negative regression: an out-of-series expiry returns `VALIDATION_ERROR` with `allowedSeries` and `suppliedSeries` and posts no position.
+Neither number is an economic move — no underlying price changed. The first is an unearned NAV
+gain (buy deep-ITM long and the score/covenant `debt_to_nav` improve); the second is a phantom loss
+of ~79% of the premium.
 
-## OPT-F — Low — `get_option_contracts` quote omits the standing factor, so it can disagree with the price actually paid
+**Fix (exact file/symbol).** Split the quoted premium into its intrinsic and time components and
+persist the time component (e.g. hold `timeValueCentsPerUnit` on the position, or recompute the
+time component from the catalog floor exactly as `quoteOptionPremiumCents` does) and change
+`options.ts#optionTimeValueCents` to decay only that component. Ensure the invariant:
+`optionMarkValueCents(position, U_at_open, day_at_open) === premiumCentsPerUnit × quantity` for a
+freshly opened position (i.e. `pnlCents === 0` at entry).
 
-- Where: `src/farmbench/tools/registry/quotes.ts#getOptionContracts` lines 240–247 calls `quoteOptionPremiumCents` with only `contract`, `strike`, `underlyingPriceCents` and `daysRemaining` (default 30), so `standingPriceFactor` uses `undefined` → 1.0; `open_option` (advanced-systems.ts line 1106/1120) passes the persisted processor score. Neither row publishes `standingScore`, `standingFactor` or a price source.
-- Why: an agent pricing a position from the read tool sees a different `quotedPremiumCentsPerUnit` from the premium charged when standing is not exactly 50 — a bounded but materially misleading observation drift.
-- Fix: pass `standingScore: getReputationScore(state, <options counterparty key from OPT-A>)` into the `quoteOptionPremiumCents` call in `getOptionContracts`, and add `standingScore`, `standingFactor` and `priceSource: 'engine_close'` to the published row; use the resolved listed expiry for `daysRemaining` rather than a bare 30 when a position/crop is named.
-- Positive regression: score 25 yields a strictly higher quoted premium than score 75 for the same contract/strike/close/day, equal to `open_option`'s `premiumCentsPerUnit`.
-- Negative regression: neutral score 50 leaves the published quote byte-identical to the catalog-floor×time-value quote, and a caller-supplied `standingScore` is ignored/echoed.
+**Regression scenarios.**
 
-## Resolved since prior audit
+- *Positive:* open a long ITM and a long OTM call on day 1 at the engine close; assert
+  `get_options.markValueCents == premiumCents` and `pnlCents == 0` for both; assert
+  `computeNav` afterwards equals the pre-open NAV minus fees.
+- *Negative:* after the underlying moves up, assert the mark rises by exactly the delta in
+  intrinsic for a long call (no extra volatility term), and at expiry equals intrinsic.
 
-Cross-checked against current source; **not** re-reported as open defects:
+## F-02 (Low) — option margin ignores standing
 
-- **OP-01** — caller expiry outside the listed series is rejected (`advanced-systems.ts` lines 1072–1094), and capped caller dates plus `floorPriceCentsPerUnit`, `volatilityPct` and `exercise` are echoed in `ignoredArgs` (lines 1098–1105, 1131–1142). Still true in current source.
-- **OP-02** — stored premium includes the standing factor and agrees with the ledger at any standing: `openOptionPosition` passes `standingScore` into `optionPremiumCentsPerUnit` (`options.ts` lines 265–272) and `open_option` posts `position.premiumCentsPerUnit × quantity` (`advanced-systems.ts` lines 1148–1202). Still true; do not re-report.
-- **OP-03** — fractional quantity no longer maps to a harness error: `numberArg` returns the finite value, `requirePositiveQuantity` throws `RangeError`, and `open_option` wraps `openOptionPosition` in `try/catch` returning `VALIDATION_ERROR` with unchanged `state` (lines 1108–1128). Resolved in current source.
-- **OP-04** — `floorPriceCentsPerUnit` is dead on a plain call/put, intentionally echoed in `ignoredArgs` and recorded with disposition `echoed` in `tools/input-schema-fallbacks.ts` lines 629–635; the catalog floor is published by `get_option_contracts`. Documented limitation, not re-reported as a defect.
-- **OP-05** — entity economics remain unevidenced: no authorized fixed-seed run was performed in this audit, so no profitability claim is made (see stage 9).
-- **Prior audit OPT-A/OPT-B** — still present and re-derived above; retained as OPT-A and OPT-D respectively with current symbols and fixes.
+`market-system.ts#optionMarkOf` computes the short margin floor with `optionMaintenanceMarginPct()`
+only; `postOptionMarginCalls` and `advanceFinancialLifecycles` likewise; `futuresMaintenanceFloorCents`
+(standing-aware) is used only for futures. `lat.md/finance.md` describes
+`futuresMaintenanceFloorCents` as the shared standing-aware margin authority; the option seam does
+not consume it.
 
-## Known limitations (not re-reported as defects)
+**Fix.** Add a shared `optionMaintenanceFloorCents(state, position, markCents)` in
+`options.ts` that reads `getReputationScore(state, COUNTERPARTY.processor)` and applies
+`standingPriceFactor`, and call it from `optionMarkOf`, `postOptionMarginCalls`,
+`advanceFinancialLifecycles` and `get_options` (so the published call equals the charged call).
 
-- No dedicated option NAV asset bucket: `scoring.ts` prices the `margin` ledger bucket through `futuresMarginAssetCents` (which returns the whole `margin` account balance, including short-option margin), while an open long's unrealized mark is not added to NAV. Premium is expensed at open and reversed at settlement, so terminal NAV follows realized cash; `get_options` discloses the live/persisted mark.
-- `get_options` reports `markSource: 'persisted_nightly'` for settled positions because mark fields are retained on the settlement copy while `markValueCents` is zeroed — cosmetic, not a settlement error.
+**Regression scenarios.**
+
+- *Positive:* lower the processor score and assert `get_options.marginCallCents` and the Night
+  charge both rise by the same ratio.
+- *Negative:* with a neutral score (50) the floor is unchanged from today's `0.2 × underlying × qty`.
+
+## F-03 (Low) — stale contract board quote
+
+`quotes.ts#getOptionContracts` calls `quoteOptionPremiumCents` without `standingScore` and with
+`daysRemaining = numberArg(input, 'daysRemaining', 30)`, while `open_option` prices with the
+persisted standing and the real days to the listed series. The board can be off by up to ±10%
+(standing) plus the time term.
+
+**Fix.** Pass `standingScore: getReputationScore(state, COUNTERPARTY.processor)` and derive
+`daysRemaining` from `optionContractExpirySeries(contract, clock.yearIndex, clock.day)` in
+`getOptionContracts`, matching the premium `open_option` will charge.
+
+**Regression scenarios.**
+
+- *Positive:* compare `get_option_contracts.quotedPremiumCentsPerUnit` (no strike override, real
+  days) with the `open_option` premium (same strike, qty 1) — they must be equal.
+- *Negative:* an explicit `daysRemaining` query still echoes the query without changing state.
+
+## F-04 (Low) — untyped numeric args at the boundary
+
+`input-schema-fallbacks.ts#toolArgSchema` leaves `quantity` (not in `TYPED_TOOL_ARGS`, no numeric
+suffix) and `strikeCentsPerUnit` (`type: number`) without an `integer` constraint. A fractional
+quantity passes AJV and is rejected only by `requirePositiveQuantity` inside `open_option`, which
+returns `VALIDATION_ERROR`. OP-03's "harness error" no longer reproduces because the handler catches
+the `RangeError`.
+
+**Fix.** Add `quantity: { type: 'integer', minimum: 1 }` and
+`strikeCentsPerUnit: { type: 'integer', minimum: 1 }` to `TYPED_TOOL_ARGS` (or per-tool in
+`schemaWithExtraArgs('open_option', ...)`).
+
+**Regression scenarios.**
+
+- *Positive:* `open_option` with `quantity: 2` validates and opens; with `quantity: 2.5` the
+  boundary returns `VALIDATION_ERROR` with path `/quantity` (no state change).
+- *Negative:* the handler still returns `VALIDATION_ERROR` if a direct caller bypasses AJV.
+
+## F-05 (Low) — dead `floorPriceCentsPerUnit` on plain options (OP-04)
+
+`openOptionTool` admits `floorPriceCentsPerUnit` in its schema, echoes it in `ignoredArgs`, and never
+stores it (`OptionsPositionState` has no floor field; `structuredMarketingPayoffCents` is not called
+from the option path).
+
+**Fix.** Either remove the key from the `open_option` schema (it belongs to structured marketing
+products) or route it to the structured-marketing product that stores a floor. Do not leave a
+documented-but-dead field.
+
+**Regression scenarios.**
+
+- *Positive:* `open_option` with `floorPriceCentsPerUnit` returns it in `ignoredArgs` and does not
+  change the premium or the stored position.
+- *Negative:* a structured-marketing call that actually stores the floor is unaffected.
+
+## F-06 (Low) — `contract_size` not enforced
+
+`catalog/data/options/contracts.json` publishes `contract_size: 5000` (bu); `observe.ts` includes it
+in the catalog view, but `optionMarginCents`/`optionPremiumCentsPerUnit` take a raw `quantity` with
+no multiple/contract translation.
+
+**Fix.** Either document `quantity` as bushels (and drop `contract_size` from the published contract
+view or mark it informational), or enforce `quantity % contract_size === 0` (or scale) in
+`open_option`.
+
+**Regression scenarios.**
+
+- *Positive:* opening with `quantity: 5000` works and the premium is `premiumCentsPerUnit × 5000`.
+- *Negative:* if enforced, `quantity: 1` returns `VALIDATION_ERROR` naming `contract_size`.
+
+## F-07 (Low) — `get_upcoming_obligations` drops next-year option expiries
+
+`tools/registry/finance.ts#upcomingNamedDeadlines` adds `option_expiry:<id>` only when
+`position.expiresYearIndex === state.clock.yearIndex`, and its helper compares only `dueDay`. A
+contract opened after its listed expiry (series rolled to `yearIndex + 1`) is therefore invisible to
+`get_upcoming_obligations` even with a 365-day horizon. `buildObservation` (`namedDeadlines`) does
+use `dueYearIndex` and shows it within 60 days.
+
+**Fix.** Use `daysUntilYearDay(position.expiresYearIndex, position.expiresDay, state.clock.yearIndex, state.clock.day)`
+(or the shared `namedDeadlines` helper) in `upcomingNamedDeadlines` so wrapped years are included.
+
+**Regression scenarios.**
+
+- *Positive:* an option expiring next crop year appears in `get_upcoming_obligations` when its
+  absolute distance is inside the requested horizon.
+- *Negative:* an option outside the horizon is still omitted.
+
+## F-08 (Low) — mark fields not validated by invariants
+
+`OptionsPositionState` (and the module augmentation in `options.ts`) declares `markValueCents`,
+`markPriceCents`, `markYearIndex`, `markDay`, `pnlCents`, `marginFloorCents`, but
+`invariants-advanced-systems.ts#assertOptionsPosition` checks only the core fields. A corrupt or
+non-integer mark would survive validation and feed NAV.
+
+**Fix.** Extend `assertOptionsPosition` to require each optional mark field to be a finite integer
+and `markDay/markYearIndex` to be a valid date; keep it optional for legacy positions.
+
+**Regression scenarios.**
+
+- *Positive:* a position with integer `markValueCents`/`pnlCents` passes.
+- *Negative:* a position with `markValueCents: 1.5` or `markDay: 400` throws a `TypeError` naming
+  the position.
+
+## F-09 (Low) — ambiguous `cashCents` in `settle_option`
+
+`settleOptionTool` reports `cashCents: settlement.cashCents`. For an expired long this is
+`−premiumTotalCents` even though no cash moved (the premium was posted at open;
+`settlementCashDeltaCents` is 0). An agent reading `cashCents` can believe it was charged the premium
+again.
+
+**Fix.** Rename/split the field in the response (e.g. `lifetimeCashCents` vs `settlementCashDeltaCents`,
+or report only `cashDeltaCents`). Keep `realizedCents` as the lifetime P&L.
+
+**Regression scenarios.**
+
+- *Positive:* a long expiry returns `cashDeltaCents == -feeCents` and `settlementCashDeltaCents == 0`.
+- *Negative:* an exercisable ITM long returns `settlementCashDeltaCents == intrinsic`.
+
+## F-10 (Low) — missing-price fallback differs between manual and Night settlement
+
+`settle_option` uses `marketPrice(market, position.underlyingCropId)` as-is; if the crop has no
+price entry (`marketPrice` returns 0) an in-the-money long put would be paid `K × qty` at
+settlement. `advanceFinancialLifecycles` uses `marketPrice(...) || position.strikeCentsPerUnit`,
+which treats the option as at-the-money and pays nothing.
+
+**Fix.** Extract one pricing helper (e.g. `optionSettlementUnderlyingCents(state, position)`) and use
+it in both paths; when the price is absent, fail closed (return a `VALIDATION_ERROR` when manual, or
+treat as at-the-money like Night).
+
+**Regression scenarios.**
+
+- *Positive:* with a priced underlying, both manual and Night settlement produce the same
+  `cashCents`/`reason` for the same position and date.
+- *Negative:* with a missing price, manual settle returns a rejection (or marks at the strike) and
+  never pays the full strike.
+
+## Notes
+
+- Prior audit's OP-01 and OP-02 are resolved in the current tree; OP-03 does not reproduce
+  (handler catches `RangeError`); OP-04 is F-05; OP-05 (economics) is unevidenced.
+- No source, tests, catalogs, config or `lat.md/` was modified by this audit.

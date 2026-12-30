@@ -1,58 +1,59 @@
 # Path parity: direct vs dispatcher
 
-## How the two paths relate
+## Requirement
 
-- `src/farmbench/runner/scripted.ts#invokeDirectTool` (`scripted.ts:990-1005`)
-  is a thin adapter: it calls `invokeToolCore(session, name, args, undefined,
-  true)`, projects the result through `observationWithSessionContext`, and
-  returns `{ok, code, data}`. Its comment states that it deliberately omits
-  envelopes, transcripts and call ids.
-- `src/farmbench/runner/dispatcher.ts#invokeTool` (`dispatcher.ts:944-966`)
-  runs the same core through `invokeToolInternal` → `invokeToolDispatch`
-  (`dispatcher.ts:1047`) and adds call-id length/fingerprint checks,
-  idempotency, envelope projection, result bounding and transcript recording
-  (`dispatcher.ts:1004-1070`).
+The prompt expects the **same winning code** from the engine-facade/direct path and
+the dispatcher path for the same collided call. `lat.md/runner-internals.md#Guards,
+limits, and validation` states the two paths share `invokeToolCore`.
 
-Guard precedence is therefore shared by construction, not duplicated.
+## Surfaces compared
 
-## Runtime parity matrix (seed 1)
+- **Direct (scripted) path**: `invokeDirectTool` (`src/farmbench/runner/scripted.ts:1006`) → `invokeToolCore(session, name, args, undefined, true)`; no envelope, no transcript, no call-id handling.
+- **Dispatcher path**: `invokeTool` (`src/farmbench/runner/dispatcher.ts:961`) → `invokeToolInternal` → `invokeToolDispatch` → `invokeToolCore` → observation/bounds/transcript, then the post-call `closePhaseAtRoundLimit(session)` hook.
+- **Engine facade tick**: `endPhase` (`src/farmbench/engine/facade.ts:300`) has no tool-name or round-budget concepts; it only checks invariants and `isBankrupt` before ticking.
 
-Each row ran the same tool and args on two independently cloned seed-1
-sessions, one through each path.
+## Results (seed 1)
 
-| Setup | direct | dispatcher | state changed |
-| --- | --- | --- | --- |
-| morning, budget+unknown+bankrupt | `ROUND_BUDGET_EXHAUSTED` | `ROUND_BUDGET_EXHAUSTED` | no |
-| morning, budget+bankrupt, known mutation | `ROUND_BUDGET_EXHAUSTED` | `ROUND_BUDGET_EXHAUSTED` | no |
-| morning, unknown+bankrupt | `NOT_FOUND` (raw `UNKNOWN_TOOL`) | `NOT_FOUND` (raw `UNKNOWN_TOOL`) | no |
-| night, unknown+bankrupt | `NOT_FOUND` (raw `UNKNOWN_TOOL`) | `NOT_FOUND` (raw `UNKNOWN_TOOL`) | no |
-| night, bankrupt, known Night mutation | `PHASE_NOT_ALLOWED` | `PHASE_NOT_ALLOWED` | no |
-| night, bankrupt, morning-only tool | `PHASE_NOT_ALLOWED` | `PHASE_NOT_ALLOWED` | no |
-| night, bankrupt, read-only `get_observation` | `OK` | `OK` | no |
-| morning, bankrupt, known mutation | `BANKRUPT` | `BANKRUPT` | no |
-| morning, bankrupt, `end_phase` | `BANKRUPT` | `BANKRUPT` | no |
+### Night collision (budget spent, bankrupt, unknown tool, Night)
 
-All `runtime-probed`. State equality was checked with a canonical hash of
-`session.run.state` before and after each call; every row was unchanged. A
-rejected call does advance session counters (`roundsUsed` +1 in the tables
-above), but never `FarmState` or the ledger.
+| Path | `ok` | `code` | `data.rawCode` | State hash unchanged | Ledger unchanged | `roundsUsed` |
+|---|---|---|---|---|---|---|
+| direct | false | `NOT_FOUND` | `UNKNOWN_TOOL` | yes | yes | 10 → 11 |
+| dispatcher | false | `NOT_FOUND` | `UNKNOWN_TOOL` | yes | yes | 10 → 11 |
 
-## Recoverability
+Code parity holds. The dispatcher adds a transcript entry (0 → 1) and a `status: 'rejected'` field; both are wrapper-only, not state.
 
-After a `NOT_FOUND` rejection on a bankrupt Night session, a `get_observation`
-call in the next round returned `OK` (`runtime-probed`). The dispatcher also
-clears `failureCounts`, `lockedCalls`, `idempotency` and
-`callIdFingerprints` on a phase transition (`dispatcher.ts:1501-1507`,
-`1685-1690`), so a three-strike lock does not outlive its phase.
+### Budget-exhausted solvent rejection (morning, `roundsUsed=10`)
 
-## Differences that are not guard divergence
+| Path | `code` | State changed? | Outcome |
+|---|---|---|---|
+| direct | `ROUND_BUDGET_EXHAUSTED` | no | clock stays morning tick 0, `roundsUsed=10` |
+| dispatcher | `ROUND_BUDGET_EXHAUSTED` | **yes** | clock advances morning → afternoon, tick 0 → 1, `roundsUsed` → 0 |
 
-- Direct mode has no idempotency cache and no transcript (`scripted.ts:995-998`
-  says so explicitly). An identical direct call re-executes and can charge
-  another round; the dispatcher replays a cached envelope. Guard codes still
-  agree for fresh calls.
-- Direct mode returns no envelope metadata (`roundsLeft`, `phaseClosing`,
-  `availableTools`, `stateHashBefore`); it returns `code`/`data` only.
-- The dispatcher caches failed envelopes on the single-call path
-  (`dispatcher.ts:1069`) while `invokeBatch` caches only successful ones
-  (`dispatcher.ts:1855`) - see F3.
+The dispatcher's `invokeTool` wrapper calls `closePhaseAtRoundLimit(session)` *after every call, including rejected ones* (`dispatcher.ts:961-985`). Because `roundsUsed >= maxRounds` is still true after the rejected call, the hook advances the phase through `advanceInteractivePhase` and runs a full tick. The direct path skips this hook.
+
+### Bankruptcy freeze masks the divergence
+
+When the same budget-exhausted call runs on a bankrupt farm (probe B), `advanceInteractivePhase` advances a clock that `endPhase()` deliberately leaves frozen (state hash unchanged, phase stays morning). The divergence is therefore conditional on solvency.
+
+### Engine facade `endPhase`
+
+| State | `endPhase` result |
+|---|---|
+| Night + bankrupt (`insolventDays=3`) | returns the input state unchanged, no error, no code; phase still Night, tick 3 |
+| Night + solvent | advances to Morning, tick 4, state hash changes |
+
+`endPhase` silently treats bankruptcy as a no-op (`src/farmbench/engine/facade.ts:340`), so the direct engine path has no rejection code to compare. That silence is intentional per the clock-freeze contract, but it means "winning code" exists only on the tool paths.
+
+## Findings
+
+- **F2 (High)**: A rejected budget-exhausted call mutates
+  state/clock on the dispatcher path but not the direct path
+  (`closePhaseAtRoundLimit` is not gated on call acceptance). Violates objective #3
+  ("rejected call must leave state and ledger unchanged") and #2 (path parity).
+- **F4 (Low)**: The engine-facade tick path returns a silent no-op on bankruptcy with
+  no rejection signal; callers cannot distinguish "frozen by bankruptcy" from a
+  successful tick without inspecting `bankruptcyReason` themselves.
+
+For the exact Night collision itself, path parity of the winning *code* is stable
+(both paths `NOT_FOUND` / rawCode `UNKNOWN_TOOL`; state and ledger untouched).

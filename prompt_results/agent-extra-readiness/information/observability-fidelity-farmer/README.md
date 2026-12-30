@@ -1,33 +1,74 @@
-# Observability-fidelity farmer — agent-readiness audit
+# Prompt: The observability-fidelity farmer
 
-Lens: **fidelity levels edit only the prompt view and never canonical state or tool payloads.** Persona: an AI agent running one fixed-seed (`--seed 1`) 365-day season through the public tool surface, comparing views across `full|noisy|delayed|missing` and checking that identical calls settle identically.
+Audit of `prompts/extra-prompts/information/10-observability-fidelity-farmer.md`
+against the current `src/` and `lat.md/` tree (re-derived 2026-12-29). The lens
+is narrow: fidelity levels should edit only the agent's prompt view and never
+canonical state or tool payloads, and they must remain observable and correct
+through the public tool surface and a 365-day season.
 
-**Verdict: CONDITIONAL / LENS FAILS AS LITERALLY STATED.** Canonical state and settlement are fidelity-independent (verified through live caller chains). However, **read-tool payloads are projected through the session fidelity level** and carry both fidelity-derived values and a literal `observability.level` field. Under the audit lens this is a defect; under the project's own documented contract (`tools.md#Observations`, `providers.md#Fidelity and perturbation`) it is intended. The two must be reconciled.
+## Verdict
 
-No runtime probe was executed (operator constraint); all findings are source-verified with live caller chains.
+**Qualified pass on the core guarantee; FAIL on the stricter prompt-view-only contract and on fidelity correctness.**
 
-## Stage documents
+- **Canonical state and settlement are fidelity-invariant (PASS).**
+  At seed `1`, identical actions at `full`, `noisy`, `delayed` and `missing`
+  produce the same `stateHash` (`1ce4cfbf...` after a one-day round trip),
+  same `finalHash`/NAV/cash on the one-day lifecycle driver
+  (`23f7d9e4...`, `navCents 22,053,421`, `cashCents 9,859,347`), and write-tool
+  payload hashes are identical.
+- **Fidelity is not prompt-view-only (FAIL — H3).** `invokeTool` projects every
+  read-only tool payload through `applyAgentObservability`/`applyObservability`,
+  so read-tool payloads differ by level and every non-full payload carries an
+  `observability` metadata block (`level`, `reportKey`, notes).
+- **Fidelity is not internally consistent (FAIL — H1, H2).** Noisy read-tool
+  payloads scale absolute-offset fields as percentages (health 100 → −199.74…
+  399.74; soil temperature 20 °C → 0.02…39.98 °C) and disagree with the
+  observation surface for the same field/herd; at `missing`, omitted fields and
+  herds remain referenced by dependent views and alerts.
+- **Observability correctness checks are self-attested (FAIL — M1).** The
+  `observability-state-neutrality` exploit check reads two caller booleans that
+  default to `false`, so it always passes without running the transform.
+- **Year-scale evidence is source-verified, not re-run.** A full 365-day
+  dispatcher year costs ~10 s+/day in this environment; the report uses
+  shorter fixed-seed probes plus the committed seed-1 reference artifact
+  (`docs/reference/scripted-year-baseline.json`).
 
-| # | Stage | Document | Headline |
-|---|-------|----------|----------|
-| 1 | Canonical baseline | [01-canonical-baseline.md](01-canonical-baseline.md) | Opening `FarmState` is identical across levels; `observability` is dropped from the run-config override and never reaches cash/ledger/physics. |
-| 2 | Prompt view | [02-prompt-view.md](02-prompt-view.md) | `buildDayPrompt` projects a cached canonical observation via `applyObservability`; the transform is a pure copy. |
-| 3 | Observation build | [03-observation-build.md](03-observation-build.md) | `buildObservation` is canonical and level-blind; fidelity is applied only after it returns. |
-| 4 | Tool payloads | [04-tool-payloads.md](04-tool-payloads.md) | **FAIL under the lens:** every read-tool payload is projected and discloses the fidelity level. |
-| 5 | Alerts | [05-alerts.md](05-alerts.md) | No hidden canonical truth leaks, but `missing` can silently drop critical alerts on generic reads and `noisy` adds a phantom alert. |
-| 6 | Round trip | [06-round-trip.md](06-round-trip.md) | State commits before projection; identical calls mutate identical state at every level. |
-| 7 | Settlement | [07-settlement.md](07-settlement.md) | Cash, NAV and outcome cannot depend on fidelity; no engine consumer reads the level. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Deterministic and replayable; `reportKey` is brute-forceable and `runScenario` reports contradictory level fields. |
+## Evidence summary
 
-See [findings-and-fixes.md](findings-and-fixes.md) for severity-ranked findings and exact file/symbol fixes.
+| Check | Result | Evidence |
+|---|---|---|
+| `applyObservability` leaves canonical state untouched | PASS | `probes/probe-01-baseline-and-prompt.seed1.out` |
+| `buildObservation` has no fidelity parameter | PASS | `src/farmbench/engine/observe.ts#buildObservation` |
+| Write-tool payload parity across levels | PASS | `probes/probe-03-round-trip.seed1.out` |
+| Read-tool payload parity across levels | FAIL (H3) | `probes/probe-02-tool-payloads.seed1.out` |
+| Noise magnitude correctness | FAIL (H1) | `probes/probe-06-noise-magnitudes.seed1.out` |
+| Missing-level dependent views/alerts consistent | FAIL (H2) | `probes/probe-05-alerts-and-dependent-views.seed1.out` |
+| Alerts carry fidelity values / hidden truth | PASS with caveat (H2) | `probes/probe-05-alerts-and-dependent-views.seed1.out` |
+| One-day round trip state/nav parity | PASS | `probes/probe-03-round-trip.seed1.out` |
+| One-day settlement parity | PASS | `probes/probe-04-settlement.seed1.out` |
+| Fidelity survives state persistence/reload | FAIL (M2) | `probes/probe-07-fidelity-persistence.seed1.out` |
+| Observability neutrality check is real | FAIL (M1) | `src/farmbench/validity/exploits.ts#observabilityNeutralityCheck` |
 
-## Evidence labels
+## Report contents
 
-- **source-verified** — read in this checkout, with symbol and line citations.
-- **committed-artifact** — cited `lat.md` documentation or committed test.
-- **runtime-probed** — none (operator forbade tests and live providers).
-- **historical** — prior report in this folder, treated only as a lead.
+- [verification.md](verification.md) — evidence classes, environment limits, probes, anchors
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and exact fixes
+- [01-canonical-baseline.md](01-canonical-baseline.md)
+- [02-prompt-view.md](02-prompt-view.md)
+- [03-observation-build.md](03-observation-build.md)
+- [04-tool-payloads.md](04-tool-payloads.md)
+- [05-alerts.md](05-alerts.md)
+- [06-round-trip.md](06-round-trip.md)
+- [07-settlement.md](07-settlement.md)
+- [08-evidence-settlement.md](08-evidence-settlement.md)
 
-## Design-doc basis
+## Method
 
-Read for this audit (non-test `lat.md` docs, as required): `providers.md#Fidelity and perturbation`, `tools.md#Observations`, `state-model.md`, `runner-internals.md`, `simulation.md`, `architecture.md`, `engine-support.md`, `information-programs.md`, plus root `README.md`. `plans/`, `deferred/`, `lat.md/tests/**` and `lat.md/.cache/**` were not read.
+- Evidence classes: `runtime-probed (seed 1)` (or the named probe seed) for
+  every probe output checked into `probes/`; `source-verified` for live-caller
+  traces; `committed reference (seed 1)` for
+  `docs/reference/scripted-year-baseline.json`.
+- Fixed seed `--seed 1` for all default probes; `probe-seed-3` is used once in
+  probe-05 solely to force the 20% `missing` draw to omit `F-001` and `H-001`.
+- No live model provider was invoked. `runProviderDay` was source-traced only.
+- No `src/`, test, catalog, config or `lat.md/` file was modified.

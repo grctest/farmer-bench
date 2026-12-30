@@ -1,29 +1,54 @@
 # Stage 12 — Profit, invariants and repeatability
 
-Verdict: **Partially functional** (technical) / **Not verifiable** (economic). Evidence class: **source-verified** for mechanics; **historical** for the prompt's caveat IDs; runtime **not re-probed**.
+**Prompt scope.** Reconcile a fixed-seed 365-day scheduling season through right purchase, per-event
+volume × tariff, stage-weighted yield gain (flowering 1.5 vs planted 0.7) and the
+`WATER_RIGHT_EXCEEDED`/`WELL_CAPACITY_EXCEEDED` guard paths; repeat a second season to prove right
+expiry and drought state persist; report technical support and economics separately.
 
-Guard paths fail safely and water state survives a tick/year boundary, but a fixed-seed 365-day reconciliation and a second-season replay were not run (no authorized probe). Energy cannot drive profitability.
+## Status of the runtime reconciliation
 
-## Evidence matrix
+**Not runtime-probed.** No fixed-seed dispatcher run was executed for this audit (the prompt allows a
+minimal probe only with explicit operator authorisation, which was not present). The reconciliation
+below is **source-derived arithmetic**, which can show feasibility and impossible states but cannot
+prove a dispatcher path succeeds.
 
-| Claim | Source symbol / line | Evidence class | Result |
-|---|---|---|---|
-| Right purchase, per-event volume × tariff and stage-weighted soil gain are all live | `buy_water_right:368–372`; `#applyIrrigateCompletion:1814–1937, 1857–1909` | source-verified | Pass |
-| `WATER_RIGHT_EXCEEDED` / `WELL_CAPACITY_EXCEEDED` guard paths fail safely with remedies | `#checkIrrigationFeasibility:809–849`; settlement clamp + `IRRIGATION_CAPACITY_CLAMPED` notice | source-verified | Pass |
-| Yearly allocation reset once per crop year | `#normalizeWater:195–213` (`lastIrrigationYearIndex/lastIrrigationDay`) | source-verified | Pass |
-| Right expiry blocks later irrigation | `#ensureFieldWater:279–284`; `WATER_RIGHT_EXPIRED_CODE` notice at settlement `1772–1795` | source-verified | Pass |
-| Invariants bound water state across tick/year | `state/invariants-sensing-marketing-water.ts#assertWater:359–432`; `#assertStateInvariants` aggregator `invariants.ts:202` | source-verified | Pass |
-| Energy economics negligible | `#irrigationEnergyCostCents` + `catalog/water.ts` sources (IEW-02) | source-verified | **IEW-02** |
-| Free provisional right can persist across years with no expiry | `#defaultRight:216–228` (no `expiresYearIndex`) | source-verified | **WATER-A** |
-| Drought cut not carried to annual allocation/advisories | `buy_water_right:406–425`, `water.ts:238`, `observe-alerts.ts:3812` | source-verified | **IEW-01** |
-| Fixed-seed 365-day season and second-season replay | — (no authorized probe) | not re-probed | **Not verifiable** |
+## Source-derived season reconciliation (fixed parameters)
 
-## Complete trace
+Seed `agentic-iw-01`, ruleset `realism_v1`, default starting state, 40-acre well field, 365 days:
 
-- **Exposed / reachable:** the complete priced loop is reachable in M/A/E through `buy_water_right` → `get_water_status` → `irrigate_field`/`schedule_irrigation` → `manage_water_ops` → `get_field_status`/`get_nav_breakdown`. Each tool is registered once and phase/state gated.
-- **Executed / effective:** a seeded season would purchase a right (handler-derived price and expiry), apply stage-weighted passes (flowering 1.5 vs planted 0.7), pay the catalog tariff through a balanced ledger posting, and settle soil water used by `soil.ts#waterStress`. Guard paths clamp rather than mint: `WATER_RIGHT_EXCEEDED` and `WELL_CAPACITY_EXCEEDED` refuse with named remedies; a denied order posts nothing.
-- **Observable and recoverable:** expiry, curtailment risk, rejection codes, clamps and waste are published before/after the pass; `buy_water_right`/`repair_burst_pipe`/`irrigate_field` are named enabling tools.
-- **Settled and durable:** `#normalizeWater` resets `usedMl` once per year; a purchased right's `expiresYearIndex` forces repurchase (or the provisional default persists — WATER-A); `#assertWater` rejects duplicate ids, bad capacity, `usedMl > annualLimitMl` and malformed events. Technical support for a repeating season is present.
-- **Repeatable and economical:** the second-season path shares one clock and seed, so drought event state and right expiry are state-derived rather than per-run constants. **But no seeded run was performed**, so terminal-state reachability and year-boundary behavior are not runtime-probed. Technical support is **Partially functional** (IEW-01/WATER-A); economic viability is **Not verifiable**. Source arithmetic shows a stage-weighted plan is driven by yield, not the ~$8–12 electricity bill (IEW-02), and generic reference profitability cannot establish entity profitability for this loop.
+| Line | Value | Basis |
+|---|---|---|
+| Right purchase (1 yr) | 117,500¢ | `25·2500 + 150·100 + 40·1000` |
+| Full annual volume 25 ML | 25,000,000 L | `irrigationVolumeLitres` |
+| Energy, full 25 ML | 831¢ | `25 × 1.8 / 0.65 × 12` |
+| Energy ÷ purchase | **0.7%** | IEW-02 |
+| 10 mm pass at flowering | 54¢, soil +15 mm | `appliedMm × stageWeight` (IEW-06) |
+| 10 mm pass at planted | 54¢, soil +7 mm | same |
+| `WATER_RIGHT_EXCEEDED` | fires when cumulative metered mm > `remainingRightMm` | `checkIrrigationFeasibility` |
+| `WELL_CAPACITY_EXCEEDED` | fires when a pass exceeds the drought-cut daily depth | `checkIrrigationFeasibility` |
+| Right expiry | `expiresYearIndex = year + 1` → `ensureFieldWater` returns `undefined` in year+1 → refused | `acquireWaterRight`, `ensureFieldWater` |
+| Drought persistence | `droughtSeverityForState` reads the active event; `droughtAvailabilityForSource` is a pure function of it | `water-rights.ts` |
 
-Findings raised at this stage: **IEW-01 (Medium)**, **WATER-A (Medium)**, **IEW-02 (Low)**. See `findings-and-fixes.md` for exact fixes and positive/negative regression scenarios.
+Second-season repeatability: the right expires after `year + max(1, years)`, so the agent must re-buy;
+the drought curve is recomputed from the active event each day. This can be reasoned from source but
+was not exercised.
+
+## Invariants and durability
+
+- `assertStateInvariants` validates water rights (unique ids, source enum, `usedMl ≤ annualLimitMl`,
+  valid expiry/priority years, positive well capacity), events (unique ids, finite non-negative
+  `volumeMl`/`energyKwh`, integer `costCents ≥ 0`) and last-irrigation dates at every state boundary.
+- Settlement writes survive a tick because they are persisted on `state.water` / `state.fields`, and
+  the event list is bounded (`MAX_IRRIGATION_EVENTS = 400`).
+- Year boundary: `normalizeWater` resets `usedMl` when `lastIrrigationYearIndex !== yearIndex`; the
+  right's expiry is honoured in `ensureFieldWater`, `applyIrrigateCompletion`, the field observation
+  and NAV.
+- The year-boundary NAV check skips expired rights (`waterRightCapitalCents`).
+
+## Result
+
+**Technical support: PASS with caveats** (all helpers and invariants are present and wired; one dead
+export — IEW-07; two caveats on gate semantics — IEW-01/IEW-15; observation issues IEW-04/IEW-05).
+**Economics: not viable as a priced operational loop on its own** — energy is ~0.3–0.7% of the right
+purchase (IEW-02), and the peak-stage weight adds unmetered soil water (IEW-06); profitability was not
+simulated. **Repeatability: not verified at runtime.** No runtime probe executed.

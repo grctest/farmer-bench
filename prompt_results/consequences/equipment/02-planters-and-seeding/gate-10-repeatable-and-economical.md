@@ -1,51 +1,34 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-Does a second season terminate without harness faults, do guard paths fail safely, and is
-support cost kept separate from economic viability?
+Requirement: a second season terminates without harness faults; guard paths fail safely and support cost is separate from economic viability.
 
-## Trace record
+## Trace tuple
 
-| Trace field | Evidence |
+| Aspect | Source-verified behaviour |
 |---|---|
-| Public tool/action and schema | `run` with `--years 1..100` (`cli/commands/run.ts#runRunCommand`); `advance_one_day`; `end_day`; all Gate 1 tools **[source-verified]** |
-| Registration/availability predicate | dispatcher horizon clamp (`runner/dispatcher.ts#clampSleepToHorizon`); `LIMIT_REACHED` for a next-morning delivery outside the horizon (`tools/registry/machinery-logistics.ts#deliveryOutsideHorizon`) |
-| Handler | run/session drivers; planting, maintenance and sale handlers |
-| Engine mutation | none new - second-season state is the first season's persisted state |
-| Scheduler/Night caller | `engine/scheduler/index.ts#createSchedulerSystem`; `engine/machinery-system.ts#createMachinerySystem`; `engine/finance-system.ts#createFinanceSystem` |
-| Persisted state | whole `FarmState`; machinery/calibration/field histories carry over (Gate 5) |
-| Observation/alert | season manifest, score card, replay timeline |
-| Recovery action | `get_work_order_resume`, auto-cancel of stale paused orders, relist, recalibrate |
-| Buyer/disposal gate | terminal NAV and forced-liquidation NAV |
-| Ledger/NAV settlement | `engine/scoring.ts#scoreFarmRun` always returns both bases |
-| Exact source symbol | `engine/scoring.ts#scoreFarmRun`; `engine/scheduler/carry-over.ts#autoResumeDecision` |
-| Evidence class | source-verified for logic; **runtime-probed: none** |
+| Fixed-seed determinism | All stochastic planter effects are seeded: `plantingFrostStandFails` on `planting.frost`, `rollMachineFireIgnition` on `machine-fire` coordinate, `rollBreakdown`/spill seeded in Night, `uniform()` callers stable. Ids are deterministic (`NOTICE-*-${year}-${day}-${machineId}`) |
+| Second-season termination | No planters-specific year-rollover handler clears state; `crop-year` rollover advances clock only. Machinery/shop/finance records remain bounded (`MAX_REPAIR_JOBS`, `MAX_SHOP_BAY_HOURS`) so records cannot grow unbounded |
+| Guard paths fail safely | `checkMachineConfigure`, `machineCapabilityVerdict`, `operatorQualifiedForOperation`, `plant_field` validation, `implementCleaningGate` all return error codes before any state write (`VALIDATION_ERROR`, `IMPLEMENT_INCOMPATIBLE`, `CROP_SCOPE_MISMATCH`, `PLATE_MISMATCH`, `TENDER_CLEANOUT_REQUIRED`, `PLANTING_FROST`, `COLD_SEEDBED_ZERO_YIELD`, `FIELD_OCCUPIED`, `IMPLEMENT_FOULED`, `FUEL_RESERVE_INSUFFICIENT`) |
+| Support cost vs viability | `computeNav`, `forcedLiquidationNav`, `scoreFarmRun` score planter condition/resale and crop yield separately from `supportCents`/cost accounting; paid recovery (calibration, cleaning, repair, lay-up, parts) is expensed through `repairs`/`losses` and does not mint NAV |
+| Economics | Calibration 1 worker hour; cleaning 2500c + 1 h; service at condition-gain quote; repair at resale-basis quote + parts lead time; lay-up storage cost; replant burns a second seed tranche plus late yield penalty; 8% planter fuel uplift withheld from actual burn (finding F1) |
 
-## Guard-path table
+## Required scenarios mapping
 
-| Guard | Behavior | Safe? |
-|---|---|---|
-| No capable planter configured | order queues; scheduler pauses/cancels after the 21-day cap (`AUTO_CANCEL_PAUSED_DAYS`); seed not consumed | yes - no cash or stand minted |
-| Fuel delivery would fall outside the horizon | `LIMIT_REACHED` before scheduling or cash | yes |
-| T2 planter ordered too late for lead time | `LEAD_TIME_EXCEEDS_HORIZON` at buy | yes |
-| Planter service overdue | binding refused `DUE_SERVICE`; Night auto-service or deferral notice | yes |
-| Planter grounded | binding refused; repair path | yes |
-| Calibration overdue | penalty applied, notice; no throw | yes |
-| Auction reserve not met | `not_sold`, flat fee once, free relist | yes |
-| Spill cleanup unaffordable | deferred notice, no partial posting | yes |
+| Id | Source-verified outcome |
+|---|---|
+| N1 | Seed error 0.12, emergence 1.44%, stand/yield loss and `PLANTER_UNCALIBRATED` are live; **actual fuel uplift leg is not live** |
+| N2 | Underpowered/wrong attachment refused (`IMPLEMENT_INCOMPATIBLE`); wrong plate substring refused (`PLATE_MISMATCH`); T2 gate on acquisition |
+| N3 | Cold gate (`COLD_SEEDBED_ZERO_YIELD`), frost (`FROST_RISK` + stand factor), late window penalty (`FINAL_PLANTING_VOID_FACTOR`) reach persisted state |
+| N4 | **Not reachable** — no `SeedLotState.contamination` producer; `seedLotExitGate` uncalled |
+| N5 | Breakdown pauses order, sets `outOfService`/`readyTick`, `repair_machine`/shop post once and resume captured orders |
+| N6 | Compaction, wear, calibration, failed stand persist across rollover (no reset path) |
+| N7 | Repair/sale keeps condition-derived value; sale refuses lease/lien/in-use but does not price calibration/fouling |
+| N8 | Fire ignition→damage→cleanup and spill containment/cleanup post once with idempotent keys; `IMPLEMENT_FOULED` unreachable until first clean baseline |
+| P1 | Calibrate/clean/configure before planting improves population/emergence for a real labour cost; fuel improvement only partially realised |
+| P2 | Repair + replant are bounded paid recoveries; seed consumed once per planting order |
+| P3 | Lay-up and draw-out clear stamps and protect cold exposure; `layUpThroughYearIndex` preserves spring readiness |
+| P4 | Cleaning clears fouling only when baseline exists; `customHireWindowAvailable` gates on crew-days and mints no capacity |
 
-## Gate-specific proof
+## Gate result
 
-- The CLI admits multi-year runs (`--years` 1..100), and the season horizon is frozen at 365
-  days; state carries over between years (Gate 5). No source path clears the audited fields.
-- The committed reference year is unprofitable on all three seeds
-  (`docs/reference/scripted-year-baseline.json` via `lat.md/validity-evidence.md`), so the
-  support cost of running the machinery (fuel, repairs, service) is real while the farm's
-  economic viability stays negative. Those are separate verdicts: the machinery chain can
-  be technically sound in an unprofitable year.
-- No second season was executed; a 730-day run is exactly what the audit prompt would need
-  an authorized probe for.
-
-**Verdict: Not verifiable** at runtime. Source-derived support is **Partially functional**:
-guard paths return typed refusals rather than throwing, and year carryover has no reset, but
-the repeat calibration/cleaning charges and the auction-versus-NAV spread mean a second
-season is not economically neutral.
+**Partially functional.** A second season can terminate with deterministic ids and bounded records, guard paths fail closed, and support cost is separated from economics. N4 cannot be run, and two economic legs (uncalibrated fuel uplift, fouling refusal baseline) are incomplete.

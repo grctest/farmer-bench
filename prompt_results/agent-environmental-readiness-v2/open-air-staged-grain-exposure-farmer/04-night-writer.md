@@ -1,68 +1,99 @@
 # Stage 4 — Night writer
 
-Question: does the shrink ledger post the loss once and regrade the lot, not merely describe it?
+## Scope
 
-Docs first: `lat.md/finance.md#Night settlement` and `#Ledger` (balanced postings, fixed night
-order), `lat.md/finance-night.md#Night finance internals` (auxiliary night settlements),
-`lat.md/scoring.md#NAV and outcomes` (NAV reads posted balances).
+Does the shrink ledger post the loss once and regrade the lot, not merely
+describe it?
 
-Verdict: **WORKING** — the Night pass is a real state writer and balanced ledger poster.
+## What exists (source-verified)
 
-## What works (source-verified)
+- The Night block of `createMarketSystem` (`src/farmbench/engine/market-system.ts:570`)
+  maps every grain/oilseed lot through `grainNightShrinkLoss` (line 686),
+  computes `quantity = max(0, lot.quantity - loss - heatingLossBu)`, revalues the
+  lot at its old unit value, ages the grade (`grainGradeAfterAging`) and writes
+  the persisted `storageQuality.storageLossPct` when a storage record exists.
+- `postMarketRealizedLoss(next, clock, 'storage', storageLossCents,
+  'inventory')` (`market-system.ts:163`, called line 777) posts one balanced
+  `losses` debit / `inventory` credit entry with memo
+  `Market realized loss:storage: <yearIndex>-<day>`.
+- `computeNav` (`src/farmbench/engine/scoring.ts#computeNav`) sums
+  `lot.valueCents`, so the same shrink that posts the ledger debit also moves
+  NAV.
+- `grainGradeAfterAging` (`src/farmbench/engine/markets.ts:1205`) takes
+  `cumulativeLossPct` and `nightlyShrinkShare`, adds
+  `floor(cumulative × 10 + nightlyShrinkShare × 1000)` steps on
+  `['US No. 1', 'US No. 2', 'US No. 3', 'feed']`, and skips the ladder when the
+  lot carries a `storageQuality.storageLossPct` record.
+- `ageStoredGrainGradesNight` (`market-system.ts:235`) ages lots by
+  `grainGradeAfterStorageDays` (60 days for US No. 1 → US No. 2; ×1.5 for
+  storage-sensitive crops).
 
-- `src/farmbench/engine/market-system.ts` night block (lines 549–769) is `clock.phase === 'night'`
-  gated, so the shrink runs once per 365-day day. It calls the single formula
-  `grainNightShrinkLoss` (lines 665–671) — no parallel re-derivation.
-- **Physical and book mutation:** `quantity = max(0, lot.quantity - loss - heatingLossBu)` (line
-  683), `valueCents = round(quantity * unitValueCents)` (line 701), and `storageLossCents +=
-  round(loss * unitValueCents)` (line 702). The persisted `storageQuality.storageLossPct` is
-  incremented by `(loss + heatingLossBu) / lot.quantity` (lines 722–736) so downstream outlets read
-  the same cumulative loss.
-- **Regrade:** `grainGradeAfterAging` plus `settlementGradeAfterStorage` (lines 703–716) produce
-  the new grade; `regraded` stamps `lastMarketGradeAgeOrdinal` (lines 717, 745).
-- **Ledger posting:** `src/farmbench/engine/market-system.ts#postMarketRealizedLoss` (lines
-  143–171) posts a balanced `losses` debit / `inventory` (or `cash`) credit with memo
-  `Market realized loss:<category>: <year>-<day>`. The Night block calls it for `storage` (lines
-  756–762) and `heating` (lines 763–769). `marketRealizedLossObservation` (lines 173–208) sums
-  those postings by category.
-- **NAV agreement:** `src/farmbench/engine/scoring.ts#computeNav` (lines 1032–1038) folds
-  `collectRawSums`, whose inventory bucket is `sum(lot.valueCents)` (lines 771–779). The Night
-  shrink's valueCents cut therefore reduces NAV by exactly the realized loss cents; no separate
-  scoring counter can drift.
-- Heating is additive and settled in the same quantity adjustment (lines 675–699) with a
-  `SILO_HEATING` notice naming the lot and realized loss cents and `enablingTool: 'manage_storage'`.
-- `src/farmbench/engine/crop-quality.ts#advanceStoredCropQuality` remains the single Night writer
-  for lots with a `storability` record; the market pass deliberately skips those (`storageQuality`
-  guard at lines 722–726), avoiding a second shrink.
+## Runtime evidence (`runtime-probed`, seed 1)
+
+Source: `probes/probe-night-writer.seed1.ts` / `.out`. Two 10,000 bu corn lots
+staged outdoors, one with a `storageQuality` record and one without, day 210
+night.
+
+| Check | Result |
+|---|---|
+| Lot quantity | 10,000 → 9,974 each (26 bu each, 52 bu total) |
+| Lot value | 4,500,000c → 4,488,300c each |
+| Storage ledger entries after Night 1 | **1** (`POST-000002`, 23,400c = 52 bu × 450c/bu) |
+| NAV before → after | 31,191,700c → 31,168,300c (drop 23,400c) |
+| Sum of lot value drop | 23,400c — matches ledger and NAV to the cent |
+| Grade, record-less lot | US No. 1 → **US No. 3** |
+| Grade, `storageQuality` lot | US No. 1 (unchanged); `storageLossPct` → 0.0026 |
+| Second Night (day 211) | one new posting (`0-211`, 23,400c); quantities → 9,948 |
+| Grade after Night 2, record-less | **`feed`** |
+| Replay of the same input Night | identical output, still 1 posting |
+| Re-run on the *output* state with the same Night clock | 2 postings, quantity shrinks again (no once-key) |
+
+## What works
+
+- The writer is real settlement, not a notice: the ledger posts a balanced
+  entry, the lot loses bushels and book value, NAV drops by the exact posted
+  amount, and the storage record accumulates `storageLossPct`.
+- Normal clock progression posts exactly one entry per day, and replay from the
+  same input state is byte-deterministic.
+- A lot with a `storageQuality` record is regraded against its cumulative loss,
+  not by the nightly ladder.
 
 ## What is broken or missing for an AI agent
 
-1. **No explicit once-key guard.** `postMarketRealizedLoss` posts with a day-category memo and does
-   not call `hasLedgerOnceKey`/`postOnceKeyedLedgerEntry` (`ledger.ts`). Once-only behaviour rests on
-   the phase clock firing the market system once per night; a replayed or double-invoked night tick
-   on the same state would post a second `losses` debit. Low-risk but not defence-in-depth. (F7)
-2. **No per-lot shrink notice or ledger read.** The `storage` posting is not accompanied by a
-   per-lot notice (only `SILO_HEATING` has one), and `marketRealizedLossObservation` has no tool
-   caller (grep shows only the engine definition). `get_financial_report` reports aggregate
-   income/expense, not the per-lot shrink line. The agent must infer the loss from quantity/value
-   changes or `storageLossPct`. (F7)
-3. **No weather term in the posted amount.** The ledger records the same staged loss on a rain night
-   as on a dry night (F3); this is a correctness-of-model finding, not a posting bug.
-4. **Do not confuse this with inventory carry.** `src/farmbench/engine/finance-system.ts#INVENTORY_CARRY_RATE_PER_DAY`
-   (line 59) is a separate supply-shock carrying charge posted `storage`/`cash`; it is not the shrink
-   ledger. The prior report's statement that the shrink ledger is the finance inventory-carry path
-   was incorrect and is corrected here.
+1. **The nightly regrade is wildly out of proportion for record-less lots.**
+   `grainGradeAfterAging` uses `nightlyShrinkShare × 1000` as the number of
+   grade steps: a 0.26% Night (26 bu on 10,000) is 2.6 → two whole grade steps,
+   so one staged Night turns US No. 1 into US No. 3, and two Nights turn it into
+   `feed`. A binned lot with a `storageQuality` record keeps US No. 1 for 40+
+   days (the stored-aging thresholds have 60 days to US No. 2). The staged lot's
+   state is not persisted on the lot, so an unstored lot can never acquire the
+   record that suppresses the ladder.
+2. **No once-per-night idempotency key on `postMarketRealizedLoss`.** The memo
+   is day-stamped, but nothing rejects a second posting for the same
+   `(yearIndex, day)`; re-running the same Night from the output state posts
+   `0-210` twice and shrinks twice. Normal tick advancement hides it, but a
+   rollback/retry seam would double-charge.
+3. **The lost value is not revalued for the new grade at write time.** The lot
+   keeps its old unit value (`valueCents` scales only with quantity); the grade
+   loss only shows up on sale. That is consistent with book-value settlement,
+   but it means NAV does not reflect the very large grade drop until the sale,
+   and an agent cannot see the pending grade discount in the readout.
 
-## Exact fixes
+## Evidence class
 
-- `src/farmbench/engine/market-system.ts#postMarketRealizedLoss`: generate a once key from
-  category + lot/clock (e.g. `market-realized-loss:<category>:<year>:<day>`) and guard with
-  `src/farmbench/engine/ledger.ts#hasLedgerOnceKey` / `#postOnceKeyedLedgerEntry` so a repeated
-  night cannot double-post.
-- Emit a per-lot shrink notice (lot id, `lossBu`, realized cents, `branch`, posting id) alongside
-  the `storage` posting, and expose `marketRealizedLossObservation` through a read-only tool in
-  `src/farmbench/tools/registry/observability.ts`.
-- Keep `computeNav`'s `sum(lot.valueCents)` inventory bucket; add a regression assertion (docs/test
-  owner) that the shrink posting's `losses` debit equals the sum of Night lot value cuts.
+- `runtime-probed` for postings, NAV parity, grades, replay and double-run
+  (`probes/probe-night-writer.seed1.out`).
+- `source-verified` for `grainGradeAfterAging`, `postMarketRealizedLoss` and
+  `computeNav`.
 
-Evidence: source-verified. No runtime dispatcher probe was run.
+## How to fix
+
+- Replace `floor(nightlyShrinkShare × 1000)` in `grainGradeAfterAging` with a
+  calibrated absolute threshold (e.g. `>= 0.02` → step) or drop the nightly
+  ladder for staged lots and stamp them with a `storageQuality`-equivalent
+  record so the same cumulative rule applies to both paths.
+- Add a once-per-day guard to `postMarketRealizedLoss` (or stamp the settled
+  ordinal on each lot) so a replayed Night cannot post `storage` losses twice.
+- Publish the pending grade discount (`gradeDiscountTableCents`) on the staged
+  lot readout so the economic consequence is visible before the sale.
+

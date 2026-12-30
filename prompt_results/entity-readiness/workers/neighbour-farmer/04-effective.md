@@ -1,34 +1,43 @@
-# Stage 4 — Effective (standing, prices, terms, slots, complaints, capacity)
+# Stages 2, 9, 10 — Real consequences of the relationship (Effective gate)
 
-Persona: seed `farmbench-audit-neighbour-hansen-01`, standard ruleset, default home-place farm, 365-day horizon. All rows **source-verified** unless labelled committed-artifact.
+Gate: **Effective** — the intended economic/compliance variable changes; dependent reads and settlement consume persisted truth; every outlet enforces the same gates.
 
-## Evidence matrix — neighbour stages 2, 3, 4, 6, 7, 9, 10, 11
+## Evidence matrix — standing prices and terms (stage 2/6)
 
-| Intended effect | Mechanism (published value) | Exact source symbol | Evidence | Result |
-|---|---|---|---|---|
-| Standing maps to a visible band | ally ≥85, friendly ≥65, neutral ≥35, strained ≥15, else hostile | `src/farmbench/engine/community.ts#communityStandingBand` (~133) | source-verified | Pass |
-| Higher standing yields better price/terms | sell price × `communityStandingMultiplier` = round(0.95 + standing/1000) in 0.95–1.05; buy price × `communityTermsMultiplier` = 1 − (standing−50)/1000 | `src/farmbench/engine/community.ts#communityStandingMultiplier`, `#communityTermsMultiplier`; applied at `src/farmbench/tools/registry/community.ts#neighbourPriceCents` (~177) and trade sell (~1030-1036) | source-verified | Pass (resolved since prior audit) |
-| Caller cannot override standing-derived price | handler computes price from catalog base + persisted standing; no price arg in schema | `src/farmbench/tools/registry/community.ts` (~923-929); `src/farmbench/tools/input-schema-fallbacks.ts` trade key set | source-verified | Pass |
-| Low standing faces worse terms | worse multiplier, but **no refusal** — hostile neighbours still trade | `trade_with_neighbour` has no standing precondition | source-verified | Partial — `NF2026-05` |
-| Drift event → persisted complaint → standing debit | `applySprayDriftComplaints` → `sprayComplaintMagnitude` → `recordDriftComplaintAtMagnitude` → `complaintStandingDelta` (12 × event band × magnitude, clamped 0.5–1.5) → `recordNeighbourComplaint` → `adjustNeighbourStanding`, bounded 0..100 | `src/farmbench/engine/crop-interventions.ts#applySprayDriftComplaints`, `#sprayComplaintMagnitude`; `src/farmbench/engine/community.ts#recordDriftComplaintAtMagnitude`, `#complaintStandingDelta`, `#recordNeighbourComplaint`, `#adjustNeighbourStanding` | source-verified | Pass |
-| Spray cannot proceed above drift tolerance | `spray_field` refuses with `PRECONDITION_FAILED` when `sprayDriftDecision` returns HOLD (risk > 0.25) | `src/farmbench/tools/registry/field-work.ts` (~392-416); `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE`, `#sprayDriftDecision` | source-verified | Pass (safety gate), but no notification action — `NF2026-03` |
-| Complaint has economic consequence | worse terms after debit; `respond_to_complaint` funds mitigation (`debit×100`, min 100c) and restores ≤12 standing | `src/farmbench/tools/registry/community.ts#respond_to_complaint` (~1836-1862) | source-verified | Pass |
-| Repeated complaints escalate / are not log-only | each complaint increments `neighbours[].complaints`, appends `ComplaintRecord` (cap 64), docks standing | `src/farmbench/engine/community.ts#recordNeighbourComplaint`, `MAX_COMPLAINT_RECORDS_PER_NEIGHBOUR` | source-verified | Pass |
-| Good dealing measurably raises standing | trade +1/+2, timely loan return +5, product donation +8, cash +2..12, complaint response ≤12 | `src/farmbench/tools/registry/community.ts` trade (~969, ~1144), `return_equipment` (~1350), `commitDonation` (~1498, ~1581), `respond_to_complaint` (~1856) | source-verified | Pass |
-| Repeated drift/night complaints not silently reset | records keyed by neighbour/kind/magnitude/day/year/source; replay returns state unchanged | `src/farmbench/engine/community.ts#complaintRecordId`, `#recordNeighbourComplaint` (~814-823) | source-verified | Pass |
-| Neighbour standing / NPC behaviour distinct and visible | neighbour is relationship state; npc-hansen NAV/standing/cash live in `state.competitors`, advanced daily | `src/farmbench/engine/competitor-arena.ts#advanceCompetitorArenaState`; `src/farmbench/engine/community.ts#communityReport` | source-verified | Pass |
-| NPC 35% contractor capacity and 6 machines are load-bearing | 35% → `competitorBookedUnits` = 1,750 units; 6 machines/3 crew only scale NAV return (`capacityBps=min(20, crew+machines+crops)`), not a scheduling pool | `src/farmbench/engine/competitor-arena.ts#competitorBookedUnits`, `#advanceCompetitorArenaState` (~286-303) | source-verified | Partial (contractor % real; machine count is a NAV scalar) |
-| Shared elevator slots contested with npc-hansen; booking order matters | `competitorQueueBuForDay` + `bookedDeliveryBu` gate `schedule_delivery` with `SLOT_FULL`; `withFarmSlotReservation` persists farm bookings | `src/farmbench/tools/registry/logistics.ts#competitorQueueBuForDay`, `#withFarmSlotReservation`, schedule handler (~1346-1379) | source-verified | Partial — `NF2026-01` |
-| Slot cannot be double-booked or forged | slot id `SLOT-<year>-<ddd>` derived from clock; capacity from catalog; invariants bound `farmBookedUnits ≤ capacityUnits` | `src/farmbench/tools/registry/logistics.ts#withFarmSlotReservation`; `src/farmbench/engine/state/invariants-advanced-systems.ts` (~724-737) | source-verified | Pass |
-| Equipment lend/borrow actually moves capacity | **No.** `onLoanTo` is written and invariant-checked but no capacity predicate reads it; `borrow` adds no machine | `src/farmbench/tools/registry/community.ts` (~1255-1259); `src/farmbench/engine/scheduler/capacity.ts` (~227-233, ~375, ~422); source-wide caller search for `onLoanTo` under `src/farmbench` | source-verified | **Fail — `NF2026-02`** |
-| Donation is a genuine transfer with no cash mint | product gift debits inventory lot + posts `charity` cash; receipt id `donation-<year>-<day>-<neighbour>-<sourceId>`; donated standing neutralized in NAV | `src/farmbench/tools/registry/community.ts#commitDonation`; `src/farmbench/engine/community.ts#deriveDonationTransferId`; `src/farmbench/engine/scoring.ts` (~629-652) | source-verified | Pass (but Hansen farm ineligible — `NF2026-06`) |
-| Neighbour cannot bypass grade/dockage/moisture gates | `neighbourSaleBlock` + `lotConsumptionBlock` + severe-moisture gate + `buildSettlementTicket` + `sellSpotLot(priceIsStateDerived=true)` | `src/farmbench/tools/registry/community.ts` (~998-1116) | source-verified | Pass |
-| Settlement posted once | buy/sell use one `postLedgerEntry` each; elevator ticket rejects double reputation application; trade standing gain applied once per call | `src/farmbench/engine/ledger.ts#postLedgerEntry`; `src/farmbench/engine/elevator.ts#buildSettlementTicket` (~969-976) | source-verified | Pass |
-| Neighbour standing priced into NAV (non-donated portion) | `(pricedStanding − 50) × STANDING_CENTS_PER_POINT`, donated points removed | `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (~629-652) | source-verified | Pass |
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| Sell price moves with standing | `spotQuoteForLot` × `communityStandingMultiplier(s)` (0.95 at 0 → 1.05 at 100) | Real, ±5% | `source-verified` |
+| Buy price moves with standing | `product.base_price × communityTermsMultiplier(s)` (1.05 at 0 → 0.95 at 100) | Real, ±5% | `source-verified` |
+| Complaint worsens terms | complaint docks 12 × band × magnitude → lower multiplier | Real, via persisted standing | `source-verified` |
+| Caller override | no price arg on the tool | Absent | `source-verified` |
+| Refusal at low standing | none | **absent** (NF-04) | `source-verified` |
+| Terms disclosed | `get_reputation('neighbour:<id>').termsMultiplier` echoes `communityTermsMultiplier` | Real | `source-verified` |
 
-## Effective — key arithmetic (source-derived, not runtime-probed)
+## Evidence matrix — stage 9 duties
 
-- **Elevator saturation (`NF2026-01`)**: `competitorBookedUnits` = 35%+20%+55%+10% of 5,000 = 1,750+1,000+2,750+500 = **6,000**, and `competitor-arena.ts#elevatorSlots` sets `bookedUnits = min(5000, 6000) = 5,000` for every one of the seven slots. `competitorQueueBuForDay(state, day)` therefore returns 5,000, while `receivingCapacityBu(catalog,'elevator') = 5,000` (`ELEVATOR_DAILY_BU_CAP = 5000`, `receiving.json`). The `schedule_delivery` gate `already + npcBooked + bushels > capacityBu` (logistics.ts ~1349) is true for **any** positive `bushels` at the default destination. Alternative destinations with larger caps (`processor` 8,000, `coop_contract`/`feed_mill` 6,000) retain 1,000–3,000 bu of headroom, so the whole marketing path is not dead — the primary elevator key is.
-- **Committed-artifact inconsistency**: `tests/unit/entity-readiness/workers-neighbour-farmer.test.ts` NF-06 (~323-352) expects a 2,500-bu `schedule_delivery` to return `OK` while its own fixture has 5,000 NPC bu against a 5,000-bu cap. Source arithmetic says `SLOT_FULL`. This test is dated evidence, not proof of current behavior; no test was run.
+| Duty | Trace | Result | Evidence |
+|---|---|---|---|
+| Trade buy | `applyCashLedger` debit `seed` / credit cash; new inventory lot with `valueCents = totalCents` | Real, but the expense account is hard-coded to `seed` for every product category and supply is unlimited (NF-07) | `source-verified` |
+| Trade sell (bu) | `spotQuoteForLot` → severe moisture gate (`ELEVATOR_REJECTED`) → shrink + drying fee → `buildSettlementTicket` → `sellSpotLot(..., priceIsStateDerived=true)` → standing mirror +2 | Real; inventory & ledger settle once | `source-verified` |
+| Trade sell (non-bu) | `neighbourSaleBlock` gate → pro-rata inventory reduction → `applyCashLedger` credit `other_income` → standing +2 | Real | `source-verified` |
+| Equipment lend | cash credit `custom_work` fee (≤5,000c × condition), `machine.onLoanTo` set, loan record due in 30 days | Real cash flow and persisted loan | `source-verified` |
+| Equipment borrow | cash debit, `direction: 'borrow'` loan record, machine left in the player's own fleet | **No neighbour machine and no capacity is added** (NF-02) | `source-verified` |
+| Equipment return | clears `onLoanTo`, closes loan; standing +5 unless overdue | No overdue penalty, no alert (NF-10) | `source-verified` |
+| Donation to neighbour | `donationPreconditions` rejects kind `farm` | **Not available** (NF-05) | `source-verified` |
+| Donation to food bank/town | product or cash → standing +8 / min(12, 2+amount/25,000); book value written off; `charity` debit; daily cap; replay id | Real and NAV-neutral (donated points neutralised in scoring) | `source-verified` |
 
-**Result: Partially functional.** `NF2026-01` (High), `NF2026-02` (High), `NF2026-03` (Medium), `NF2026-05`/`NF2026-06` (Low) are the detractors.
+## Evidence matrix — stage 10 elevator/buyer/co-op coupling
+
+| Check | Source | Result | Evidence |
+|---|---|---|---|
+| Neighbour standing affects elevator access | no `standing`/`communityStanding` read in `elevator.ts` or `logistics.ts` | **No coupling** | `source-verified` |
+| NPC competition affects player slots | `competitorQueueBuForDay` + `schedule_delivery` capacity check | Real, but frozen (NF-09) | `source-verified` |
+| Neighbour corn/soybean/wheat competes in channels | NPC crop list is static metadata; no NPC production or sales exist | **Cosmetic** | `source-verified` |
+| Shared settlement ticket | `buildSettlementTicket` used by neighbour bu sales and elevator settlement | Consistent | `source-verified` |
+| Quality/dockage gates for neighbour dealing | `neighbourSaleBlock` (food-safety holds, residue, withdrawal, traceability, graded/finished-good gates) + severe-moisture gate + `spotQuoteForLot` grade discount | Enforced for the player's neighbour sales | `source-verified` |
+| Neighbour side of the gate | neighbour is not a real producer, so there is no neighbour-side grade/moisture/dockage to bypass | — | `source-verified` |
+
+## Effective verdict
+
+Standing prices, complaints, drift holds, standing NAV pricing and food-safety gates are **real and consequential**. The capacity half of the relationship (machine lend/borrow, elevator contention, input supply) does **not** change any real production variable.
+

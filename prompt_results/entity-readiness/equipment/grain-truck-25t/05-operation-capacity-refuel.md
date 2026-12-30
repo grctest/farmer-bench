@@ -1,36 +1,50 @@
-# Stage 5 — Operation, capacity, buffers and refuelling
+# 5. Operation, capacity, buffers and refuelling
 
-**Stage verdict: Fully functional** (with a cost-basis defect recorded as TR-DIST-FUEL)
-Evidence: **source-verified** + **committed-artifact**. No runtime probe.
+## Scope
+
+The truck burns 0.35 L/km from a 300 L tank and waits at the elevator. Verify `refuel`
+(2000 L yard tank, 5 L reserve), `dieselQuoteCentsPerL`, `deliveredFuelPriceCentsPerL`
+(15¢/L delivery, 2% at 500 L, 5% at 1000 L), the +20¢/L elevator pump, that queue wait is a
+real time cost, fuel-outage gating with an actionable refuel path, and integer litres/km/cents
+with no caller-controlled price.
 
 ## Evidence matrix
 
-| # | Claim | Exact source symbol | Result | Class |
-|---|---|---|---|---|
-| 5.1 | 0.35 L/km from 300 L tank | `equipment.json#261, #274`; `catalogFuelStamp#153-173` fills `fuelTankL=300` at purchase | Pass | committed-artifact + source-verified |
-| 5.2 | `refuel` draws 2,000 L yard tank with 5 L reserve | `machinery.ts#YARD_TANK_CAPACITY_L=2000#1394`, `#FUEL_TANK_RESERVE_L=5#1400`, `#refuelTank#613-643`; `machinery-logistics.ts#refuelToolEntry#796-1144` | Pass | source-verified |
-| 5.3 | `dieselQuoteCentsPerL` quotes catalog diesel base; `deliveredFuelPriceCentsPerL` adds 15¢/L and 2%/5% bulk tiers | `machinery.ts#dieselQuoteCentsPerL#1424-1455`, `#deliveredFuelPriceCentsPerL#1378-1389`; `fuel-pricing.ts#FUEL_BULK_DISCOUNT_TIERS`, `#FUEL_DELIVERY_FEE_CENTS_PER_L=15`; `#DIESEL_PRICE_CENTS_PER_L=120` fallback | Pass | source-verified |
-| 5.4 | Elevator pump adds 20¢/L | `machinery.ts#ELEVATOR_PUMP_PREMIUM_CENTS_PER_L=20#1397`; `machinery-logistics.ts#918-948` pump price = diesel + premium | Pass | source-verified |
-| 5.5 | Queue wait is a real time cost with actionable path | `logistics.ts#receivingCapacityBu#133`, `#unifiedReceivingQueue#547-570`, `#queueWaitHours#1105`, `SLOT_FULL` with next day `#1367`, `OUT_OF_HOURS#1316` | Pass (time only; idle cents unposted — TR-QUEUE-IDLE) | source-verified |
-| 5.6 | Fuel-outage gates the route with actionable `refuel` | `machinery.ts#fuelBurnAgainstReserve#1493-1513` (`dry`), `FUEL_RESERVE_LOW` notice `machinery-system.ts#2311-2336`; `machinery-system.ts#588-600` pauses order with 'machine refuel — tank dry' | Pass | source-verified |
-| 5.7 | Litres, km and cents integers; no caller-controlled price | `refuel` `Number.isSafeInteger(litres)#809`; `dieselQuoteCentsPerL` reads catalog/state only; caller `grade` echoed in `ignoredArgs#835-836`; `queueIdleCents`/`freightCents` engine-derived | Pass | source-verified |
-| 5.8 | Haul fuel/freight use full round-trip distance | `roadHaulBurnL#819-826` uses one-way `chargedRoadKm`; `task-assignments.ts#HAUL_DISTANCE_KM` documented one-way (`#276-290`); `logistics.ts#1090` `freightCostCents(distanceKm, truckLoads)` | **Fail** — TR-DIST-FUEL | source-verified |
+| Stage gate | Public tool / symbol | Exact source | Handler | State mutation | Observation / ledger | Evidence |
+|---|---|---|---|---|---|---|
+| Refuel | `refuel` (`machinery-logistics.ts:774`) | integer `litres > 0`, `source: yard|pump` | `refuelToolEntry` | `fuelTankL` fill (clamped to capacity), `winterDiesel` | pump debit `fuel_expense`/`cash`; yard FIFO + next-morning delivery | source-verified |
+| Yard tank | `YARD_TANK_CAPACITY_L = 2000`, `FUEL_TANK_RESERVE_L = 5` | `yardDieselLitres`, `orderYardFuel` | `refuel` | yard stock drawn FIFO | delivery shortfall scheduled | source-verified |
+| Diesel quote | `machinery.ts#dieselQuoteCentsPerL` | catalog `diesel` base else `DIESEL_PRICE_CENTS_PER_L = 120`, shocks + macro | `refuel`/`placeInputOrder` | — | readout | source-verified |
+| Delivered price | `machinery.ts#deliveredFuelPriceCentsPerL` | `(base + 15) × (1 - discount)`, `FUEL_BULK_DISCOUNT_TIERS` 500 L→2%, 1000 L→5% | fuel order | — | order readout | source-verified |
+| Elevator pump | `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L = 20` | `source: 'pump'` | `refuel` | pump debit | `effectiveCentsPerL` | source-verified |
+| Fuel-outage gate | `machineCapabilityVerdict` | `fuelTankL <= 5` → `FUEL_EMPTY {enablingTool: refuel}` | activate | — | refusal non-destructive | source-verified |
+| Queue wait | `elevatorQueueCost`, `queueIdleCostCents` (4,500¢/h, 10 h/day, 500 bu/h) | `src/farmbench/engine/elevator.ts` | `unifiedReceivingQueue` | idle cost returned at `haul_load`; posted only at `settle_elevator`/`sell_spot` | `queueWaitHours`, `queueIdleCents`; `DELIVERY_DEFERRED` on over-capacity | source-verified (finding F-GT-05) |
+| Distance fuel | `roadHaulBurnL` | 0.35 L/km, 300 L tank | tick | tank draw | defect F-GT-01 | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / action + schema.** `refuel` (`machinery`, `refuel`, `M/A/E`, generated closed schema: `machineId`, integer `litres`, `source: yard|pump`, optional `grade` label); `haul_load` (`logistics`, `haul_load`, `M/A/E`); `schedule_delivery` (`logistics`, `schedule_delivery`, `M/A/E`); `get_machinery_status` (`machinery`, `status`, `*`).
-- **Registration and availability.** `refuelToolEntry` single-registered (order 73); `refuel` available in `M/A/E`; yard path requires physical diesel lots with a persisted grade (`ungraded` refusal `#1029-1044`), pump path requires cash; `schedule_delivery` requires catalog receiving slots.
-- **Handler.** `refuel#805-1144`: validates litres/source/grade label, quotes diesel (`#845-853`), pump branch posts fuel expense/cash (`#918-948`), yard branch consumes FIFO lots (`#1025-1043`), stamps `fuelTankL`/`winterDiesel` (`#1053-1078`), schedules next-morning delivery for shortfall (`#1106-1125`). `haul_load` computes `queueIdleCents` and `queueWaitHours` (`#1102-1106`) and freight (`#1090`) before the haul work order.
-- **Engine mutation.** `refuelTank` clamps to capacity; `fuelBurnAgainstReserve` debits burn only above the 5 L floor and sets `dry` when insufficient; yard diesel lots consumed; winter grade clears `coldStartRiskPct` (`#958, #1070`).
-- **Scheduler / Night caller.** `roadHaulBurnL` is used by the machinery tick (`machinery-system.ts#395-408`) and by `workOrderFuelBurnL#873-923`; `chargedDistanceKm` is accumulated on progress (`#603-618`); Night publishes fuel-reserve notices (`#667-668`, `#2311-2336`).
-- **Persisted state and invariants.** `machine.fuelTankL`, `fuelCapacityL`, `winterDiesel`, `coldStartRiskPct`, `state.inventory` diesel lots with grade, scheduled fuel deliveries, ledger entries; post-invoke/post-tick invariant checks.
-- **Observation / alert.** `get_machinery_status#727-759` publishes `fuelTankL`, `fuelCapacityL`, `usableFuelL`, `lowFuelReserve`, `fuelReserveL`, `winterDiesel`, `coldStartRiskPct`, `freezing`; `FUEL_RESERVE_LOW` alert enables `refuel`; `haul_load` data publishes `distanceKm`, `freightCents`, `queueWaitHours`, `queueIdleCents`, `queuedBu`, `acceptedBu`, `deferredBu`.
-- **Ledger / NAV settlement.** Pump: `fuel_expense` debit / `cash` credit (`#932-948`). Yard: `fuel_expense` debit / `inventory` credit for consumed book value (`#1079-1097`) plus priced shortfall delivery (`scheduleFuelDelivery#1118-1125`). Freight: `marketing` debit / `cash` credit (`logistics.ts#1230-1245`). **Idle cents are disclosed but never posted** (TR-QUEUE-IDLE).
-- **Exact source symbols.** `catalog/data/equipment.json#261, #274`; `engine/machinery.ts#1394, #1397, #1400, #1378-1389, #1424-1455, #1493-1513, #1552-1583`; `engine/machinery-system.ts#385-420, #792-838, #873-923, #2311-2336`; `engine/fuel-pricing.ts`; `tools/registry/machinery-logistics.ts#796-1144`; `tools/registry/logistics.ts#1090-1291, #1297-1397`; `engine/task-assignments.ts#276-290`.
-- **Evidence class.** source-verified; catalog constants committed-artifact.
+1. `refuel` validates a positive safe-integer litre amount and source (`yard`/`pump`), quotes
+   the shared `dieselQuoteCentsPerL` (catalog diesel base → `120` fallback, supply shocks,
+   macro coupling), and for a pump adds `ELEVATOR_PUMP_PREMIUM_CENTS_PER_L` (20). The pump
+   path debits `fuel_expense`/`cash` and stamps `winterDiesel` from the grade; the yard path
+   draws yard stock FIFO and schedules a next-morning delivery for any shortfall, honouring
+   the 2,000 L tank cap and `TANK_OVERFILL`/`TANK_FULL` codes. A caller `grade` on a yard
+   draw is disclosed in `ignoredArgs`.
+2. `fuelBurnAgainstReserve` never lets the tank fall below 5 L; a dry draw sets the order's
+   `FUEL_EMPTY` gate with `enablingTool: refuel`.
+3. The queue is real arithmetic: `elevatorQueueThroughput` derives wait hours and
+   `queueIdleCostCents` prices 4,500¢/h. `haul_load` returns both; `settle_elevator` posts
+   the idle debit `marketing ← cash` and folds it into the ticket. However `haul_load` posts
+   nothing for the wait and the wait does not delay the truck or the tick, so an agent that
+   hauls without settling pays no queue cost (finding F-GT-05).
+4. On a live haul order the burn is driven by field plan distance rather than the 18–42 km
+   destination distance (finding F-GT-01).
 
-## Gate assessment
+## Status
 
-Exposed ✓ · Reachable ✓ · Executed ✓ · Effective ✓ (tank/price/reserve all real) · Observable ✓ · Settled ✓ (except idle) · Repeatable ✓. Economics are understated because one-way distance is charged per load (TR-DIST-FUEL) and idle is unposted (TR-QUEUE-IDLE).
+- Evidence: `source-verified`; runtime not probed.
+- Outcome: **Partially functional**. Refuel, yard tank, reserve, pricing tiers and the
+  elevator pump are wired; queue wait is posted only at settlement, and haul distance fuel
+  is defective.
+- Findings: F-GT-05 (queue idle), F-GT-01 (distance fuel).
 
-Back to the [pack index](README.md).

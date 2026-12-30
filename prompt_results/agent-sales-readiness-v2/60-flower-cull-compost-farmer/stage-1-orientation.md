@@ -1,42 +1,71 @@
-# Stage 1 - Orientation
+# Stage 1 — Orientation
 
-- **Lens:** does the agent see cut-flower lots, grades, cull counts, compost windrows, waste duties and food-safety blocks before it routes anything?
-- **Fixed seed:** `--seed 1` (`createRun({ seed: '1' })`)
-- **Probe command:** `cd /workspace/farmer-bench && bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe.ts`
-- **Observed ledger delta:** none - this stage is read-only; the probe performs no sale or disposal, so cash, receivables and NAV are unchanged.
-- **Verdict:** `advisory-only` - the flower economics are published, but the disposal boundary (duty kinds, compost feedstock, cull capacity) is not.
+## Scope
 
-## Intent in the docs
+Do `buildObservation` and lot reads expose cut-flower lots, their grades, cull counts,
+compost windrows, waste duties and the food-safety blocks before any routing decision?
 
-`lat.md/tools.md` says a bounded `opportunities` list is selected from `profit-opportunities.ts#visibleProfitOpportunities` and that Night notices with deadlines reach the deadline wall. `lat.md/flowers.md#Cooler capacity and enterprise budget` says `flowerEnterpriseObservation` publishes margin, cull share and enabling tools for the observation layer. `lat.md/environmental-systems.md#Waste handling` says windrows carry feedstock species, finished/lost mass and owner hours, surfaced through `manureAlerts`.
+## Status
 
-## What the code does
+**Advisory-only / partial visibility.** Lot reads and the enterprise summary expose
+grades and cull counts; the observation's sale quote is misleading, and waste/food-safety
+blocks are not in `buildObservation` at all.
 
-- `src/farmbench/engine/observe-views.ts#buildObservation` calls `flowerEnterpriseObservation(state)` at line 5342 and places the view in the observation at line 6050. The view (`src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation`) carries the grade ladder, `cullBunches`, `cullSharePct`, demand cap/headroom and `enablingTools: ['manage_storage action=hold_flowers', 'sell_direct']`.
-- Storage rows for flower lots are emitted by `src/farmbench/engine/observe-views-slices.ts` lines 169-173 and 262-277, but only for lots that already carry `storageStructureId` (or produce handling). An unheld flower lot - including a cull lot that has never been in a cooler - is absent from the storage slice. The slice's `enablingTool` for a held flower lot is `process_value_added_batch`, not `sell_direct` or `hold_flowers`.
-- Manure windrows are exposed only through `manage_manure action=status` (`src/farmbench/tools/registry/manure-storage.ts` lines 240-257), which publishes `id`, `feedstockKg`, `turnCount`, `temperatureC`, `cured` - but not `feedstockSpeciesId`, `finishedKg` or `lostKg`. `src/farmbench/engine/observe-views.ts` line 5062 folds `manureAlerts(state)` into the observation, so turn-due alerts are visible, but the mass bound is not.
-- `get_waste_status` (`src/farmbench/tools/registry/operations.ts` lines 74-134) reports only whether the scheduled pickup is due. It does not publish the `WasteDutyKind` list, a per-kind cost, or any standing exposure.
-- Food-safety blocks are readable through `get_food_safety_status` (`src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`, per `lat.md/tool-catalog.md`).
+## Probe
+
+- Seed: `--seed 1` (`createRun({ seed: '1' })`, public dispatcher `invokeTool`).
+- Commands:
+  - `bun /tmp/obs_probe.ts`
+  - `bun prompt_results/agent-sales-readiness-v2/60-flower-cull-compost-farmer/probes/flower-probe2.ts`
+- Observed (seed 1):
+  - `get_inventory` returns the cull lot with `grade: "cull"` and the full
+    `storageQuality.flowerQuality` snapshot (raw `items` pagination).
+  - `buildObservation` exposes `flowerEnterprise.byCrop[0]` with `bunchesOnHand: 100`,
+    `cullBunches: 100`, `cullSharePct: 100`, `gradeLadder` including `cull: 65%`, and
+    `enablingTools: ["manage_storage action=hold_flowers","sell_direct"]`.
+  - `buildObservation.manureReadiness.windrows` exists (empty in the probe).
+  - **Missing:** no `waste` key and no food-safety block key in `buildObservation`
+    (`hasWasteKey: false`, `hasFoodSafetyKey: false`). Waste is only reachable through
+    `get_waste_status`; cull flower blocks through the sale failure.
+  - **Misleading:** for the cull lot, `buildObservation.sales.saleableLots` reports
+    `sellable: true`, `grade: "cull"`, `flowerGrade: "cull"`,
+    `netQuoteCentsPerUnit: 227`, `spotQuoteCentsPerUnit: 650`, and
+    `enablingTool: "sell_spot"` — while `sell_spot` rejects bunches with
+    `NON_BUSHEL_LOT` and `sell_direct` → `flower_cull` rejects with `UNSOUND_LOT`.
+  - The sales slice is char-budget trimmed (`boundSalesSlices`); with the 4 opening
+    inventory lots plus a 5th flower lot, only 1 row was returned, and with a later-id
+    lot the cull lot was omitted entirely.
+- No ledger delta from read-only probes.
+
+## Source symbols inspected
+
+- `src/farmbench/engine/observe.ts#buildObservation` (line 5582)
+- `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` (line 1578)
+- `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices` (line 165)
+- `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation` (line 944)
+- `src/farmbench/engine/observe.ts#manureReadinessObservation` (line 5410)
+- `src/farmbench/tools/registry/observe.ts#get_inventory` (line 478)
+- `src/farmbench/engine/manure-storage.ts#COMPOST_TURNS_REQUIRED` / `COMPOST_CURE_DAYS`
+- `lat.md/flowers.md#Ornamental flower enterprise#Quality, storage, and postharvest`
 
 ## What works
 
-- The agent can see the flower grade ladder with haircuts (`gradeLadder`), cull bunches on hand, cull share, and the annual florist demand headroom before deciding to sell.
-- Held flower lots expose `flowerGrade`, `vaseLifeDaysRemaining`, `turgorPct`, `damagePct`, stem length and bloom count in the storage slice, so a sale decision has real quality facts.
-- Compost turn-due alerts and MMP cadence do reach the observation through `manureAlerts`.
+- Cut-flower lots, grades, cull counts and the florist grade ladder are visible before a
+  routing decision.
+- Compost windrows are surfaced through `manureReadiness` and `manage_manure action=status`.
 
-## What is broken or missing
+## What is broken / missing
 
-1. **The disposal boundary is not observable.** No observation field reports flower-cull waste duties, because none exist (Stage 5), and no field reports a compost feedstock balance an agent could route cull into (Stage 4). An agent can see that it holds cull bunches but not what the lawful next action costs.
-2. **Unheld flower lots are invisible in the storage slice.** A freshly cut cull lot has no `storageStructureId`, so it only appears in `get_inventory`, not in the storage readout that carries vase-life and grade context.
-3. **The flower enabling-tool hint is wrong for held lots** - `process_value_added_batch` is offered where the economical action is a sale (`sell_direct`) or disposal.
+- `sales.saleableLots` advertises a cull lot as `sellable: true` with a 227 c quote and
+  the wrong enabling tool (`sell_spot`); no field says the lot is condemned or how to
+  dispose/compost it (F7).
+- No waste-duty state and no food-safety lot block in `buildObservation`; an agent must
+  fail a sale to discover the block (F3, F7).
+- Char-budget trimming can omit the cull lot from `sales.saleableLots` entirely.
 
-## Fixes
+## Fix
 
-- Add a `flowerDisposalView` to `buildObservation` that reports cull bunches by grade, the paid-disposal cost (`FLOWER_DISPOSAL_COST_CENTS_PER_BUNCH`), the compost option (if wired) and the applicable waste duty; source it from `flower-enterprise.ts` state, not a new parallel read.
-- Include unheld flower lots in the storage slice (key on `isFlowerLot(lot)` in addition to `storageStructureId`).
-- In `observe-views-slices.ts`, set the flower `enablingTool` from the lot's persisted grade: `sell_direct` for sound, disposal tool for cull.
-- Publish `feedstockSpeciesId`, `finishedKg` and `lostKg` in `manage_manure action=status`.
-
-## Symbols inspected
-
-`src/farmbench/engine/observe-views.ts#buildObservation` · `src/farmbench/engine/flower-enterprise.ts#flowerEnterpriseObservation` · `src/farmbench/engine/observe-views-slices.ts` (flower storage rows) · `src/farmbench/engine/observe-views.ts` (`manureAlerts` join) · `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` · `src/farmbench/tools/registry/operations.ts#get_waste_status` · `src/farmbench/tools/registry/w3-read-tools.ts#w3ReadToolEntries`
+Publish a flower-specific disposition readout (cull share, block reason, compost/waste
+enabling tool), include waste duties and `lotGradeHoldQuarantineBlock` output in
+`buildObservation`, and do not report `sellable: true` or `enablingTool: "sell_spot"` for
+a lot the dispatcher refuses.

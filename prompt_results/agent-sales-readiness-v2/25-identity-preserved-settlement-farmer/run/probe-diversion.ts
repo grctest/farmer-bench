@@ -1,0 +1,15 @@
+import { createRun } from '/workspace/farmer-bench/src/farmbench/engine/facade.ts';
+import { createSession, invokeTool } from '/workspace/farmer-bench/src/farmbench/runner/dispatcher.ts';
+const run = await createRun({ seed: '1', spatial: { cellM: 10, gridEnabled: false, zonesEnabled: false } });
+const session = createSession(run);
+const st = () => session.run.state as any;
+const lot = { id: 'L-PROBE-CANOLA-1', productId: 'canola', quantity: 1000, unit: 'bu', valueCents: 480000, grade: 'No.1', moisturePct: 9, testWeight: 50, specialtyIdentity: { programmeId: 'canola_oil' } };
+session.run = { ...session.run, state: { ...st(), inventory: [...st().inventory, lot] } };
+(session as any).roundsUsed = 0;
+const s1 = await invokeTool(session, 'settle_specialty_contract', { lotId: lot.id, quantity: 100 });
+console.log('NO DIVERSION:', s1.code, JSON.stringify({ failed: (s1.data as any)?.failed, settlementCents: (s1.data as any)?.settlementCents }));
+(session as any).roundsUsed = 0;
+const before = st().finance.cashCents;
+const s2 = await invokeTool(session, 'settle_specialty_contract', { lotId: lot.id, quantity: 100, diversion: 'feed' });
+const after = st().finance.cashCents;
+console.log('FEED DIVERSION:', s2.code, JSON.stringify({ payableCents: (s2.data as any)?.payableCents, failedPriceCentsPerBu: (s2.data as any)?.failedPriceCentsPerBu, grade: (s2.data as any)?.grade, failed: (s2.data as any)?.identityFailures, cashDelta: after - before }));

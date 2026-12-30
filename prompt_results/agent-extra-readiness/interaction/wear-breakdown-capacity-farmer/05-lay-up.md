@@ -1,81 +1,90 @@
-# Stage 5 — Lay-up
+# 05 — Lay-up
 
-**Question.** In a freezing season, does `MACHINE_LAY_UP_NOTICE` and its cost post
-at all in a standard season?
+## Scope
 
-**Docs consulted.** `lat.md/machinery-labor.md#Acquisition and auctions`
-("MACHINE_LAY_UP_NOTICE signals seasonal lay-up"; "The public `lay_up_machine` tool
-now sets `layUpRequested` and lays machines up in `standard` runs via the shared
-night pass"; "applyMachineOdometer runs in ... unconditional night pass in every
-ruleset"), `lat.md/machinery-labor.md#Shop, parts and preventive maintenance`
-(winterisation is advisory), `lat.md/scheduler.md#Capacity` (laid-up units are not
-serviceable).
+In a freezing season, does `MACHINE_LAY_UP_NOTICE` and its cost post at all in
+a standard season?
 
-## What works (source-verified)
+## Contract (docs)
 
-- `MACHINE_LAY_UP_NOTICE = 'MACHINE_LAID_UP'` is declared in
-  `src/farmbench/engine/machinery-system.ts#...` (line 2359) and has **live callers in
-  both paths**:
-  - Tool: `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`
-    (`lay_up_machine`, order 72.8) emits the code at line 1699.
-  - Night: `machinery-system.ts#applyMachineLayUp` emits it at line 2546.
-  Both run in standard runs; there is no `realism_v1` gate on either path.
-- The cost is real, not notice-only. `MACHINE_LAY_UP_COST_CENTS = 8_500` (line 2356)
-  is posted as a `repairs` debit / `cash` credit: in the tool at
-  `machinery-logistics.ts` lines 1642–1658, and in the Night pass at
-  `machinery-system.ts#applyMachineLayUp` lines 2495–2512. Live caller chains:
-  registry → dispatcher → `layUpToolEntry.invoke` → `postLedgerEntry`; and
-  `createMachinerySystem#run` → `applyMachineLayUp` → `applyEffects#post`.
-- The protective seam is stamped (`laidUp`, `layUpYearIndex`,
-  `layUpThroughYearIndex = yearIndex + 1`, `layUpStructureId`, `layUpDay`,
-  `sprayerLayUp` for sprayers) and cold-soak damage is skipped while
-  `layUpProtectionActive`/`layUpCoverActive` hold (lines 2388–2419). Capacity removes
-  the slot via `capacity.ts#capacityResourcesForState`'s `machineLaidUpForYear`
-  filter (line 377) and binding gates in `machine-capability.ts` (line 173),
-  `registry/machinery-configure.ts` (line 91), and
-  `registry-work-order-activation.ts` (line 1331).
-- The tool path is immediate: `layUpToolEntry.invoke` stamps `laidUp` and posts cash
-  in the same call (no Night deferral), checks covered-shed capacity, busy orders
-  and cash, supports `dry_run`, and refuses re-lay-up in the same year
-  (`ALREADY_LAID_UP`). The Night auto-path skips a machine already protected this
-  year, so no double post occurs.
+- `lat.md/machinery-labor.md#Acquisition and auctions`: `MACHINE_LAY_UP_NOTICE`
+  signals seasonal lay-up; the public `lay_up_machine` tool sets
+  `layUpRequested` and lays machines up in `standard` runs via the shared Night
+  pass.
+- `lat.md/machinery-labor.md#Machinery wear`: laying up is a separate
+  winterisation authority; `MACHINE_LAY_UP_COST_CENTS` is 8,500.
 
-## What is broken or missing for the agent
+## Source trace
 
-- **F3 (Medium) — documented seam is dead; automatic charge is not agent-controlled.**
-  `lat.md/machinery-labor.md#Acquisition and auctions` says the public tool "sets
-  `layUpRequested` and lays machines up in `standard` runs via the shared night
-  pass" and the acquisition section frames lay-up as an agent signal. The current
-  source contradicts this:
-  - `layUpToolEntry.invoke` sets `layUpRequested: false` (line 1666) and posts the
-    cost directly; it does not enqueue a night request.
-  - `machinery-system.ts#applyMachineLayUp` starts with `const automatic = true`
-    (line 2443). The `else if` branch that would read `machine.layUpRequested ===
-    true` (lines 2446–2459) is unreachable dead code. Any idle, serviceable machine
-    in a freezing season with a covered shed is laid up and charged 8,500¢
-    automatically, whether or not the agent asked.
-  The finance consequence is real, but the agent cannot pre-price or avoid it via
-  the documented `layUpRequested` signal; the only levers are keeping a machine busy
-  or having no covered shed. This is doc/source drift plus a dead seam.
-- Cross-year nuance (informational): `machineLaidUpForYear` checks only
-  `layUpYearIndex === yearIndex`, while `layUpThroughYearIndex = yearIndex + 1`
-  keeps cold protection into the next year. A machine laid up late in year N is
-  therefore counted as available to capacity in year N+1 even though `laidUp` is
-  still true and it remains cold-protected. This does not affect a single 365-day
-  run's in-year accounting but is worth noting.
+- `src/farmbench/engine/machinery-system.ts#MACHINE_LAY_UP_COST_CENTS` (L2513,
+  8_500) and `#MACHINE_LAY_UP_NOTICE` (L2516, `MACHINE_LAID_UP`).
+- Live caller: `src/farmbench/engine/machinery-system.ts#createMachinerySystem`
+  (L729) → `applyMachineLayUp` (L2599), executed every Night.
+- `applyMachineLayUp` computes `freezing = isFreezingSeason(clock.day)` —
+  **calendar-only** (day ≤ 45 or ≥ 330) — and when `freezing` is true lays up
+  every idle, serviceable machine that fits a covered shed, posting 8,500c
+  repairs/cash and a `MACHINE_LAID_UP` notice.
+- Tool caller: `src/farmbench/tools/registry/machinery-logistics.ts`
+  `lay_up_machine` (order ~72.8) and `unlay_machine` (L1763) post the same
+  price.
+- `src/farmbench/engine/scheduler/capacity.ts#capacityResourcesForState`
+  excludes any machine with `machineLaidUpForYear(machine, clock.yearIndex)` —
+  which is `laidUp === true && layUpYearIndex === yearIndex`
+  (`machinery.ts#machineLaidUpForYear` L779). `layUpThroughYearIndex` is **not**
+  consulted by capacity.
 
-## How to fix
+## Runtime evidence (seed 1)
 
-- Either update `lat.md/machinery-labor.md#Acquisition and auctions` to describe the
-  current tool-posts-directly + automatic-night behaviour, **or** make the night
-  path honour `layUpRequested` (set `automatic = false` / read the flag the tool
-  writes) so a paid lay-up is an explicit agent decision and the dead `else if`
-  branch becomes live. Do not leave both paths charging without a shared once-key;
-  today they are mutually exclusive via `layUpProtectionActive`, but a refactor
-  should preserve that guard.
-- Publish each lay-up posting as an agent-visible ledger line with `enablingTool:
-  'lay_up_machine'` so the automatic 8,500¢ charge is traceable in observation.
+`probes/probe-03-layup.seed1.ts`:
 
-**Verdict for this stage:** notice + cost ARE live in standard runs (the prior
-"notice-only" concern is resolved for cost), but the documented request seam is
-dead and the automatic charge is not agent-controlled → F3.
+- Before: `get_action_capacity` → `machines: 10`, `schedulableMachines: 10`;
+  `get_machinery_status` says `freezing: false` (temperature-basis).
+- Three `end_phase` (to run the day-1 Night pass) →
+  - **10 `MACHINE_LAID_UP` notices** (one per machine, each "8500 cents storage prep")
+  - **10 ledger postings** `Winter lay-up <machineId>` debit `repairs` 8,500 /
+    credit `cash` 8,500 → 85,000 cents total (repairs debit total 86,593 incl.
+    the 1,593 upkeep reserve)
+  - `laidUpCount: 10`
+  - **`get_action_capacity` → `machines: 0`, `schedulableMachines: 0`**
+  - cash 10,000,000 → 9,859,347
+- `unlay_machine` issued at that point returns `PHASE_NOT_ALLOWED`
+  (`phase: 'reflection'`, declared `M/A/E`), so the slot is not recoverable
+  until the next interactive phase.
+
+## What works
+
+- In a **standard** season the lay-up notice and its 8,500c cost do post, once
+  per machine, on the first freezing Night.
+- The cost is deducted from cash and debited to `repairs` — a real finance post,
+  not notice-only.
+
+## Critical defect (F1)
+
+Because `applyMachineLayUp` stamps `layUpYearIndex = clock.yearIndex` and
+`machineLaidUpForYear` compares equality with the current `yearIndex`, the
+day-1 auto lay-up keeps the **entire fleet out of capacity for the rest of
+crop year 0** (days 2–365). There is no automatic spring un-lay pass: the agent
+must call `unlay_machine` on every unit (another 8,500c each, 85,000c for the
+opening 10) to recover slots — and cannot even do that while the session is in
+reflection.
+
+This is a benchmark-wide blocker for the "wear-breakdown capacity farmer": a
+correct agent that plants on day 1 and then tracks capacity sees it collapse to
+zero on day 2 with no seasonal return.
+
+## Additional defects
+
+- **Freeze authority disagree** (F4): the wear pass passes the day's temperature
+  into `isFreezingSeason(day, temp)` (`machinery-system.ts` L375), but lay-up
+  calls the calendar-only form (`L2603`). On seed 1 day 1 the status reports
+  `freezing: false` while all 10 units are laid up.
+- **Shed capacity**: default `machine_shed` (3000 sq ft) with
+  `SHED_SQ_FT_PER_IMPLEMENT = 200` fits 15 units, so all 10 opening machines are
+  laid up; there is no cap-based refusal at this fleet size.
+- If no covered shed exists the pass emits `NO_COVERED_SHED` and lays up
+  nothing (source-verified path only; not probed).
+
+## Status
+
+- Evidence class: `source-verified` + `runtime-probed` (seed 1)
+- Outcome: lay-up fires and charges, but it zeroes fleet capacity for the year

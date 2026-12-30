@@ -1,62 +1,44 @@
 # Stage 5 — Recovery
 
-Claim under test: the sheep-correct mineral resolves the deficiency without reapplying the
-toxicity charge, and the withdrawal expiry is observable.
+## Scope
 
-**Result: partially functional** (MIN-01 caveat). All evidence below is **source-verified**.
+The sheep-correct mineral resolves the deficiency without reapplying the toxicity charge, and the withdrawal expiry is observable.
+
+## Verdict
+
+Source-verified **Observable and recoverable**; runtime not re-probed.
+
+Switching to `sheep-mineral` returns a clean assessment (zero copper, sheep species scope), adds mineral inventory, lifts health by only the +0.5 supplement credit, and clears the oldest deficiency flag under the balancing rule. The pre-existing copper withdrawal is not extended or re-charged; its countdown and until-day remain projected until the clock passes. No separate "clear withdrawal" action exists (it is time-fenced), and the sale gate re-opens from state once the clock passes.
 
 ## Evidence matrix
 
-| Gate | Status | Public tool / symbol | Handler / mutation | Night caller | Observation | Ledger effect | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|
-| E — Exposed | pass | `order_input` for `sheep-mineral`, `assess_copper_risk` | closed schema; `sheep-mineral` SKU | — | `recommendedProductId: 'sheep-mineral'` | none | `feed.json#sheep-mineral`, `livestock-nutrition.ts#assessCopperRisk`, line 693 | source-verified |
-| R — Reachable | pass | `order_input` + `manage_livestock action=minerals` | lot must be `sheep-mineral` for clean recovery | — | — | none | `registry-livestock-followups.ts#mineralsFollowup`, lines 699-721 | source-verified |
-| X — Executed | pass | `action=minerals` with a `sheep-mineral` lot | `supplementMinerals` + `mineralBalancingDose` clears one flag | `applyMineralTick` | `clearedFlags`, `inventoryKg`, `balance` | none (no vet bill) | `registry-livestock-followups.ts#mineralsFollowup`, lines 864-890; `livestock-nutrition.ts#supplementMinerals`, lines 237-269 | source-verified |
-| F — Effective | pass | `assessCopperPoisoning` on `sheep-mineral` returns clean | `copperMgPerKg: 0` and `speciesScope: ['sheep']` → no poisoned branch | — | `band: 'none'`, `poisoned: false` | no second toxicity charge | `livestock-ration.ts#FEED_COMPOSITION_CATALOG`, lines 344-348; `livestock-nutrition.ts#assessCopperPoisoning`, lines 580-587 | source-verified |
-| O — Observable | pass | `get_food_safety_status`, `get_herd_status`, `assess_mineral_status` | countdown from persisted treatment ticks | — | `ticksRemaining`, `daysRemaining`, `enablingTool` | none | `w3-read-tools.ts#foodSafetyStatusTool`, lines 401-488; `food-safety-residue-lab.ts#residueLabGate`, lines 153-174; `registry/foundation.ts#herdStatus`, lines 478-487 | source-verified |
-| S — Settled | partial | — | `sheep-mineral` dose at tool time is not stamped; a same-day copper dose can be re-applied | nightly copper path is stamped | — | extra vet bill / extra deaths possible (MIN-01) | `registry-livestock-followups.ts#mineralsFollowup`, lines 770-862 (no `copperDoseStamps` write); `livestock-nutrition.ts#copperDoseStampKey`, lines 911-917 | source-verified |
-| P — Repeatable | n/a | — | — | — | — | — | — | — |
+| # | Claim | Source | Evidence class | Result |
+|---|---|---|---|---|
+| 5.1 | `sheep-mineral` is clean for sheep | `FEED_COMPOSITION_CATALOG['sheep-mineral']` copper 0, scope `['sheep']` (`livestock-ration.ts:345-349`); `assessCopperPoisoning` returns the clean object (580-588) | source-verified | present |
+| 5.2 | No second toxicity charge on recovery | `mineralsFollowup`: only calls `applyCopperPoisoning` when `poisoning.poisoned` (775-778); clean path returns `OK` with no vet ledger and no head loss (`registry-livestock-followups.ts:868-899`) | source-verified | present |
+| 5.3 | Recovery feeds the herd mineral reserve and clears a flag | `supplementMinerals` (`livestock-nutrition.ts:238`), `mineralBalancingDose` (316), `setMineralDeficiencies` (272) | source-verified | present |
+| 5.4 | Health only gets the +0.5 supplement bonus | `supplementMinerals` line 258: `Math.min(100, healthPct + 0.5)` | source-verified | present |
+| 5.5 | Prior copper withdrawal persists through the switch | withdrawal lives on `herd.treatments` or on individual `withdrawalUntil*`; `mineralsFollowup` never clears it; `saleGateForHerd` still sees it | source-verified | present |
+| 5.6 | Withdrawal expiry is observable | `observe-alerts.ts:5355-5364` publishes `ticksRemaining`, `daysRemaining`, `untilYearIndex`, `untilDay`, `copperCause`; `withdrawalCauseView` (`observe-views.ts:6143`) | source-verified | present |
+| 5.7 | Recovery recommendation is surfaced | `assessCopperRisk` returns `recommendedProductId: 'sheep-mineral'` (693); `COPPER_RISK` alert message (`observe.ts:5010`) | source-verified | present |
+| 5.8 | Sale gate re-opens from state after expiry | `saleGateForHerd` computes remaining from `currentTick`; zero remaining → `OK`, then `livestockSaleGate` runs the rest of the gate chain | source-verified | present |
+| 5.9 | Recovery pinned by tests | `tests/unit/engine/chunk-t6-copper.test.ts:164-200`; `tests/unit/engine/copper-herd-projection.test.ts:125-137`; `tests/unit/entity-readiness/contractors-nutritionist.test.ts:653` | committed-artifact | pass on record |
 
-## Complete trace (section 4)
+## Complete trace
 
-1. **Clean recovery SKU** — `FEED_COMPOSITION_CATALOG['sheep-mineral']` has
-   `copperMgPerKg: 0` and `speciesScope: ['sheep']` (`livestock-ration.ts`, lines 344-348).
-   `assessCopperPoisoning` returns its `clean` object when the profile is undefined, has no
-   copper, or includes the species (`livestock-nutrition.ts`, lines 580-587), so a
-   `sheep-mineral` dose never enters the poisoning branch: no health hit, no deaths, no vet
-   bill, no new withdrawal. **source-verified**.
-2. **Deficiency recovery** — `mineralsFollowup` on a clean lot calls `supplementMinerals`
-   (lines 747-753), computes `mineralBalancingDose` (lines 754-757) and clears at most the
-   single oldest real flag (lines 758-765), echoing any caller `clearDeficiencies` as
-   ignored (line 746, 840-842). The nightly `applyMineralTick` repeats this cover-based
-   balancing (`livestock-nutrition.ts`, lines 163-195). **source-verified**.
-3. **Recommendation** — `assessCopperRisk` returns `recommendedProductId: 'sheep-mineral'`
-   when a normalized sheep species is paired with `mineral-mix` (`livestock-nutrition.ts`,
-   line 693), giving the agent a discoverable recovery path. **source-verified**.
-4. **Withdrawal expiry observation** — the copper treatment persists `withdrawalTicks =
-   112`; `get_food_safety_status` publishes per-herd remaining ticks
-   (`w3-read-tools.ts#foodSafetyStatusTool`, lines 401-488), while the sale-side
-   `residueLabGate` derives `daysRemaining = withdrawalDaysRemaining(ticks)` and an
-   enabling tool (`food-safety-residue-lab.ts`, lines 153-174). `get_herd_status`
-   publishes `withdrawal.ticksRemaining` from `saleEligibility`
-   (`registry/foundation.ts`, lines 478-487). The gate re-computes remaining ticks from
-   `recordTreatment`'s start tick against `currentTick`, so expiry comes from the clock,
-   not a caller label. **source-verified**.
-5. **Night caller** — `applyNightlyCopperDose` writes `copperDoseStamps` keyed by
-   `(lotId, yearIndex, day)` capped at `MAX_COPPER_DOSE_STAMPS` (`livestock-nutrition.ts`,
-   lines 951-974). `feedLivestock` writes the same stamp (`registry-livestock.ts`, lines
-   945-951). **source-verified**.
-6. **Gap (MIN-01)** — `mineralsFollowup` applies `applyCopperPoisoning` directly (lines
-   770-862) but never writes `copperDoseStamps`, and `applyCopperPoisoning` itself does not
-   add a stamp. A second `action=minerals` call with the same copper lot on the same
-   year/day therefore re-applies health loss, deaths, vet bill and a fresh withdrawal.
-   The feed path and nightly path are stamped; the explicit minerals path is not.
-   **source-verified**.
+| Leg | Value |
+|---|---|
+| Public tool | `manage_livestock action=minerals` with the `sheep-mineral` lot; read `assess_copper_risk` for the recommendation |
+| Handler | `mineralsFollowup` (`registry-livestock-followups.ts:692`) |
+| Mutation | `supplementMinerals` + `setMineralDeficiencies`; lot quantity/value reduced; chain-audit row `livestock-herd:feed-water` complete (872-878) |
+| Night caller | Night `advanceHerdForTick` does not re-dose from `sheep-mineral` (copper 0, scope includes sheep → `applyNightlyCopperDose` returns early at 940-953) |
+| Observation | `herd.mineral.copperBand === 'none'` after the clean supplement; `withdrawal` stays active with `copperCause: true` until expiry; `assess_copper_risk` reports `poisoned: false` |
+| Ledger effect | None on the clean path (MIN-04: also no feed expense); prior copper vet bill remains in the historical ledger; no second charge |
+| Exact symbols | `livestock-nutrition.ts#assessCopperPoisoning` (558), `#assessCopperRisk` (675), `#supplementMinerals` (238), `#mineralBalancingDose` (316), `registry-livestock-followups.ts#mineralsFollowup` (692), `livestock-sale-gate.ts#livestockSaleGate` (494) |
+| Evidence class | source-verified; committed-artifact; runtime not re-probed |
 
-## Resolved since prior audit (recovery)
+## Notes
 
-`sheep-mineral` is confirmed as a clean, copper-free recovery SKU with a discoverable
-recommendation, and withdrawal expiry is observable from persisted treatment ticks. These
-prior hedges are **source-verified** and are not re-reported as open findings. The open
-recovery defect is narrowly the missing same-day stamp on the explicit minerals path
-(MIN-01).
+- Recovery is a **product switch plus time**, not a fee or a cure action: the only remediation for a withdrawal clock is ticking past it. This matches the published food-safety model (withdrawal periods gate sale).
+- The observation's copper **band** is recomputed from `herd.minerals.lastProductId ?? 'mineral-mix'` and `inventoryKg` (`observe-alerts.ts:5005-5009`). After the switch it reads `none`, but the withdrawal's `copperCause` remains true from the persisted treatment/disease record (5015-5020), so the two surfaces agree.
+- Stage-5 gate status: **Observable and recoverable** (source-complete; MIN-03, MIN-04 open).

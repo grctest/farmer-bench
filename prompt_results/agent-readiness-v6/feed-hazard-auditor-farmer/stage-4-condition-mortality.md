@@ -1,25 +1,67 @@
-# Stage 4 — Condition and mortality: does hazard drift persist and is it observable?
+# Stage 4 — Condition and mortality
 
-**Stage verdict: Fully functional.** Reserve quality, condition drift and nightly mortality are all live helpers with real callers, write persisted herd state, and are consumed by the same observation roll-up that predicts them. The hazard mortality term added in stage 3 flows through the same fold. No open finding is specific to this stage.
+**Goal:** trace reserve quality, condition drift and daily mortality after hazard
+exposure; verify the effect persists across ticks and is observable before irreversible
+head loss.
+
+**Evidence class:** `source-verified`. No runtime probe.
+
+## Trace
+
+Hazard → health → condition/mortality → persistence → observation:
+
+1. **Feed-time** `healthPenalty` lowers `herd.healthPct` immediately
+   (`registry-livestock.ts#feedLivestock`).
+2. **Night** `hazardHealthPenalty` (from the active-lot downgrade) is passed into
+   `herdSufficiency`:
+   - `nextHealthPct = max(0, herd.healthPct - deficiency*1.5 - hazardHealthPenalty)`
+   - `conditionOffset` target includes `hazardHealthPenalty`, so the measured condition
+     drifts down.
+   (`src/farmbench/engine/livestock-tick-helpers.ts#herdSufficiency`)
+3. **Condition drift** — `src/farmbench/engine/livestock-reserves.ts#conditionDrift`:
+   base `+0.02/day`, minus feed shortfall (0.25·shortfall), water shortfall
+   (0.35·shortfall), thermal, disease, low health. Hazard exposure reaches condition
+   through the reduced `feedQuality` (feed sufficiency) and through the lower health.
+4. **Daily mortality** — `src/farmbench/engine/livestock-reserves.ts#dailyMortality`
+   plus `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`:
+   - base `0.0002`; + feed shortfall 0.02, + water 0.035, + condition < 3, + health < 0.6,
+     + thermal, + crowding, + disease, + age, + colostrum, + deficiency.
+   - `settleMortality` adds `hazardMortality` (0.02 at full hazard factor) to
+     `extraMortalityRate`, which feeds a carried `mortalityDebt`; integer head loss is
+     settled and the dead-stock write-off is posted
+     (`src/farmbench/engine/livestock.ts`, `livestockWriteOffEntries`,
+     `LIVESTOCK-MORTALITY:<year>-<day>-<phase>` once key).
+   - `HERD_ATTRITION` notice is raised with a cause string
+     (`livestock.ts`), and mortality-due book value is posted through
+     `livestockWriteOffEntries`.
+5. **Persistence:** `healthPct`, `conditionScore`, `tickConditionOffset`,
+   `tickMortalityDebt`, `feedQuality` are persisted on the herd; the tick reads and
+   re-writes them every tick. Hazard exposure therefore compounds across ticks rather
+   than expiring.
+6. **Observability before irreversible loss:**
+   - `get_herd_status` publishes `healthPct`, `conditionScore`, `bcsTrend`,
+     `feedQuality`, `reserves`, and `care`.
+   - `get_observation` publishes the herd detail (`healthPct`, `welfare`,
+     `feedReserveKg`, `withdrawal`, `standstill`, …) and the `HERD_ATTRITION` notice
+     is in `state.notices` (read via `get_notices`).
+   - `dailyMortality` has no dedicated pre-death alert; the only advance signal is the
+     falling `healthPct` / `conditionScore` and the `HERD_ATTRITION` notice after the
+     fact.
 
 ## Evidence matrix
 
-| Public tool / action | Registration & availability | Handler | Engine mutation | Night caller | Persisted state / invariant | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|
-| `manage_livestock action=reserves` / `get_herd_status.reserves` | `manage_livestock` order 81 M/A/E; `get_herd_status` phase `*` | `reserveQualityReport(...)` | none for read; `feed`/`water` mutate reserve seams | Night tick reads reserves | `herd.feedReserveKg`, `feedReserveValueCents`, `waterReserveL` | `low feed quality`, `frozen water`, `<1 day cover` alerts | reserve value is in NAV inventory bucket | `livestock-reserves.ts#reserveQualityReport` L295-359; `foundation.ts#herdStatus` L384-393 | source-verified |
-| condition drift (internal) | n/a | `conditionDrift(...)` | writes `herd.conditionScore`, healthDelta | `livestock.ts#updateLivestock` L303-313 via Night | `herd.conditionScore`, `conditionScoreHistory` (tracked only) | `bcsTrend` on `get_welfare_report`/`get_herd_status` | condition factor prices cull value | `livestock-reserves.ts#conditionDrift` L136-188 | source-verified |
-| daily mortality (internal) | n/a | `dailyMortality(...)` | writes `herd.head`, `valueCents`; deadstock movement | `livestock-tick-helpers.ts` L404/432/464 (Night only) | `herd.head`, `herd.individuals[].status='dead'` | `reserves.alerts`, welfare index | head/value loss reduces NAV livestock bucket | `livestock-reserves.ts#dailyMortality` L194-269 | source-verified |
-| hazard mortality term | n/a | `hazardMortality=(1-factor)*0.02` | as above | `advanceHerdForTick` L1470 → settle L464 | same | notice gap covered by FH-03 | same | `livestock-tick.ts:1430,1470,1577`; `livestock-tick-helpers.ts:464` | source-verified |
+| Claim | Source symbol | Class | Result |
+|---|---|---|---|
+| Hazard health penalty feeds `nextHealthPct` | `livestock-tick-helpers.ts#herdSufficiency` | source-verified | pass |
+| Condition drift reads feed sufficiency and health | `livestock-reserves.ts#conditionDrift` | source-verified | pass |
+| Daily mortality includes hazard term | `livestock-reserves.ts#dailyMortality`; `livestock-tick-helpers.ts#settleMortality` | source-verified | pass |
+| Integer head loss and write-off posted | `livestock.ts` (`livestockWriteOffEntries`, `LIVESTOCK-MORTALITY:...`) | source-verified | pass |
+| Hazard effect persists across ticks | `HerdState.feedLot`/`feedQuality`/`healthPct`/`tickMortalityDebt` persistence | source-verified | pass |
+| Pre-death hazard signal exposed to the agent | `get_herd_status` (`healthPct`, `conditionScore`, `feedQuality`); `get_notices` | source-verified | partial (no dedicated hazard alert) |
 
-## Trace (source-verified)
+## Gate verdict
 
-1. **Reserve quality authority.** `reserveQualityReport` derives `feedQuality` from `feedReserveValueCents/feedReserveKg` via `feedQualityFromValue` (nominal 30 cents/kg; ≥90% fully usable, cheap lots floored at 0.5), `waterQuality` from freeze fraction × lab score × trough sizing share, and emits alerts for quality <0.8, frozen water and <1 day cover (`livestock-reserves.ts:295-359`). The same quality shares drive `usableFeedKg`/`usableWaterL` and the mortality sufficiency legs, so an observation cannot disagree with the predicted loss.
-2. **Condition drift persist.** `conditionDrift` starts `delta = +0.02/day`, subtracts `deficiency*0.05`, feed shortfall `*(0.25)`, water shortfall `*(0.35)`, thermal `*(0.15)`, disease `*(0.2)`, low-health `0.1`, and clamps to 1..5; `healthDelta` is ±bounded (`livestock-reserves.ts:136-188`). `livestock.ts#updateLivestock` consumes it on the daily path (L303-313). `get_welfare_report`/`get_herd_status` publish `bcsTrend` from `herd.conditionScoreHistory` (`foundation.ts:491`, `animal-care.ts:899-901`); note that history is appended only for tracked herds via `nextBcsHistory` (`livestock-depth.ts:149-162`), so untracked herds show the score but no trend.
-3. **Mortality persist.** `dailyMortality` starts at `0.0002/day`, adds feed (0.02), water (0.035), condition (<3 → 0.004/pt), health (<0.6 → 0.01/pt), thermal, crowding, disease (0.02), young/old, colostrum and mineral deficiency terms, caps at 1, and rounds head loss up only at rates ≥0.5 (`livestock-reserves.ts:194-269`). The Night-only `hazardMortality` term from stage 3 is added in `livestock-tick-helpers.ts:464`.
-4. **Atomicity / uniqueness.** Head loss retires tracked individuals with `status='dead'` and writes a deadstock movement; `assertStateInvariants` validates inventory lots and ledger balance on commit/tick/snapshot (`engine/state/invariants.ts#assertStateInvariants` L1232-1256; lot checks L819-878). Notice ids use `uniqueNoticeId` (`livestock-depth.ts:132-135`), keeping the hazard notice idempotent per herd/day.
-5. **Observability before irreversible loss.** `get_herd_status` publishes `healthPct`, `conditionScore`, `reserves.alerts`, `withdrawal`, `bcsTrend` before the next Night, so a watching agent sees the downward drift before head loss. The **notice** for the hazard cause is incomplete (FH-03), but the numeric health/condition/reserve readouts still disclose the drift.
-6. **Settlement.** NAV prices `herd.valueCents` directly (`scoring.ts#collectRawSums` L797-799), so mortality and condition haircuts reach NAV without a separate ledger posting. The ledger `livestock`/`losses` accounts are not the NAV authority for head value; the missing copper write-off (FH-05) is a ledger-consistency defect, not a NAV double count.
+**Effective:** pass for `healthPct`, `feedQuality`, condition drift and mortality.
+**Observable:** partial — the persisted numbers move, but no named hazard alert
+precedes the head loss (see F4/F5).
 
-## Bottom line
-
-Fully functional with the cross-stage notice caveat carried from stage 3. No new finding.

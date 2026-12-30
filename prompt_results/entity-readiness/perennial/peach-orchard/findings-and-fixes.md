@@ -1,125 +1,262 @@
 # Findings and fixes — peach orchard block
 
-Severity ranking: Critical (core-loop blocker / state corruption / harness crash / money mint),
-High (advertised capability dead, materially misleading, economically exploitable, major
-compliance gap), Medium (partial mechanic, hidden state, material agent friction), Low
-(localized schema/document/helper drift). No Critical findings. All entries are
-`source-verified` unless marked `source-derived`.
+Re-derived from the current tree on 2026-12-29 for
+`prompts/plan-prompt/perennial-03-peach-orchard.md`.
 
-## PP-01 — High — three-year bearing gate makes fruit monetization unreachable in the scored horizon
+Method: static source verification. Evidence class `source-verified` only;
+no runtime probe was executed. Every finding names an exact file/symbol fix and
+a positive and negative regression scenario.
 
-- **Finding:** `PERENNIAL_PROFILES.peach.bearingAgeYears = 3`
-  (`src/farmbench/engine/perennial-blocks.ts:153`) and
-  `#harvestBlock:980–981` return `NOT_BEARING` while
-  `clock.yearIndex - establishedYearIndex + 1 < 3`. `PERENNIAL_RUN_HORIZON_YEARS = 1`
-  (`perennial-blocks.ts:110`), so no `FRUIT-peach-<year>` lot can be minted — and therefore
-  no `sell_perennial_fruit` cash — inside a single 365-day run. The block is honestly
-  disclosed as `noMonetizationPath` (`tools/registry/perennial-blocks.ts:589–591`),
-  `bearsWithinHorizon: false` (`perennial-blocks.ts:1557`) and `paybackBeyondHorizon: true`
-  (`tools/registry/perennial-blocks.ts:669–689`), so this is not a fake harvest. It is
-  nevertheless an advertised capability that is dead in the benchmark's only horizon.
-- **Caller chain:** dispatcher → `establish_perennial_block` → `harvest_perennial_block`
-  → `sell_perennial_fruit`.
-- **Persisted before/after:** block, age stamp and NAV structure persist; no lot or
-  `crop_sales` posting exists in the run.
-- **Ledger/NAV effect:** capital/NAV play only; no in-run revenue. Source-derived, not
-  runtime-probed.
-- **Exact fix:** either support multi-year attempts in the season orchestrator
-  (`src/farmbench/season/orchestration.ts#orchestrateSeason`) so years 2–3 are simulated,
-  or make the scoring path formally treat a juvenile peach block as a held capital asset
-  with an explicit `noMonetizationPath` line on the score card (`src/farmbench/engine/scoring.ts#scoreFarmRun`).
-  Do **not** lower `bearingAgeYears` or grant an in-year fruit lot.
-- **Positive regression:** a three-year attempt establishes, prunes/thins each care season,
-  harvests in year 3 and sells one `FRUIT-peach-<year>` lot for book value.
-- **Negative regression:** a year-1 `harvest_perennial_block` returns `NOT_BEARING`, mints
-  no lot and posts no cash.
-- **Evidence class:** `source-verified` (gate/disclosures) + `source-derived` (impossibility).
+| ID | Severity | Title |
+|---|---|---|
+| F-01 | High | Canonical 40-acre opening cannot fund a peach block; `INSUFFICIENT_FUNDS` hides the shortfall |
+| F-02 | Medium | `sample`-grade fruit gate bypassed through `process_harvest_lot` → `sell_perennial_fruit` |
+| F-03 | Low | `paybackYears` omits juvenile years and annual care cost |
+| F-04 | Low | Same-year establish → remove refunds 100% of capital |
+| F-05 | Low | Removal preview `navBasisCents` uses gross basis instead of carried NAV |
+| F-06 | Low | `sell_perennial_fruit` generated schema does not require `lotId` |
 
-## PP-02 — Medium — removal never posts the wear disposal loss; `equipment` retains a residual
+---
 
-- **Finding:** `structuresWearNight` (`src/farmbench/engine/finance/structure-wear-night.ts:15–32`)
-  lowers every structure's condition/resale through `applyStructureConditionWrite`
-  (`src/farmbench/engine/machinery.ts:540–552`) with **no ledger posting**, and
-  `applyStructureWeatherDamage` (`infrastructure-assets.ts:1307–1365`) is likewise a pure
-  state write. At establishment, `equipment` is debited the full
-  `perennialBlockValueCents` (`perennial-blocks.ts:467–479`). At removal, `#removeBlock`
-  credits `equipment` only `salvageValueCents = structure.resaleValueCents`
-  (`perennial-blocks.ts:1372, 1417–1436`). The difference `navBasisCents − salvageValueCents`
-  stays in the `equipment` asset account after the structure is gone. NAV itself is
-  correct — `computeNav` structures (full basis) is offset by
-  `environmentalQualityBreakdown.structureConditionCents`
-  (`scoring.ts:569–577, 929–942`) — but the balance-sheet asset basis diverges from NAV and
-  no disposal loss is recognised.
-- **Caller chain:** dispatcher → `establish_perennial_block` → Night wear →
-  `remove_perennial_block`.
-- **Persisted before/after:** block and `PERENNIAL-<fieldId>` structure removed; field
-  history/removal stamp written; `equipment` account still holds the wear haircut.
-- **Ledger/NAV effect:** phantom ledger asset; NAV unchanged. No harness crash (all posted
-  entries balance) and no money mint.
-- **Exact fix:** in `removeBlock` (`src/farmbench/engine/perennial-blocks.ts:1417–1436`),
-  extend the single balanced posting so `equipment` is credited the full `navBasisCents`,
-  with `cash` debited `salvageValueCents` and `losses` debited
-  `max(0, navBasisCents − salvageValueCents)`. Do not post when salvage and haircut are both
-  zero. Keep the existing `sameYearRemovalChargeCents` logic.
-- **Positive regression:** after a worn block's removal, `equipment` account returns to its
-  pre-establishment balance and `losses` increases by exactly the wear haircut.
-- **Negative regression:** a retry of `remove_perennial_block` returns
-  `NO_PERENNIAL_BLOCK` and posts nothing; an establishment-year removal with same-year
-  harvest still credits zero salvage.
-- **Evidence class:** `source-verified` for postings and wear; `source-derived` for the
-  residual arithmetic. This is an update of the prior "NAV basis vs removal resale"
-  lead: effective NAV and salvage now converge, the open defect is the ledger residual.
+## F-01 (High) — Canonical opening cannot fund a 40-acre peach block, and the refusal does not disclose the shortfall
 
-## PP-03 — Low — `sell_perennial_fruit` has no required `lotId` alternative at the schema boundary
+**Evidence.**
 
-- **Finding:** unlike the other eight perennial tools, `sell_perennial_fruit`
-  (`src/farmbench/tools/registry/perennial-blocks.ts:422–440`) declares no `inputSchema`
-  and is absent from `REQUIRED_TOOL_ARGS`
-  (`src/farmbench/tools/registry.ts:588–597`). Its generated schema includes `lotId`/
-  `lot_id` from `COMMON_TOOL_ARG_KEYS` but does not require either. An empty native call
-  reaches the handler with `lotId` undefined and returns the domain code `NO_SUCH_LOT`
-  instead of a boundary `VALIDATION_ERROR` naming `lotId`.
-- **Caller chain:** dispatcher → `sell_perennial_fruit` → `sellPerennialFruitLot`.
-- **Persisted before/after:** none; rejection keeps state and cash unchanged.
-- **Ledger/NAV effect:** none; agent friction / schema parity drift.
-- **Exact fix:** add `sell_perennial_fruit: [['lotId', 'lot_id']]` to `REQUIRED_TOOL_ARGS`
-  in `src/farmbench/tools/registry.ts` near line 597, or declare a closed `inputSchema`
-  with an `anyOf` required group on the tool at
-  `src/farmbench/tools/registry/perennial-blocks.ts:425`.
-- **Positive regression:** `sell_perennial_fruit(lot_id='FRUIT-F-001-3')` passes validation,
-  reaches the handler and settles at book value.
-- **Negative regression:** an empty `sell_perennial_fruit` call fails at validation with
-  path `/lotId` and no handler invocation.
-- **Evidence class:** `source-verified`.
+- The standard opening state has one 40-acre field (`F-001`) and
+  10,000,000 ¢ cash: `src/farmbench/engine/scenario.ts:714-724` (one field,
+  `acres: 40`) and `:80,766` (`STARTING_CASH_CENTS = 10_000_000`).
+- `PERENNIAL_PROFILES.peach.establishmentCostCentsPerAcre = 1_500_000`
+  (`perennial-blocks.ts:155`). `establishBlock` costs
+  `max(1, round(acres × 1,500,000 × costFactor))`
+  (`perennial-blocks.ts:278-290`) = 60,000,000 ¢ (open_center) to
+  70,800,000 ¢ (pergola) for 40 acres.
+- `establishBlock` refuses at `perennial-blocks.ts:436-438`
+  (`INSUFFICIENT_FUNDS`), and the tool handler returns only
+  `{ fieldId, cropId }` (`tools/registry/perennial-blocks.ts:231-233`).
+- The opening lease is leased, so there is no owned-land equity in the
+  borrowing base (`lender.ts:341-368`); operating-line headroom is
+  5,000,000 ¢ (`scenario.ts:81`).
 
-## PP-04 — Low — `chillHours` is published in the profile but has no engine consumer
+**Impact.** On the canonical standard scenario an agent cannot establish a
+peach block without first raising ~50M ¢ (or the scenario changing); the
+capability is therefore unreachable as a day-1 action, and the error body does
+not say how much is missing or what tool to call.
 
-- **Finding:** `PERENNIAL_PROFILES.peach.chillHours = 800`
-  (`src/farmbench/engine/perennial-blocks.ts:148`) has no engine reader; `get_perennial_profiles`
-  does not emit it and neither `perennialBlockView` nor `perennialBlockFactor` consumes it.
-  No chill accumulation or warm-winter deficit exists for a block, so the advertised
-  "800 chill hours" is a display-only profile constant. The prompt explicitly warns that a
-  helper/constant without a live caller is not an implemented loop.
-- **Caller chain:** none in `src/farmbench/**` (only a display path in
-  `src/_astro/src/game/perennial-plan.ts`).
-- **Persisted before/after:** no chill state; a warm winter leaves the factor unchanged.
-- **Ledger/NAV effect:** none; missing consequence / materially misleading display.
-- **Exact fix:** either accumulate winter chill on the block (a bounded persisted stamp
-  written from Night weather) and apply a capped deficit term in `#perennialBlockFactor`
-  (`src/farmbench/engine/perennial-blocks.ts:1466–1515`), or remove `chillHours` from
-  `PERENNIAL_PROFILES` and label the frontend value explicitly as advisory display only.
-  Keep any new term bounded and factored into the existing `[0.6, 1.2]` clamp.
-- **Positive regression:** a cold-deficient winter lowers the block factor and fruit grade
-  relative to a sufficiently chilled control on the same seed.
-- **Negative regression:** a winter at or above the profile requirement leaves the factor
-  exactly neutral versus the current baseline.
-- **Evidence class:** `source-verified` (grep of all `src/farmbench/**` readers).
+**Fix.**
 
-## Not re-reported — resolved in current source
+- Engine/tool: add a shortfall envelope to the refusal. In
+  `src/farmbench/tools/registry/perennial-blocks.ts` (`establish_perennial_block`
+  invoke, lines 227-233), compute `requiredCents` from
+  `perennialBlockValueCents` and `availableCents = state.finance.cashCents`,
+  return them with `enablingTool: 'request_credit'` (and mention
+  `borrow_operating_line`).
+- Scenario or product: add an establishment-cost-aware disclosure on
+  `get_perennial_profiles` (e.g. `minimumFieldAcresForOpeningCash`) or publish a
+  smaller / affordable perennial field in the opening scenario so the advertised
+  loop is reachable on the default run.
 
-- Advisory score validation plus ≤1 clamp on the stored harvest factor (prior P-01/P-02).
-- `crop_id` alias and explicit `enforced: false` owner-hour disclosure (prior P-03/P-04).
-- Tender-crop frost exposure through `FROST_TENDER_CROPS` / `frostHarvestGateForField`.
-- "Documented age-based salvage": no such claim exists in current non-test `lat.md/` docs
-  and no age term in `removeBlock`; not an open documentation defect.
-- "NAV full basis vs removal resale mismatch": effective bases converge (see PP-02 note).
+**Regression scenarios.**
+
+- Positive: a state with `cashCents >= 60_000_000` establishes a 40-acre peach
+  block and posts the `equipment` / `cash` ledger exactly once; a state with
+  10,000,000 ¢ returns `INSUFFICIENT_FUNDS` with `requiredCents: 60000000`,
+  `availableCents: 10000000`, and `enablingTool: 'request_credit'`, with
+  `state` unchanged.
+- Negative: no refusal path mints cash, a lot, a structure or a second ledger
+  entry; `get_perennial_profiles` never quotes a cost below the formula.
+
+---
+
+## F-02 (Medium) — `sample`-grade fruit gate bypassed through post-harvest processing
+
+**Evidence.**
+
+- `FRUIT_REFUSED_GRADES = ['sample']` (`perennial-blocks.ts:294`).
+- `processHarvestLot` (`src/farmbench/engine/postharvest.ts:508-700`) accepts a
+  `lb` peach lot (`lotQuantityKg`, `:230-268`), sets
+  `grade = flowerLot ? ... : postharvestProduceGrade(lot, profile.grade)`
+  (`:668-670`), which returns the line grade `'A'` when no storage-loss / bruise
+  / chill stamp exists (`postharvestProduceGrade`, `:108-125`), and raises
+  `valueCents` by `profile.valuePremiumPct` (10–22%: `POSTHARVEST_LINES`,
+  `:47-104`; `processedValue`, `:636-642`).
+- `sellPerennialFruitLot` (`perennial-blocks.ts:1124-1254`) then sees
+  `productId === 'peach'` (still perennial), `grade === 'A'` (not in
+  `FRUIT_REFUSED_GRADES`) and `fruitSaleBasis === undefined`
+  (`isFruitInstantSaleBasis` returns true for undefined, `:322-327`), and
+  settles the lot at its boosted value.
+
+**Impact.** The documented contract "fruit grades refused at every outlet; only
+a paid disposal clears them" does not hold: a refused lot can be re-graded and
+sold at the same fruit outlet after a post-harvest pass. The economic gain is
+small and the pass costs labour/energy/capital, so this is not a free-cash mint,
+but it is a real gate bypass and a compliance reversal of a stated invariant.
+
+**Fix.**
+
+- In `src/farmbench/engine/perennial-blocks.ts#sellPerennialFruitLot`, refuse any
+  `isPerennialCropId(lot.productId)` lot whose persisted
+  `preProcessingGrade` (or a new `sourceGrade` stamp) is in
+  `FRUIT_REFUSED_GRADES`, regardless of the current grade; and/or reject a
+  post-harvest line on `isPerennialCropId` lots in
+  `src/farmbench/engine/postharvest.ts#processHarvestLot` (before minting the
+  graded lot).
+- Keep the disposal authority as the single exit
+  (`disposePerennialFruitLot`).
+
+**Regression scenarios.**
+
+- Positive: a harvested peach lot with `qualityFactor < 0.70` (grade `sample`)
+  is refused with `QUALITY_REFUSED`; after `process_harvest_lot` it is still
+  refused at `sell_perennial_fruit`, and only `disposePerennialFruitLot`
+  (or an equivalent donated/forced-sale disposal) removes it for the 2,500 ¢
+  `losses` debit.
+- Negative: a US No. 1 / US No. 2 lot flows through the post-harvest line and
+  still settles at `sell_perennial_fruit`; processing cost/energy is charged and
+  no grade or price key from the caller changes the outcome.
+
+---
+
+## F-03 (Low) — `paybackYears` omits juvenile years and annual care cost
+
+**Evidence.**
+
+- `perennialBlockView` computes `bearingGrossRevenueCentsPerAcre =
+  yield × price = 750,000` and `paybackYears = ceil(1,500,000 / 750,000) = 2`
+  (`perennial-blocks.ts:1725-1739`), with `paybackBeyondHorizon = paybackYears >
+  horizonYears`.
+- The same view exposes `yearsToBearing` (2 at establishment) and the profile's
+  `pruneCostCentsPerAcre` (22,000) and `thinCostCentsPerAcre` (30,000), but the
+  payback number does not include them.
+
+**Impact.** An agent reading `paybackYears = 2` may think payback is in two
+years; the real break-even (first harvest in year 3, care 52,000 ¢/acre/yr) is
+about five crop years from establishment. The horizon flag is still honestly
+`true`, so this is a readability / framing defect rather than a settlement bug.
+
+**Fix.** In `src/farmbench/engine/perennial-blocks.ts#perennialBlockView`,
+either rename the field to `bearingYearsToRepayGross` or compute
+`paybackYears = (bearingAgeYears - 1) + ceil(establishment / (gross - care))`
+and expose the care-cost basis alongside it.
+
+**Regression scenarios.**
+
+- Positive: a new peach block reports a payback of at least `yearsToBearing + 1`
+  and discloses the annual care cost; a fully-grown bearing block reports the
+  remaining gross-only payback.
+- Negative: `paybackBeyondHorizon` stays `true` for every three-year-bearing crop
+  at establishment, and no farming arithmetic silently reduces the establishment
+  cost.
+
+---
+
+## F-04 (Low) — Same-year establish → remove refunds the full establishment cost
+
+**Evidence.**
+
+- `removeBlock` (`perennial-blocks.ts:1383-1389`) computes
+  `sameYearRemovalChargeCents = establishedYearIndex === clock.yearIndex &&
+  harvestedThisYear ? carriedSalvageCents : 0`.
+- For peach, a harvest in the establishment year is impossible
+  (`harvestBlock` age gate, `:976-983`), so the charge is always 0 and
+  `removeBlock` credits `carriedSalvageCents` in full (`:1415-1433`).
+
+**Impact.** Establish + remove in the same year is a 100% refund (only owner
+hours are consumed). It mints no cash and yields no fruit, so it is not
+exploitable for profit; it does let an agent park/unwind capital at par without
+any friction.
+
+**Fix.** Either apply a small non-refundable establishment/removal charge in
+`removeBlock` whenever `establishedYearIndex === clock.yearIndex`, or document
+explicitly in `lat.md/crops.md` that a same-year unwind is at par. Do not change
+the multi-year salvage basis.
+
+**Regression scenarios.**
+
+- Positive: establishing and removing a peach block in the same year yields no
+  net cash gain or loss beyond the documented rule; the structure is gone and
+  `lastPerennialRemovalYearIndex` blocks a re-establish that year.
+- Negative: removing a block after a bearing-year harvest still cannot refund
+  establishment capital (the existing same-year harvest charge applies); no
+  ledger line is posted twice.
+
+---
+
+## F-05 (Low) — Removal preview `navBasisCents` does not match carried NAV for damaged blocks
+
+**Evidence.**
+
+- `removeBlock` (`:1373-1378`) and `perennialBlockRemovalPreview` (`:1804-1810`)
+  set `navBasisCents = structure.fullResaleValueCents ?? structure.resaleValueCents`.
+- `computeNav` carries `structureNavBasisCents` (the same full basis) **plus**
+  the negative `environmentalQualityBreakdown.structureConditionCents`
+  (`scoring.ts:464-485`, `:600-605`, `:884-895`), i.e. the net carried value is
+  `resaleValueCents` after any storm damage, not the gross basis.
+- `removalHaircutCents = max(0, navBasisCents - salvageValueCents)` therefore
+  reports the storm difference as a removal haircut.
+
+**Impact.** Cosmetic/read-out mismatch only; the cash and structure removal
+still settle at the correct `resaleValueCents`. It can mis-rank the block in a
+capital decision readout.
+
+**Fix.** In `perennialBlockRemovalPreview` and the `removeBlock` response, set
+`navBasisCents` to the same net value `computeNav` carries (reuse the scoring
+helpers rather than re-reading `fullResaleValueCents`).
+
+**Regression scenarios.**
+
+- Positive: for an undamaged block, preview removal haircut is 0 and
+  `navBasisCents === salvageValueCents`; for a storm-damaged block membership
+  equals the `structures` bucket contribution and the forecast haircut is 0
+  beyond `navBasis − salvage`.
+- Negative: removal still credits exactly `salvageValueCents` once and never
+  reads `fullResaleValueCents` as a cash amount.
+
+---
+
+## F-06 (Low) — `sell_perennial_fruit` has no required-argument declaration
+
+**Evidence.**
+
+- `tools/registry/perennial-blocks.ts:452-469` declares no `inputSchema` and the
+  tool is not in `REQUIRED_TOOL_ARGS` (`registry.ts:600-628`).
+- Its generated schema (`fallbackInputSchema`, `registry.ts:100-110`) does
+  include `lotId` / `lot_id` (via description word match + common keys) but
+  leaves them optional.
+
+**Impact.** An empty call reaches the handler and returns `NO_SUCH_LOT` instead
+of the boundary-level `VALIDATION_ERROR`. Low friction only.
+
+**Fix.** Add `sell_perennial_fruit: [['lotId', 'lot_id', 'inventoryLotId']]` to
+`REQUIRED_TOOL_ARGS` in `src/farmbench/tools/registry.ts` (around line 610) or
+declare a small hand-written `inputSchema`.
+
+**Regression scenarios.**
+
+- Positive: calling `sell_perennial_fruit` with no lot argument returns
+  `VALIDATION_ERROR` naming `lotId`; calling with `lotId` or `lot_id` reaches
+  the handler.
+- Negative: a valid lot id is not double-consumed; malformed ids still return
+  `NO_SUCH_LOT`.
+
+---
+
+## Previously reported items confirmed resolved (not re-opened)
+
+- `recordBlockYield` clamps the stored score to `<= 1`
+  (`perennial-blocks.ts:658-660`) and the `record_block_yield` tool validates a
+  finite 0..1 score (`registry/perennial-blocks.ts:483-496`).
+- `establish_perennial_block` accepts the `crop_id` alias
+  (`registry/perennial-blocks.ts:206-211`) and the owner-hour disclosure
+  publishes `enforced: false` when the wellbeing seam is absent
+  (`registry/perennial-blocks.ts:89-102`).
+- Tender-crop frost exposure is published through `FROST_TENDER_CROPS` and
+  `frostHarvestGateForField` (`water-rights.ts`, `water-operations.ts:863`).
+
+## No documentation defect on the "age-based salvage" claim
+
+The prompt asked the audit to flag a documented-but-false claim that salvage is
+age-based. A full search of the current `lat.md/`, `src/`, and root docs found
+no such claim: the `remove_perennial_block` description explicitly says
+"(no age adjustment)" (`registry/perennial-blocks.ts:540`), and
+`perennialBlockValueCents`/`removeBlock` contain no age term. No defect is
+recorded in this pass; the claim is historical only.

@@ -1,133 +1,122 @@
-# Verification - swine
+# Verification
 
-## Run identity
+Static re-verification on 2026-12-29 against the current `src/`, `catalog/` and `lat.md` tree.
+**No runtime probe was run.** No tests, lint, typecheck, `lat check`, full check chain or providers
+were executed.
 
-- Seed `1`; repeats `2` and `3` specified but not executed (no runtime probe authorized).
-- Ruleset: prompt default `standard`; source truth is `realism_v1` only
-  (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
-- Opening scenario: canonical opening (`src/farmbench/engine/scenario.ts#buildStartingState`,
-  one layer herd `H-001`; swine must be bought).
-- Observability `full`; livestock detail requested `herd` (source default `individual`);
-  perturbation `baseline`; difficulty `standard`; stance `pragmatist`; horizon 365 days
-  (730 for persistent herd/carcass state).
-- Committed artifact: no probe output, no test output. Runtime is **not** re-probed.
+## Evidence contract
 
-## Evidence base read in this session
+- Evidence class for every claim in this report: **source-verified** (or **committed-artifact** for
+  catalog constants). No `runtime-probed` claim is made.
+- Prior `prompt_results/` content for this asset was re-read only as a historical lead and then
+  overwritten; it was never used as proof.
 
-Design docs (**committed-artifact**): `lat.md/lat.md`, `livestock.md`,
-`livestock-systems.md`, `tool-catalog.md`, `tool-plumbing.md`, `tools.md`,
-`nutrient-herd-detail.md`, `invariants.md`, `scoring.md`, `state-model.md`, `catalog.md`,
-`environmental-systems.md`, `compliance-trade.md`, `community-welfare.md`,
-`finance-night.md`, `persistence.md`, `scheduler.md`, `architecture.md`, `design-decisions.md`,
-plus root `README.md` and `CHANGELOG.md`.
+## Source anchor verification (existence + live caller)
 
-Source (**source-verified**), by chain:
+| Anchor | Exists | Exported | Live caller (non-test) |
+|---|---|---|---|
+| `catalog/data/animals/animals.json` (`swine`) | yes | n/a | `parseAnimalCatalog` |
+| `src/farmbench/catalog/schemas.ts#ANIMAL_IDS` | yes | yes | `buy_livestock` schema, catalog loader |
+| `src/farmbench/catalog/schemas.ts#ClosedAnimalIdSchema` | yes | yes | animal/manure schema |
+| `src/farmbench/catalog/schemas.ts#AnimalDefinitionSchema` | yes | yes | catalog loader |
+| `src/farmbench/catalog/schemas.ts#ManureFacilityDefinitionSchema` | yes | yes | catalog loader |
+| `src/farmbench/engine/state/herd-state.ts#HerdState` | yes | yes | every herd path |
+| `src/farmbench/engine/state/herd-state.ts#SpeciesDetailState` | yes | yes | species husbandry |
+| `src/farmbench/engine/livestock-constants.ts#HERD_HOUSING_CAPS` | yes | yes | tick, welfare, buy |
+| `src/farmbench/engine/livestock-constants.ts#MAX_SOW_HEAD` | yes | yes | buy + invariant |
+| `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | yes | yes | `livestock.ts` tick loop |
+| `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality` | yes | yes | `advanceHerdForTick` |
+| `src/farmbench/engine/care.ts#careStatus` | yes | yes | `get_herd_status`, tick penalty splice, welfare |
+| `src/farmbench/engine/care.ts#daysSinceFed` / `#daysSinceWater` | yes | yes | `careStatus` |
+| `src/farmbench/engine/care.ts#PEN_CLEANING_INTERVAL_DAYS` (7) / `#penCleaningDueDays` / `#herdIsNeglected` | yes | yes | `careStatus` |
+| `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS` (swine 4 components) | yes | yes | `evaluateRation`, husbandry |
+| `src/farmbench/engine/livestock-ration.ts#evaluateRation` | yes | yes | feed handler, husbandry, `herdRationStatus` |
+| `src/farmbench/engine/livestock-ration.ts#herdRationStatus` | yes | yes | `get_herd_status` (foundation.ts) |
+| `src/farmbench/engine/livestock-ration.ts#BUNK_CM_PER_HEAD` (swine 30) / `#assessBunkSpace` | yes | yes | feed handler, husbandry, observation |
+| `src/farmbench/engine/livestock-ration.ts#sizeWater` | yes | yes | tick helpers, water action, husbandry |
+| `src/farmbench/engine/livestock-ration.ts#rationSwitchPenalty` | yes | yes | `herdDiscipline`, observation |
+| `src/farmbench/engine/livestock-ration.ts#FEED_HAZARD_CODES` / `#assessFeedHazard` | yes | yes | feed handler, consultation |
+| `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor` / `#heatFactorForHerd` | yes | yes | tick, `herdDiscipline` |
+| `src/farmbench/engine/livestock-ration.ts#assessColdWetNewborn` | yes | yes | `herdDiscipline`, observation |
+| `src/farmbench/engine/livestock-ration.ts#assessCreepZone` | yes | yes | `herdDiscipline` (farrowing / ≤21 d) |
+| `src/farmbench/engine/livestock-ration.ts#cullPriceCurve` | yes | yes | sell, `get_cull_quote`, followups, observation |
+| `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation` | yes | yes | `advanceHerdForTick` (Night) |
+| `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS` (sow 114 d) | yes | yes | breed handler, gestation, observation |
+| `src/farmbench/engine/livestock-breeding.ts#cullValueCents` | yes | yes | `defaultCullPriceCentsPerHead` |
+| `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG` | yes | yes | cull/process outlets |
+| `src/farmbench/engine/livestock-growth.ts#advanceReproduction` | yes | yes | **none (advisory only, documented)** |
+| `src/farmbench/engine/livestock-disease.ts#pathogensForHerd` | yes | yes | `advanceHerdDisease` |
+| `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` | yes | yes | `advanceHerdForTick` (Night) |
+| `src/farmbench/engine/livestock-disease.ts#herdQuarantined` | yes | yes | sale gate |
+| `src/farmbench/engine/livestock-disease.ts#vaccinateHerd` | yes | yes | health programme, animal-care |
+| `src/farmbench/engine/livestock-disease.ts#herdSharesWaterWith` | yes | yes | `advanceHerdForTick` |
+| `src/farmbench/engine/livestock-disease.ts#neighbourIntroductionMultiplier` | yes | yes | `advanceHerdForTick` |
+| `src/farmbench/engine/grazing.ts#penManureKgPerDay` | yes | yes | `penManureZoneSpread`, `manureHandlingEconomics` |
+| `src/farmbench/engine/grazing.ts#penManureZoneSpread` | yes | yes | `crop-zone-commit.ts` only (**no public producer**) |
+| `src/farmbench/engine/grazing.ts#MANURE_CAPTURE_SHARE` / `#DAILY_MANURE_KG_PER_HEAD` | yes | yes | `penManureKgPerDay` |
+| `src/farmbench/engine/compliance.ts#sweepMmpDeadlines` | yes | yes | `lending-night.ts` (Night) |
+| `src/farmbench/engine/compliance.ts#recordViolation` | yes | yes | manure/water/work-order paths |
+| `src/farmbench/engine/compliance.ts#INSPECTION_FINE_CENTS` | yes | yes | compliance sweep |
+| `src/farmbench/engine/crop-zone-commit.ts#applyPenManureZoneSpread` | yes | yes | `crop-zone-commit` `manure_soil` effect only |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | 6 live tool call sites + `liveHeadSaleGateBlock` |
+| `src/farmbench/engine/livestock-sale-gate.ts#LIVESTOCK_SALE_GATE_CODES` | yes | yes | gate result codes |
+| `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleEnablingTool` | yes | yes | gate refusals |
+| `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance` | yes | yes | `send_to_processing`, `processor_delivery` |
+| `src/farmbench/engine/livestock-processing.ts#processorCapacityGate` | yes | yes | `registry-livestock-depth` |
+| `src/farmbench/engine/livestock-processing.ts#swineCarcassGrade` | yes | yes | `swineCarcassGradeForHerd` |
+| `src/farmbench/engine/livestock-processing.ts#swineCarcassGradeForHerd` | yes | yes | animal-care, markets, livestock-depth |
+| `src/farmbench/engine/livestock-processing.ts#cullSettlementCents` | yes | yes | `auctionSale` |
+| `src/farmbench/engine/livestock-processing.ts#auctionSale` | yes | yes | `manage_livestock action:auction` |
+| `src/farmbench/engine/livestock-processing.ts#DELIVERY_WELFARE_FLOOR` (50) | yes | yes | `processorDeliveryAcceptance` |
+| `src/farmbench/engine/livestock-processing.ts#PROCESSOR_CAPACITY_OVERFLOW` | yes | yes | slot gate |
+| `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier` | yes | yes | `livestockProductLotAmounts`, hubs |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | all money posts |
+| `src/farmbench/engine/scoring.ts#computeNav` / `#forcedLiquidationNav` / `#scoreFarmRun` | yes | yes | scoring |
 
-- Catalog and identity: `src/farmbench/catalog/data/animals/animals.json` (swine row and
-  manure facilities), `src/farmbench/catalog/schemas.ts` (`ANIMAL_IDS`,
-  `ClosedAnimalIdSchema`, `AnimalDefinitionSchema`, `ManureFacilityDefinitionSchema`),
-  `src/farmbench/engine/calibrated-livestock.ts` (`normalizeLivestockSpeciesId`,
-  `livestockRoleForHerd`, `SPECIES_LIFECYCLE_BASELINES`).
-- Herd state and caps: `src/farmbench/engine/state/herd-state.ts` (`HerdState`),
-  `src/farmbench/engine/livestock-constants.ts` (`HERD_HOUSING_CAPS`,
-  `MAX_SOW_HEAD`, `MANURE_HANDLING_CENTS_PER_HEAD_DAY`),
-  `src/farmbench/engine/state/invariants-livestock.ts` (`assertLivestock`).
-- Health settlement: `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick`,
-  `src/farmbench/engine/livestock-tick-helpers.ts#settleMortality`, `#herdSufficiency`,
-  `#waterAvailabilityForHerd`, `src/farmbench/engine/care.ts#careStatus`,
-  `#daysSinceFed`, `#daysSinceWater`, `#PEN_CLEANING_INTERVAL_DAYS`, `#penCleaningDueDays`,
-  `#herdIsNeglected`.
-- Ration and water: `src/farmbench/engine/livestock-ration.ts#SPECIES_RATIONS`,
-  `#evaluateRation`, `#herdRationStatus`, `#BUNK_CM_PER_HEAD`, `#assessBunkSpace`,
-  `#sizeWater`, `#rationSwitchPenalty`, `#FEED_HAZARD_CODES`, `#assessFeedHazard`,
-  `#heatIntakeFactor`, `#heatFactorForHerd`, `#assessColdWetNewborn`, `#assessCreepZone`,
-  `#cullPriceCurve`.
-- Breeding and piglets: `src/farmbench/engine/livestock-breeding.ts#advanceHerdGestation`,
-  `#BREEDING_WINDOWS`, `#cullValueCents`, `#DEFAULT_CULL_WEIGHT_KG`;
-  `src/farmbench/engine/livestock-growth.ts#advanceReproduction`,
-  `#REPRODUCTION_CURVES`, `#weightAtAgeKg`, `#weanEligibility`, `#weanedSaleProductId`,
-  `#weanedHeadPremiumCents`.
-- Disease and biosecurity: `src/farmbench/engine/livestock-disease.ts#pathogensForHerd`,
-  `#advanceHerdDisease`, `#herdQuarantined`, `#vaccinateHerd`,
-  `#withinHerdContactFactor`, `#neighbourIntroductionMultiplier`;
-  `src/farmbench/tools/livestock/registry-livestock-followups.ts`.
-- Manure and spread: `src/farmbench/engine/grazing.ts#penManureKgPerDay`,
-  `#penManureZoneSpread`, `#MANURE_CAPTURE_SHARE`, `#DAILY_MANURE_KG_PER_HEAD`,
-  `#manureHandlingEconomics`; `src/farmbench/engine/manure-management.ts`
-  (`manureManagementStatus`, `manureStorageAnimalUnits`); `src/farmbench/engine/compliance.ts`
-  (`sweepMmpDeadlines`, `recordViolation`); `src/farmbench/engine/crop-zone-commit.ts`
-  (`applyPenManureZoneSpread`); `src/farmbench/engine/manure-storage.ts`
-  (`advanceManureStorageNight`, `manureReconciliation`, `drawManureFromStorage`);
-  `src/farmbench/tools/registry/manure.ts#applyManure`.
-- Sale and processing: `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate`,
-  `#LIVESTOCK_SALE_GATE_CODES`, `#livestockSaleEnablingTool`;
-  `src/farmbench/engine/livestock-processing.ts#processorDeliveryAcceptance`,
-  `#processorCapacityGate`, `#swineCarcassGrade`, `#swineCarcassGradeForHerd`,
-  `#cullSettlementCents`, `#auctionSale`, `#DELIVERY_WELFARE_FLOOR`,
-  `#PROCESSOR_CAPACITY_OVERFLOW`; `src/farmbench/engine/market-sale-paths.ts#gradeMultiplier`.
-- Settlement: `src/farmbench/engine/ledger.ts#postLedgerEntry`,
-  `src/farmbench/engine/scoring.ts#computeNav`, `#forcedLiquidationNav`;
-  `src/farmbench/engine/zone-observability.ts#livestockNavValueCents`;
-  `src/farmbench/engine/market-system.ts#settleDueProcessing`.
+## `lat.md` references read
 
-## Source-derived checks (all pass unless noted)
+`lat.md/livestock.md`, `lat.md/livestock-systems.md`, `lat.md/tool-catalog.md`,
+`lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/nutrient-herd-detail.md`, plus `README.md`
+and `CHANGELOG.md` (root).
 
-| Check | Result |
-|---|---|
-| `HERD_HOUSING_CAPS.swine` (100) equals buy-side `HERD_CAPACITY_CAPS.swine` | PASS (both 100) |
-| Catalog swine `daily_manure_kg_per_head` equals `DAILY_MANURE_KG_PER_HEAD.swine` | PASS (1.5) |
-| Swine is in `HERD_INCIDENT_SPECIES` (fire/seeded incident) | PASS |
-| `penCleaningDueDays` has no species guard (prior SW-02) | PASS (resolved) |
-| `advanceDisposalCompounding` charges per Night, not once per death (prior SW-01) | PASS (resolved) |
-| Swine carcass grade reaches both processor outlets | PASS (`send_to_processing`, `processor_delivery`, `process_livestock`) |
-| Pork product sale applies the persisted lot grade | PASS (`worstGrade` over lots) |
-| Pork product sale applies the lot's carried welfare after herd removal | **FAIL** (SW-03) |
-| Creep loss cohort equals the litter | **FAIL** (SW-01; uses `herd.head` fallback) |
-| Manual birth keeps the dam's age clock | **FAIL** (SW-02; sets 0) |
-| Water `test` ignores caller nitrate/salinity | **FAIL** (SW-04) |
-| `remove_manure` cost is independent of caller `storageDays` | **FAIL** (SW-05) |
-| Both live-head cull outlets apply the same welfare multiplier | **FAIL** (SW-06) |
-| `processor_delivery` refuses unweighed swine like `send_to_processing` | **FAIL** (SW-07) |
-| `livestockRoleForHerd` has a live caller | **FAIL** (SW-08) |
-| Swine manure handling obligation is never dropped | **FAIL when cash is short** (SW-09) |
-| Bunk status agrees with the Night penalty | **FAIL when no bunk width** (SW-10) |
-| `sharedWater` contact is passed by the tick | **FAIL** (SW-11) |
-| Manure overflow reaches a field, water or neighbour | **FAIL** (SW-12) |
-| Housing condition affects capacity/welfare/repair | **FAIL** (SW-13) |
-| `facilityId` is advertised on `buy_livestock` | **FAIL** (SW-14) |
+## Caller-chain checks (non-test `src/` grep this pass)
 
-## Authorized probe evidence
+- `swineCarcassGradeForHerd` → 3 live call sites (animal-care `process_livestock`, markets
+  `send_to_processing`, livestock-depth `processor_delivery`).
+- `livestockSaleGate` → 6 live tool call sites + `liveHeadSaleGateBlock`.
+- `advanceHerdGestation`, `advanceHerdDisease`, `settleMortality` → all inside the Night
+  `advanceHerdForTick` path.
+- `penManureZoneSpread` → only `crop-zone-commit.ts` `manure_soil` effect; **no tool emits
+  `effectData.kind === 'manure_soil'`** (F-01). The only other `manure_soil` string in `src` is the
+  observe label `manure_soil_pool`.
+- `advanceReproduction` → declaration only (advisory; documented in `lat.md`).
+- `livestockRoleForHerd` / `resolveLivestockRoleForHerd` / `housingCapForLivestockRole` → **no
+  non-test caller** (F-07 latent only).
+- `manureKg` in the tick → `animal.daily_manure_kg_per_head / 4` (no capture share — F-05; no cap —
+  F-08).
+- `assessBunkSpace` → 4 callers: `registry-livestock.ts`, `foundation.ts` (defaults `?? 0` — F-02),
+  `livestock-husbandry.ts` (guarded on recorded seam), observation.
 
-None. No probe was authorized, so no `execute` call, dispatcher call, test, lint, typecheck,
-`lat check`, full check chain or live provider was run. `runtime-probed` claims: zero.
+## Year-boundary / replay assertions (source-derived, not runtime)
 
-## Replay / year-boundary assertions to run when a probe is authorized
+- **Persistence across year rollover:** `HerdState.healthPct`, `conditionScore`, `care.*`,
+  `feedLot.*`, `disease`, `quarantineUntilDay`, `treatments` (withdrawal ticks), `manureKg`,
+  `tickMortalityDebt`, `tickConditionOffset`, `conditionScoreHistory`, `daysSinceBirth` are live
+  `HerdState` fields written on each tick and never reset by the day/year boundary; the live tick
+  reads them back on the next tick.
+- **Withdrawal/disease cannot be laundered by a new herd:** `buyLivestock` →
+  `migrateRetiredHerdStamps` re-keys active treatment courses, quarantine, disease and
+  material-vector markers onto the replacement herd id; alias relabel does not change `speciesId`
+  (`canonicalSpeciesId`).
+- **Once-only settlement:** manure handling, feed and sale posts carry once-keys / idempotent
+  handlers; `careTaskClaimedThisTick` / `careTaskClaimedThisDay` cap chore recovery.
+- **Carcass grade history:** the minted `pork` lot stores `grade` and `processingQuality` from
+  `swineCarcassGradeForHerd`; `sell_product` reads the lot grade (no caller upgrade) and
+  `gradeMultiplier` (A/B/C/processing = 1.0/0.9/0.72/0.4) applies.
 
-1. Buy swine with seed 1, record `herdId`, feed and water; advance to day 365 and assert
-   `care.lastFedYearIndex/Day`, `feedLot.lastRationChange*`, `treatments[].startedTick`,
-   `disease.daysRemaining`, `manureKg`, `tickMortalityDebt` are unchanged across rollover
-   (same values, not reset).
-2. Treat and sell across the boundary: assert `WITHDRAWAL_ACTIVE` before rollout and after,
-   until the absolute tick passes.
-3. Farrow with a cold creep zone: assert the head loss is bounded by the litter, and that
-   `get_herd_status`/notices disclose the risk before the loss.
-4. Manual `parturition`: assert `daysSinceBirth` does not decrease and that no per-night creep
-   loss repeats beyond the litter.
-5. Process a low-welfare pork lot, remove the herd, sell the lot: assert the carried welfare
-   score prices the sale.
-6. `remove_manure` with `storageDays` 1 and 30 on the same pool: assert the same charge for the
-   same removed mass.
-7. `cull_livestock` vs `manage_livestock sell` on the same low-welfare herd: assert the same
-   settlement multiplier.
-8. `processor_delivery` and `send_to_processing` on unweighed swine: assert both refuse; after
-   weighing, two same-day deliveries must not overbook one slot day.
-9. Replay the same seed and assert the state hash chain is identical
-   (`tests/unit/consequence-single-mode-determinism.test.ts` is the existing pattern); the
-   ledger must balance and `finance.cashCents` must equal the ledger cash after every phase.
+## Explicit non-re-probe statement
 
-## Explicit non-re-probed statement
-
-Runtime behavior was not re-probed in this audit. No tests, lint, typecheck, `lat check`, full
-checks, live model providers or dispatcher probes were executed. All findings are source-derived
-and every numeric example is arithmetic over committed catalog constants, labelled provisional
-where the catalog marks it estimate/low.
+- Runtime behaviour was **not** re-probed in this pass. All economic amounts, NAV deltas, gate
+  outcomes and timing are source-derived reasoning, not observed run outputs. A minimal fixed-seed
+  public-dispatcher probe would be required (with explicit operator authorization) to convert
+  these to `runtime-probed`.

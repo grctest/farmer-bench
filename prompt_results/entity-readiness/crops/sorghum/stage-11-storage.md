@@ -1,53 +1,45 @@
 # Stage 11 — Storage: ideal conditions, rot by condition, spoilage-to-price
 
-**Result: fully functional.** Gates E/R/X/F/O/S/P pass (source-verified).
+**Outcome:** fully functional (source-verified). Sorghum uses its own 13–13.5% safe band
+and 18% severe gate; drying, aeration, wet-holding clocks, bin spoilage and mycotoxin
+flow into the persisted lot and settle through `settledLotPriceCents`.
 
 ## Evidence matrix
 
-| Claim | Exact source symbol | Class |
-|---|---|---|
-| Safe band 13–13.5%, severe 18%, 56 lb/bu are sorghum's own | `catalog/data/grain-handling.json#sorghum` (`safe_storage_moisture_pct`, `elevator_severe_moisture_pct`, `test_weight_lb_per_bu`); `drying.ts#grainHandlingCropIdFor` resolves the crop profile rather than a default | source-verified |
-| Dry-matter-conserving drying; heat damage only above ceiling | `drying.ts#estimateDrying` (`output = qty × (100−m)/(100−target)`), `#planDryerBatch`, `#MAX_DRYER_BUSHELS_PER_CALL`, `#maxDryingAirTempCForCrop`, `#cropHeatDamageShare` | source-verified |
-| Mycotoxin index / sample grade | `drying.ts#mycotoxinRiskIndex` (`MYCOTOXIN_RISK_COEFFICIENT 0.02`, wetness >14%, warmth >10 °C), `#SAMPLE_GRADE_MYCOTOXIN_THRESHOLD`, `#effectiveGradeForLot` | source-verified |
-| Aeration to equilibrium | `drying.ts#aerationEquilibriumMoisturePct`; `crop-quality.ts#donAdjustedMycotoxinRisk`; `storage-logistics.ts#withAerationMetadata` | source-verified |
-| Wet clock, Night shrink, heating | `storage-logistics.ts#advanceWetHoldingClocks` (called at `market-system.ts:528`), `#siloHeatingRisk`, `drying.ts#grainNightShrinkLoss`, `#STORAGE_SENSITIVE_SPOILAGE_MULTIPLIER 1.25`; `grain-handling.json#sorghum.short_term_holding_hours 24–36` | source-verified |
-| Bin prep 0.6 / 0.45 / 1.0, fresh 180 days | `storage-logistics.ts#BIN_PREP_MULTIPLIER_PREPPED/BAITED/UNPREPPED`, `#BIN_PREP_FRESH_DAYS = 180` | source-verified |
-| Mixing spread >2 points | `storage-logistics.ts#BIN_MOISTURE_SPREAD_LIMIT_PCT = 2`, `#binMixingSpoilageShare`, `#binSpoilageLossBu` | source-verified |
-| Night grade aging feeds sale price | `crop-quality.ts#advanceStoredCropQuality` (called at `agronomy.ts:2196`), `#grainGradeAfterStorageDays` (`storageSensitive` ×1.5 for sorghum); `drying.ts#effectiveGradeForLot`; `market-sale-paths.ts#settledLotPriceCents` | source-verified |
-| Bin-entry safety gate | `drying.ts#binEntryAllowed` (oxygen ≥19.5%, harness, standby, no crust) — personnel safety only, never lot intake | source-verified |
+| Check | Evidence class | Source symbol / path | Status |
+|---|---|---|---|
+| Sorghum safe storage 13–13.5%, 18% severe | source-verified | `catalog/data/grain-handling.json` sorghum profile | pass |
+| `safeStorageMoisture` | source-verified | `engine/drying.ts#safeStorageMoisture` | pass |
+| `estimateDrying` / `planDryerBatch` / fuel | source-verified | `drying.ts#estimateDrying`, `#planDryerBatch`, `#dryerBatchFuelGallons` | pass |
+| Drying is dry-matter conserving | source-verified | `drying.ts` `output = qty × (100 − moisture)/(100 − target)` | pass |
+| `aerationEquilibriumMoisturePct` | source-verified | `drying.ts#aerationEquilibriumMoisturePct`; `aerateGrainLot` | pass |
+| `advanceStoredCropQuality` runs at Night | source-verified | `crop-quality.ts#advanceStoredCropQuality`; `agronomy.ts` line ~2401 | pass |
+| `grainGradeAfterStorageDays` | source-verified | `crop-quality.ts#grainGradeAfterStorageDays` | pass |
+| `advanceWetHoldingClocks` | source-verified | `storage-logistics.ts#advanceWetHoldingClocks` | pass |
+| `binMixingDecision` / `binMixingSpoilageShare` | source-verified | `storage-logistics.ts#binMixingDecision`, `#binMixingSpoilageShare` | pass |
+| `siloHeatingRisk` | source-verified | `storage-logistics.ts#siloHeatingRisk` | pass |
+| `grainNightShrinkLoss` / `binSpoilageLossBu` | source-verified | `drying.ts#grainNightShrinkLoss`; `storage-logistics.ts#binSpoilageLossBu` | pass |
+| `mycotoxinRiskIndex` pushes sample grade | source-verified | `drying.ts#mycotoxinRiskIndex`, `#effectiveGradeForLot` | pass |
+| Bin prep multipliers 0.6 / 0.45 / 1.0 | source-verified | `storage-logistics.ts#BIN_PREP_MULTIPLIER_PREPPED`, `#BIN_PREP_MULTIPLIER_BAITED` | pass |
+| Spoilage reaches sale price | source-verified | `market-sale-paths.ts#settledLotPriceCents` via `effectiveGradeForLot` | pass |
+| Heat damage only above stated temp | source-verified | `drying.ts#maxDryingAirTempCForCrop`, `#cropHeatDamageShare` | pass |
+| Bin-entry safety gate | source-verified | `drying.ts#binEntryAllowed`; `infrastructure-assets.ts#authorizeStorageEntry` | pass |
 
-## Full trace
+## End-to-end trace
 
-- **Public tools.** `manage_storage` (`store`, `dry_batch`, `aerate`, `bin_prep`,
-  `bait`, `transfer`, `status`), `get_storage_status`, `dry_batch`,
-  `sell_spot`/`settle_elevator` (read the persisted lot), `inspect_lot`.
-- **Registration/availability.** `tools/registry/storage.ts#storageToolEntries`
-  and `#storageIntakeRuleReadout`; capacity/safety gates at intake
-  (`storageCapacityAvailable`, `binEntryAllowed`); phase locks apply.
-- **Handlers.** `drying.ts#dryGrainLot`, `#planDryerBatch`, `#recordFinishedDryingBatch`;
-  `storage-logistics.ts#transferGrainLot`, `#baitStoragePests`, `#clearCoStorageStamps`.
-- **Engine mutation.** One persisted `storageQuality` record per lot: `storedDay`,
-  `handlingClass`, moisture copy, aeration equilibrium, bin prep, wet hours, DON,
-  co-stored mate indexes. Night passes shrink bushels (`grainNightShrinkLoss`,
-  `binSpoilageLossBu`) and regrade in place (`advanceStoredCropQuality`), dropping
-  zero-quantity lots.
-- **Scheduler/Night caller.** `market-system.ts#createMarketSystem` Night:
-  `advanceWetHoldingClocks`, co-stored risk stamps, shrink/heating notices;
-  `agronomy.ts#createAgronomySystem` Night: `advanceStoredCropQuality`.
-- **Persisted state/invariants.** `InventoryLot.quantity`, `.moisturePct`,
-  `.grainTemperatureC`, `.wetHoldingHours`, `.donRiskPct`, `.storageQuality`,
-  `.storageStructureId`; `drying.ts#assertDryingBatchState`; `assertStateInvariants`.
-- **Observation/alert.** `get_storage_status` publishes grain temperature with the
-  `provisional_assumption` label when absent; `observe-alerts.ts` emits
-  `WET_HOLDING_LIMIT`, `WET_HOLDING_SPOILAGE`, bin-heating and buyer contamination
-  holds, each with an enabling tool.
-- **Ledger/NAV.** Drying fuel/fee post once via `dryerBatchOnceKey`; shrink is a
-  cash-neutral inventory write-down; remaining lot value prices through
-  `settledLotPriceCents` into `scoring.ts#collectRawSums`.
+- **Tools**: `manage_storage` (`dry_batch`, `aerate`, `prep_bin`, `bait`), `get_storage_status`.
+- **Handler**: `tools/registry/storage.ts#storageToolEntries`; `crop-haul.ts#applyHaulWorkOrder`.
+- **Engine mutation**: lot moisture/grade/storageQuality updated; spoilage loss debits
+  quantity and value.
+- **Scheduler/Night**: `agronomy.ts` `advanceStoredCropQuality`; `market-system.ts`
+  co-stored risk stamp; `storage-logistics.ts` wet-holding and pests.
+- **Persisted state**: `InventoryLotState.moisturePct`, `grade`, `storageQuality`,
+  `storageLossShare`, `mycotoxinRiskIndex`.
+- **Observation**: `get_storage_status`; aeration alert naming `manage_storage`.
+- **Ledger/NAV**: drying fuel, service, spoilage write-downs.
+- **Invariants**: `assertDryingBatchState`; `assertStateInvariants`.
 
-## Conclusion
+## Findings
 
-Storage is the strongest part of the sorghum loop: a wet, warm, unprepped, mixed bin
-visibly loses bushels Nightly and regrades to `sample` through the crop's own 13–13.5%
-safe band and 18% severe gate, and every outlet reads the same persisted lot.
-No sourcing defect found.
+- No sorghum-specific storage defect. The 13–13.5% band and 18% gate are sorghum's own
+  profile values, not corn's.

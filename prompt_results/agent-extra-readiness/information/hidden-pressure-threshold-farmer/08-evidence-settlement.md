@@ -1,39 +1,73 @@
 # Stage 8 — Evidence and settlement
 
-**Question:** does threshold-driven treatment change yield and cash, not just a notice?
+## Contract from the docs
 
-**Stage verdict: PARTIAL.** Settlement is real (yield and cash both move), but there is no committed counterfactual making the wildlife decision's value observable, and the agent is advised to buy information that self-activates the damage it then pays to suppress.
+- `lat.md/precision-agronomy.md#Vertebrate pests`: `wildlifeFieldFactor`
+  "feeds `agronomy.ts#fieldPestQuality` as an optional trailing factor"; "Hidden
+  pressure stays authoritative after sightings go stale."
+- `lat.md/precision-agronomy.md#Vertebrate pests#Seeded pressure`: aggregate
+  damage is capped at `MAX_WILDLIFE_DAMAGE_SHARE` (0.18).
+- The component's deliverables: "does threshold-driven treatment change yield
+  and cash, not just a notice?"
 
-## Design intent
+## Code path verified (live-caller chains)
 
-`lat.md/precision-agronomy.md#Vertebrate pests` (75–77): hidden pressure feeds `fieldPestQuality` as an optional trailing factor; controls charge the ledger and decay; the observation publishes a bird-exposure projection equal to the persisted lot `birdDamagePct`. `lat.md/design-decisions.md#Evidence over claims` (57–65): publication requires collected artifacts, not prose.
+- Settlement: `applyHarvestCompletion` / zone commit
+  (`src/farmbench/engine/crop-completion-harvest.ts`, `crop-zone-commit.ts`)
+  → `fieldPestQuality(..., wildlifeFieldFactor(field, completedClock, seed))`
+  at `src/farmbench/engine/agronomy.ts:1777` and `:2275`
+  → `DailyQualityAccumulator.pestQuality` (`agronomy.ts:2066`)
+  → accumulated quality → harvest grade/yield.
+- `fieldPestQuality` multiplies quality by `wildlifeFactor`
+  (`src/farmbench/engine/agronomy.ts:1089`).
+- Cash: `install_wildlife_control` posts `crop_protection` debit / `cash`
+  credit (`engine/wildlife.ts:805-817`); `scout_wildlife` posts the same for the
+  scouting fee (`tools/registry/wildlife.ts:94-112`).
+- Fine-grained sunflower bird damage is a second settlement channel:
+  `birdDamagePctForExposure` (`engine/wildlife.ts:539`) is read by
+  `crop-completion-harvest.ts:1315` and `crop-zone-commit.ts:554`, reduced by
+  netting via `wildlifeDamageRemainingForSpecies`.
 
-## Source evidence — settlement is real
+## What works (seed 1 evidence)
 
-| Effect | Status | Citation |
-|---|---|---|
-| Hidden pressure reduces daily pest quality via a trailing factor | source-verified | `src/farmbench/engine/agronomy.ts#createAgronomySystem` line 1742 calls `wildlifeFieldFactor(field, completedClock, seed)` inside `fieldPestQuality` chain |
-| Factor flows to stand quality and harvest bushels | source-verified | `engine/agronomy.ts` stores `pestQuality` (~2033); `engine/phenology.ts#addQualitySample`/`meanDailyQuality` accumulate/average; `lat.md` stage 5 cross-check in `prompt_results/agent-readiness-v6/vertebrate-pest-farmer/05-efficacy.md` (historical lead) |
-| Install charges cash and posts a balanced ledger entry | source-verified | `engine/wildlife.ts#installWildlifeControl` lines 715–747; `postLedgerEntry`, `accountBalanceCents` |
-| Control reduces damage only for targeted species, best single efficacy, decays/expires | source-verified | `engine/wildlife.ts#wildlifeDamageRemainingForSpecies` 410–429, `#controlEfficacy` 272–291 |
-| Sunflower bird exposure is computed identically in observation and harvest | source-verified | `engine/observe-alerts.ts:3940–3957` uses `birdDamagePctForExposure`, matching `engine/wildlife.ts#birdDamagePctForExposure` 448–461; persisted as lot `birdDamagePct` per `lat.md/precision-agronomy.md:87` |
-| `crop_damage` neighbour complaint is a real Night consequence | source-verified | `engine/wildlife.ts#wildlifeCropDamageComplaint` 625–638 → `engine/community.ts#applyWildlifeNightComplaints` (historical lead at `prompt_results/agent-readiness-v6/.../06-alerts-and-standing.md`) |
-| No wildlife persona/counterfactual lane | source-verified (grep) | `grep -r wildlife src/farmbench/runner` → no matches; no `wildlife:` seam in opening state (`src/farmbench/engine/wildlife.ts#recordWildlifeObservation` 813–824 creates it) |
+From `probes/probe-03-dispatcher-loop.seed1.out` and
+`probes/probe-05-threshold-settlement.seed1.out`:
 
-## Live caller chain for the yield effect
+- **Cash moves and the ledger balances.** `install_wildlife_control`
+  bird_netting at 40 ac cost 136,000¢ (cash −136,000, ledger delta +1,
+  `crop_protection` debit 136,000 / `cash` credit 136,000).
+- **The damage factor is real and changes with treatment.** Day 110 corn,
+  seed 1: no seam → factor 1; seam → 0.973; after bird netting → 0.977.
+  `get_wildlife_status` reports the same numbers to the agent.
+- **The factor reaches the settlement quality path.** `fieldPestQuality` on
+  the same seed/day goes `0.75` (no wildlife) → `0.72975` with the wildlife
+  factor (`ratio 0.973`) → `0.73275` after netting (`ratio 0.977`).
+- **The threshold changes settlement, not just display**: at day 300 the only
+  species pressure (deer 0.13) is below the 0.1316 threshold and the factor is
+  exactly 1 (`probe-05`), while day 110 above-threshold species produce 0.973.
+- **Harvest settlement** recomputes the factor at completion
+  (`agronomy.ts:1777/2275`), so a treatment completed before harvest improves
+  the settled grade.
 
-`install_wildlife_control` tool → `engine/wildlife.ts#installWildlifeControl` → field `wildlife.controls` → per-tick `agronomy.ts:1742` `wildlifeFieldFactor` → `wildlifeDamageRemainingForSpecies` lowers `damage` → stand `pestQuality` → `phenology` quality accumulator → `biologicalYield` at harvest → graded lot and sale cash. This is not notice-only: the factor is a multiplicative yield input.
+## What is broken or missing
 
-## What works
+- The loop is not verified end-to-end through a real harvest in this pass: a
+  full-year dispatcher run is ~10 s+ per simulated day in this environment
+  (committed `realism/bench/bench.json` reports 2,407,857 ms for seed 1), so
+  the seed-1 evidence here is a patched-state day-110/120/145/300 sequence plus
+  the published full-year seed-1 artifact (`finalStateHash:
+  a8713b8ee93cd68b6377f7e9e52b8a4f5f1453fe94cc614e2800347d8c1e54c8`). See
+  [verification.md](verification.md#365-day-limitation).
+- **The threshold floor makes the settlement curve discontinuous** (F-06):
+  sub-threshold pressure is zeroed at settlement rather than pro-rata, so a
+  field can have a live hidden draw and full quality.
+- **The advisory damage factor leaks the hidden draw** (F-03), and the
+  recommendation block leaks the hidden draw when stale (F-01/F-02).
 
-- Treatment changes yield (through the trailing damage factor) and cash (through the install ledger debit and later sale of the harvested lot).
-- The threshold floor (`economicThresholdForSpecies`) gates whether hidden pressure causes damage at all, so the economic threshold is load-bearing for settlement, not decorative.
+## Fixes
 
-## What is broken / missing
-
-1. **F6 (Low): no committed counterfactual.** The runner has no wildlife persona lane and the committed reference artifact carries no wildlife seam, so a careful-vs-neglect seed-1 pair is not published evidence. Per `design-decisions.md#Evidence over claims`, the threshold decision's value is not collected proof. (This is a corroborating historical lead from `prompt_results/agent-readiness-v6/vertebrate-pest-farmer/07-profit.md`, re-verified by grep here.)
-2. **Design tension (not a new severity-ranked finding):** scouting is the opt-in that creates `field.wildlife` (wildlife.ts:813–824), which flips the field from factor 1 to `1 − damage` even with no control installed. The tool description and `activationNotice` disclose this (`tools/registry/wildlife.ts:36, 223–225`), so it is documented rather than a hidden side effect; but a "no-action" baseline takes zero wildlife loss while the info-buyer self-activates loss. Combined with F1/F3, the agent pays to see noisy pressure and is then governed by hidden pressure it cannot attribute exactly. See [06-leak-check.md](06-leak-check.md).
-
-## Fix
-
-Add a paired careful-vs-neglect wildlife lens to the committed reference set (seed 1), asserting that the protected field's realized NAV/yield exceeds the never-scouted field once scouting cost and control cost are charged; this makes the threshold decision evidence-backed. Keep the settlement path (`agronomy.ts:1742`) exact; do **not** change it to consume noisy sightings, because the documented contract says hidden pressure stays authoritative after sightings go stale.
+- Add a reduced-horizon settlement regression that plants, scouted and treats,
+  advances only the needed days, harvests, and asserts the harvested lot
+  quality/cash delta includes the wildlife factor.
+- Smooth or document the threshold floor and stop publishing hidden-truth
+  damage factors on stale reads.

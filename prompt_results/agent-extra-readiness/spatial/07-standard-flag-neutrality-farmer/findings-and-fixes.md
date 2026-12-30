@@ -1,157 +1,112 @@
-# Findings and fixes — standard-flag-neutrality farmer
+# Findings and fixes
 
-**Verdict: READY-WITH-CRITICAL-GAPS.** An explicit spatial override *equal to* `SPATIAL_DEFAULTS`
-resolves to identical config and therefore hashes identically — that half of the lens works. But
-every non-default spatial value is stamped into hashed state with **no effect on physics or NAV**,
-so an explicit `gridEnabled: false` or `cellM: 5` silently changes `stateHash` while zones and the
-1 m grid keep running. That is the "different hash, identical NAV" seam, confirmed in this
-checkout. No runtime probe was run; all findings cite file/symbol pairs and live-caller chains.
+Severity-ranked for the standard-flag-neutrality lens. Every finding cites a
+file/symbol pair with its live-caller chain or a fixed-seed (`seed: '1'`)
+probe result.
 
-## Severity-ranked findings
+## F1 — HIGH: spatial flags are hashed but never read; non-default overrides drift `stateHash` with zero physics effect
 
-### F1 [High] `zonesEnabled` / `gridEnabled` are hashed but gate no physics
+- Evidence (runtime, seed 1): `gridEnabled:false` changes the opening hash
+  from `779448e9…b1517` to `cd7832fa…c7bd9`, and the 40-phase hash from
+  `54cd5724…01746` to `c771b8e1…85ed9`, while NAV is identical
+  (`22137700` / `22055442`). `get_grid_status` after 4 phases reports the same
+  live grid (`cellM:1`, `checksum 6764c273`, `liveChecksum c0730ab2`,
+  `moistureMm 138.23…`) for default and `gridEnabled:false`.
+- Evidence (source): `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled`
+  (line 612) reads only `state.fields[].gridRef` and `.zones`; it never reads
+  `state.runConfig.spatial`. Its sole caller `applyGridTickToState`
+  (line 1588) is the only gate for grid work. `gridEnabled`/`zonesEnabled`
+  occur only in `src/farmbench/engine/run-config.ts` (declaration + resolution)
+  and `src/farmbench/engine/state/invariants-advanced-systems.ts:581`
+  (type validation). No consumer exists.
+- Why it matters: the documented single realism mode says there is no
+  toggle; yet the public API accepts a toggle that is hashed, which breaks
+  hash comparability without changing what the farm simulates.
+- Fix (preferred): in `src/farmbench/engine/run-config.ts#resolveSpatialConfig`,
+  ignore overrides and always return `SPATIAL_DEFAULTS` (or throw a
+  `RangeError` when `override` disagrees with it). Then remove the `spatial`
+  field from `RunConfigSelection` (line 24) and from `CreateRunOptions`
+  forwarding in `src/farmbench/engine/facade.ts:152-155`, and delete the
+  `spatial?` entry from `runner/scripted.ts:208` and
+  `runner/dispatcher-scripted.ts:51`.
+- Fix (alternative, if flags must be real): pass `state.runConfig?.spatial`
+  into `gridTickEnabled` and `buildStartingState` so `gridEnabled:false`,
+  `zonesEnabled:false` and `cellM:5` change allocation/tick behaviour; add a
+  test asserting hash divergence matches physics divergence.
 
-- **Where / live-caller chain:** `src/farmbench/runner/scripted.ts#ScriptedRunOptions.spatial:132`
-  → `createScriptedFarmSession` (`scripted.ts:189`) → `src/farmbench/engine/facade.ts#createRun`
-  (`:151–189`) → `src/farmbench/engine/run-config.ts#resolveRunConfig` (`:202–296`; calls
-  `#resolveSpatialConfig` at `:206`) → `#applyRunConfigToState` (`:405–468`, `runConfig: config`
-  at `:466`) → `src/farmbench/engine/facade.ts#stateHash` (`:443–445`, `canonicalHash(state)`).
-- **Why it is broken:** `src/farmbench/engine/spatial/grid-tick.ts#gridTickEnabled` (`:606–610`)
-  checks only `field.gridRef !== undefined && field.zones !== undefined`; it never reads
-  `state.runConfig.spatial.gridEnabled` or `.zonesEnabled`. A repo-wide grep of `src/` finds **no**
-  consumer of those two fields outside the type, `assertRunConfig`, the resolver and the stamp.
-  `#applyGridTickToState` (`:1581`, `:1600–1601`) therefore keeps allocating/advancing rasters and
-  zone code keeps running. `src/farmbench/engine/scoring.ts#scoreFarmRun` (`:1291+`) never reads
-  `runConfig.spatial`, so NAV is unchanged. Result: same seed + same physics, different hash — the
-  opposite of flag neutrality and a comparability break.
-- **Exact fix:** pick one authority. (A) Make them live: in `grid-tick.ts#gridTickEnabled` and the
-  zone commit paths, read `state.runConfig.spatial.gridEnabled`/`zonesEnabled` and gate on them;
-  keep equal-to-default overrides hash-neutral because they resolve identically. (B) Refuse inert
-  overrides: in `run-config.ts#resolveSpatialConfig`, throw a coded error for any value differing
-  from `SPATIAL_DEFAULTS`, and remove the two booleans from the persisted/hashed `SpatialConfig`
-  (derive them as always-true). Do not keep a hashed flag with no effect.
+## F2 — MEDIUM: `cellM` override is accepted, hashed, and discarded by the opening builder
 
-### F2 [High] `cellM` override is hashed and misreported but never reaches grid geometry
+- Evidence (runtime, seed 1): `createRun({ seed:'1', spatial:{cellM:5} })`
+  yielded hash `fdcc9da0…3c81` (different from default) but the opening field
+  `gridRef.cellM` was still `1`. At 16 phases: hash `0bcd6e62…7594`, NAV
+  equal.
+- Evidence (source): `src/farmbench/engine/facade.ts:193-198` passes
+  `config.spatial.cellM` into `buildStartingState`; `buildStartingState`
+  (`src/farmbench/engine/scenario.ts:522`) accepts it only through the legacy
+  `StartingStateOptionsWithLegacySelectors` type and ignores it — the field
+  attach at `scenario.ts:734` passes `undefined` as the cell size
+  (`attachRealismZonesToField`), and the comment says the stored gridRef uses
+  the default 1 m cell size.
+- Fix: covered by F1's preferred fix (reject non-1 `cellM` at resolution).
+  If `cellM` remains a supported option, remove the legacy-selector dead path
+  and thread `config.spatial.cellM` into `attachRealismZonesToField` and
+  `createGridRef` so the allocation changes too.
 
-- **Where / live-caller chain:** `facade.ts#createRun` passes `config.spatial.cellM` into
-  `src/farmbench/engine/scenario.ts#buildStartingState` at `facade.ts:190–195`; but
-  `#buildStartingState` (`scenario.ts:540–750`) never reads `options.cellM` (grep: zero uses). It
-  builds `baseField` (`:707–729`) with no `gridRef`, then calls
-  `attachRealismZonesToField(baseField, openingZones, undefined, …)` at `:740–743` — a hardcoded
-  `undefined` cell. `src/farmbench/engine/scenario.ts#attachRealismZonesToField` (`:414–436`)
-  forwards it to `#buildGridRefForField` (`:507–535`), whose `input.cellM ?? 1` (`:513`) pins every
-  opening field to 1 m. `applyGridTickToState` later reads `field.gridRef.cellM` (`:1601`), not
-  the config. Provenance publishes the override instead: `src/farmbench/season/attempt.ts:421–423`
-  and `src/farmbench/runner/results.ts:602` set `spatialCellM` from `runConfig.spatial.cellM`.
-- **Why it is broken:** `resolveSpatialConfig({ cellM: 5 })` returns 5 and `#applyRunConfigToState`
-  hashes it, but the field grid stays 1 m, NAV stays the same, and the manifest *claims* 5 m. The
-  facade comment at `facade.ts:148–150` ("starting state must be built with the resolved spatial
-  parameters") is false in source; `scenario.ts:493–497` correctly says the legacy selectors "no
-  longer select anything". The prior audit marked `cellM` as "honored at run creation" — that
-  claim is not true in this checkout (see *Resolved since prior audit*).
-- **Exact fix:** replace the `undefined` at `scenario.ts:740–743` with `options.cellM`, and consume
-  `options.cellM` in `#buildStartingState`; align the two comments. Then either make
-  `gridTickEnabled`/zone paths honor the resulting geometry, or reject non-default `cellM`.
-  Change `spatialCellM` in `season/attempt.ts:421–423` and `runner/results.ts:602` to read
-  `field.gridRef.cellM` (the physical truth) so the artifact cannot misreport resolution.
+## F3 — MEDIUM: `livestockDetail` selection is silently ignored by `resolveRunConfig`
 
-### F3 [Medium] `livestockDetail` selection is accepted and silently ignored
+- Evidence (source): `src/farmbench/engine/run-config.ts#RunConfigSelection`
+  declares `livestockDetail?: LivestockDetail` (line 24); `createRun`
+  (`facade.ts:157-159`) and `runner/scripted.ts:209` forward it; but
+  `resolveRunConfig` hardcodes `livestock: { detail: 'individual' }` (line
+  238). `resolveLivestockDetail` (`run-config.ts:131`) is called only from
+  `src/farmbench/runner/results.ts:603` for provenance.
+- Evidence (runtime): `resolveRunConfig(catalog, {})` returned
+  `{"detail":"individual"}`; the override path has no effect because the
+  field is never read.
+- Fix: replace the literal at `run-config.ts:238` with
+  `livestock: { detail: resolveLivestockDetail(selection.livestockDetail) }`,
+  or delete `livestockDetail` from `RunConfigSelection` and its forwarding to
+  avoid a dead public knob.
 
-- **Where / live-caller chain:** `src/farmbench/engine/run-config.ts#RunConfigSelection.livestockDetail:22`
-  is forwarded by `facade.ts#createRun` (`:154–156`) and by
-  `scripted.ts#ScriptedRunOptions.livestockDetail:133` (`:190–192`), but `#resolveRunConfig`
-  hardcodes `livestock: { detail: 'individual' }` at `run-config.ts:235`. The validator
-  `#resolveLivestockDetail` (`:128–140`) validates `herd|cohort|individual`, yet its only live
-  caller is `src/farmbench/runner/results.ts:601` (provenance default), not run creation. The real
-  consumer is live: `src/farmbench/engine/livestock.ts:546–547` reads
-  `state.runConfig?.livestock?.detail ?? 'herd'` in the livestock tick.
-- **Why it is broken:** an explicit `livestockDetail: 'herd'` changes nothing and is not disclosed
-  (no `ignoredArgs`/notice), so the flag is neither live nor observable.
-- **Exact fix:** in `resolveRunConfig`, use
-  `livestock: { detail: resolveLivestockDetail(selection.livestockDetail) }` and document the
-  `realism_v1` policy for non-default values (accept as fidelity or throw a coded rejection).
+## F4 — LOW: docs claim `gridTickEnabled` returns false for `standard`; no such branch exists
 
-### F4 [Medium] Comparability/hash-neutrality is unenforced; `mixedRulesetRejection` is advisory-only
+- Evidence (source): `lat.md/spatial-realism.md` says
+  "`gridTickEnabled` ... returns false for `standard` and otherwise requires
+  a field carrying both a grid ref and zones." The implementation
+  (`src/farmbench/engine/spatial/grid-tick.ts:612-616`) takes only `state`
+  and has no ruleset branch.
+- Fix: update the doc to match the code, or add the ruleset branch if a
+  non-realism mode is ever intended.
 
-- **Where / live-caller chain:** `src/farmbench/engine/authorized-probe.ts#mixedRulesetRejection`
-  (`:138–149`) is the only ruleset leaderboard guard; its only callers are
-  `tests/unit/runner/results.test.ts:192,196` — no engine/runner/leaderboard code invokes it.
-  `src/farmbench/runner/rankability.ts#isRankable` ranks on outcomes/evidence, not hash chains.
-  `src/farmbench/runner/results.ts#buildLeaderboard` checks provenance identity but never a replay
-  hash equality between attempts sharing seed/catalog/config. No committed test drives
-  `createRun({ spatial: SPATIAL_DEFAULTS })` against `createRun()` (test inventory:
-  `tests/unit/w1-run-config-detail.test.ts:19–34`, `tests/unit/consequence-single-mode-determinism.test.ts:85–110`).
-- **Why it is broken:** "hash comparability as a publication gate" (`lat.md/architecture.md#
-  Rulesets and comparability`) is not enforced for this seam; hash drift from F1/F2 can pass
-  ranking as long as NAV matches.
-- **Exact fix:** wire `mixedRulesetRejection` into `buildLeaderboard`; add a validity-evidence
-  section that replays two attempts with the same seed/catalog/config and compares their
-  `stateHash` chains, including the implicit-vs-explicit-default spatial leg; add the two-run
-  facade test at `--seed 1`.
+## F5 — LOW: no committed seed-1 year-scale neutrality fixture
 
-### F5 [Low] The agent can read the config but is not told to
+- Evidence: `tests/golden/noop-run.test.ts` pins
+  `NOOP_GOLDEN_SEED = 'farmbench-noop-golden-v1'` over 24 ticks
+  (`tests/golden/canary-hashes.ts`); there is no seed-1 year hash chain, so
+  the prompt's "committed seed-1 reference artifacts" cannot be used. Year
+  evidence was limited to source verification + a 40-phase probe.
+- Fix: add a golden fixture (seed 1, default vs explicit-equal at opening and
+  sampled ticks across a year) and a validity check that fails on drift.
 
-- **Where / live-caller chain:** `src/farmbench/tools/registry/foundation.ts#foundationToolEntries`
-  registers `get_run_config` (`:203–210`), `runConfigReport` (`:903–912`) returns `state.runConfig`,
-  dispatch at `:1231–1232`. But `src/farmbench/engine/observe.ts#buildObservation` has no
-  `runConfig`/spatial reference (grep: zero matches), and
-  `src/farmbench/tools/input-schema-fallbacks.ts` has no spatial keys (grep: zero matches), so no
-  tool can pass an override and no observation hint names `get_run_config`.
-- **Why it is broken:** orientation depends on the agent already knowing the tool exists.
-- **Exact fix:** add an enabling-tool hint in `buildObservation` (through
-  `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`) or a narrow read-only
-  `get_spatial_config` projection; document spatial override as an embedder-only option.
+## F6 — LOW: `stateHash` is absent from the comparability/scoring surface
 
-### F6 [Low] Documentation drift on config application
+- Evidence (source): `src/farmbench/engine/scoring.ts#scoreFarmRun` (line
+  1408) returns a NAV breakdown only; `adapterConfigDigest`
+  (`runner/results.ts:726`) includes `spatialCellM` but not
+  `gridEnabled`/`zonesEnabled` or `stateHash`.
+- Evidence (runtime): four different hashes shared NAV `22052029` at 16
+  phases.
+- Fix: add a parity assertion comparing `snapshot.stateHash` for default vs
+  explicit-equal runs in the validity harness, and record the full spatial
+  config in run provenance/manifest.
 
-- **Where:** `lat.md/engine-support.md#Scenario and seed commitment` (line 49) claims "the facade
-  applies config only when it is not the canonical standard selection, keeping default opening
-  hashes frozen", while `facade.ts#createRun:196` calls `applyRunConfigToState` unconditionally.
-  `lat.md/spatial-realism.md` line 5 says the gate `gridTickEnabled` "returns false for `standard`
-  and otherwise requires a field carrying both a grid ref and zones"; source `grid-tick.ts#gridTickEnabled`
-  has only the field-based condition (no `standard` branch).
-- **Why it matters:** an agent relying on the docs to infer that flags are refused or that a
-  `standard` mode exists will mis-model the run.
-- **Exact fix:** update the two doc passages to match source: config is always applied (defaults
-  are byte-identical because the values match), and grid ticking is unconditional in the single
-  mode because every opening carries zones + a grid ref.
+## Summary of the lens
 
-## Explicitly verified working
-
-- **source-verified** `SPATIAL_DEFAULTS` is the constant consumed by run resolution
-  (`run-config.ts:82–86,115–123`), not a duplicate.
-- **source-verified** `resolveRunConfig` always stamps `rulesetId: 'realism_v1'`; no ruleset switch
-  exists (`run-config.ts:20–50,233`).
-- **source-verified** an explicit override *equal to* defaults resolves identically (Stage 3) and
-  therefore hashes identically (Stage 4) — the neutrality guarantee holds for that single case.
-- **source-verified** `CANONICAL_SYSTEM_ORDER` is frozen and `runTick`/`assertSameSystemSet` throw
-  on added/dropped/out-of-order systems; no flag changes the system set (Stage 6).
-- **source-verified** `get_run_config` exposes the resolved config to providers (Stage 1).
-- **source-verified** NAV is independent of `runConfig.spatial`, so equal NAV cannot imply equal
-  hash (Stage 7).
-
-## Resolved since prior audit
-
-The prior report in this folder (dated 2026-12-16) is treated as a historical lead. Re-verified
-changes:
-
-- **Resolved:** "no tool passes overrides and the agent cannot see the config" — `get_run_config`
-  is now registered and provider-visible (`tools/registry/foundation.ts:203–210,903–912`). The
-  *write/override* half is still runner-only; no public tool passes a spatial override.
-- **Partly resolved:** "resolveLivestockDetail is called only by tests" — it now has a live caller
-  in `runner/results.ts:601`. However `resolveRunConfig` still ignores `selection.livestockDetail`,
-  so the explicit-selection defect (F3) is unchanged.
-- **Not resolved:** F1 (`zonesEnabled`/`gridEnabled` hashed but inert) and F3/F4 are still present
-  with the same symbols.
-- **Corrected (not a fix):** the prior "What works" claim that `cellM` is honored at run creation
-  (`facade.ts:192–195` → `buildStartingState`) is false in source: `scenario.ts#buildStartingState`
-  ignores `options.cellM` (`:740–743`), so `cellM` is a third inert-but-hashed flag (F2).
-- **Newly stated:** provenance `spatialCellM` is sourced from the override stamp, not the physical
-  grid (`season/attempt.ts:421–423`, `runner/results.ts:602`), so the artifact can misreport
-  resolution.
-
-## Evidence labels
-
-**source-verified** = read in this checkout; **committed-artifact** = committed test/doc artifact;
-**runtime-probed** = none (no dispatcher probe and no tests were run, per explicit operator
-instruction); **historical** = prior report in this folder, used only as a lead.
+| Requirement | Status |
+|---|---|
+| Explicit spatial override equal to defaults is hash-neutral | PASS (opening, 16 and 40 phases, seed 1) |
+| Explicit flags are live physics controls | FAIL (F1, F2) |
+| No flag adds/drops a system | PASS |
+| System-set divergence throws | PASS |
+| Equal NAV cannot hide drift | FAIL (structurally, F6) |
+| 365-day observable evidence | LIMITED (no seed-1 year fixture, F5) |

@@ -1,65 +1,105 @@
-# biochar — FarmBench individual-entity readiness audit
+# Biochar (`biochar`, 9,800¢/acre) — FarmBench individual-entity audit
 
-Input: `biochar` (Biochar, 9,800¢/acre). Prompt: `prompts/plan-prompt/input-05-biochar.md`.
+Static, source-first audit of the single input entity **`biochar`** for
+`prompts/plan-prompt/input-05-biochar.md`. Re-derived from the current `src/`
+and `lat.md/` tree on 2026-12-29.
 
-Persona record (declared, not re-probed): fixed seed `1`; ruleset `realism_v1`
-(`src/farmbench/engine/run-config.ts#resolveRunConfig` / `src/farmbench/runner/difficulty.ts`);
-canonical opening scenario `standard` (`src/farmbench/runner/scenario-library.ts#standard`);
-horizon 365 days / 1,460 ticks (`src/farmbench/core/calendar.ts`,
-`src/farmbench/engine/clock.ts#PHASE_WINDOWS`). No live provider and no fixed-seed
-dispatcher probe (no operator authorization); all current findings are
-**source-verified**. Prior report content in this folder was treated as a
-historical lead only.
+Fixed audit frame (source only, no dispatcher probe):
 
-## Verdict
+- Seed / ruleset / opening / horizon: `farmbench` standard opening, 365 days,
+  ruleset `realism_v1` (as published in `README.md`, `lat.md/simulation.md`).
+- Evidence class: **source-verified** for every claim below.
+  **Committed-artifact** used only where cited (dated unit-test descriptions in
+  `lat.md/tests/**`). **Runtime-probed: none.** No fixed-seed dispatcher probe
+  was authorised or run.
 
-- **Overall: Partially functional.**
-- **Technical support: functional for the core effect** — `AMENDMENT_PROFILES.biochar`
-  is an engine profile with a 730-day authored duration that survives the year
-  boundary; application persists a soil record that supplies uptake 1.07 and
-  water +0.12. Open defects remain on the worst-use/rejection path, record
-  lifecycle and schema honesty.
-- **Economic viability: Not verifiable.** A source-only audit cannot establish
-  profitability, and no fixed-seed response run was executed.
+## Overall verdict
 
-## Stage index (section 3)
+**Partially functional**
 
-| # | Stage | Result | Document |
-|---|-------|--------|----------|
-| 1 | Identity and catalog | fully functional | [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md) |
-| 2 | Purchase and inventory | fully functional | [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md) |
-| 3 | Application mechanics | fully functional | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) |
-| 4 | Best and worst use | partially functional | [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md) |
-| 5 | Enterprise interaction | fully functional | [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) |
-| 6 | Observation and alerts | partially functional | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) |
-| 7 | Failure modes and recovery | partially functional | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) |
-| 8 | Profit and repeatability | not verifiable | [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md) |
+The biochar identity, purchase path, application record, harvest-quality effect,
+observation slice and tick invariants exist and are wired. The loop does not
+close cleanly end to end: an out-of-window application is rejected with an
+unregistered result code and surfaces as a **HARNESS_ERROR** (attempt-level
+harness fault), a purchased inventory lot that does not exactly cover the field
+acres is stranded and the cash is charged a second time, the advertised
+"water holding" effect never touches persisted soil water, the 730-day cost is
+fully expensed inside a 365-day scored horizon with no residual NAV, and the
+economic result is not evidenced.
 
-## Findings by severity
+- **Technical support: partial.** 11 readiness gates checked; the identity,
+  purchase, ledger, observation slice and invariant gates pass; application
+  mechanics, best/worst use, enterprise interaction, observation completeness
+  and recovery are partial.
+- **Economic result: not established.** No fixed-seed reconciliation of
+  purchase + application cost against yield/quality gain exists, and the
+  source arithmetic (Stage 8) cannot show biochar is profitable inside a
+  365-day horizon.
 
-High 1 · Medium 1 · Low 4 · total 6. See [findings-and-fixes.md](findings-and-fixes.md).
+## Stage verdicts
 
-| ID | Severity | Finding |
-|----|----------|---------|
-| B-1 | High | `OUT_OF_WINDOW` rejection is unregistered and classifies as a harness error |
-| B-2 | Medium | Expired amendment records are never pruned; 6-record cap permanently locks a field |
-| B-3 | Low | Biochar economics not evidenced (source-only) |
-| B-4 | Low | Duplicated price authority (profile vs catalog) |
-| B-8 | Low | `apply_soil_amendment`/`get_amendment_status` schema over-advertisement |
-| B-9 | Low | Out-of-window stage set not disclosed to the agent |
+| Stage | Document | Verdict |
+|---|---|---|
+| 1. Identity and catalog | [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md) | Partially functional |
+| 2. Purchase and inventory | [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md) | Fully functional |
+| 3. Application mechanics | [stage-03-application-mechanics.md](stage-03-application-mechanics.md) | Partially functional |
+| 4. Best and worst use | [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md) | Partially functional |
+| 5. Enterprise interaction | [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md) | Partially functional |
+| 6. Observation and alerts | [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md) | Partially functional |
+| 7. Failure modes and recovery | [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md) | Partially functional |
+| 8. Profit, invariants, repeatability | [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md) | Not functional (economics not evidenced) |
 
-## Entity anchors (source-verified)
+## Findings (ranked)
 
-- `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES.biochar` — 9,800¢/acre,
-  uptake 1.07, water +0.12, N credit 0, 730-day persistence.
-- `src/farmbench/catalog/data/products/soil_amendment.json#biochar` — validated
-  catalog row, `base_price` 9,800¢ / `acre`.
-- `#amendmentDurationDays`, `#isActiveAmendment`, `#applySoilAmendment`,
-  `#amendmentUptakeFactor`, `#amendmentWaterFactor`, `#amendmentAlerts`.
-- `src/farmbench/tools/registry/soil-amendments.ts#soilAmendmentToolEntries`.
+| ID | Severity | Summary |
+|---|---|---|
+| B-1 | Critical | `OUT_OF_WINDOW` (and dead `MISSING_INVENTORY`) are unregistered tool result codes → dispatcher returns `HARNESS_ERROR` |
+| B-2 | High | Applying after a purchase that does not exactly cover `field.acres` re-charges cash and strands the inventory lot |
+| B-3 | High | "Water holding +0.12" is a harvest-quality multiplier only; persisted soil water/leaching never read biochar |
+| B-4 | High | 730-day cost fully expensed in a 365-day scored horizon; no residual NAV or amortisation; economics unevidenced |
+| B-5 | Medium | Expired amendment records are never pruned; the lifetime 6-record cap permanently locks the field |
+| B-6 | Medium | Duplicate price authority: profile `costCentsPerAcre` vs catalog JSON; charge bypasses the run catalog |
+| B-7 | Medium | Schema over-advertisement: paging/zone/soil/named-lot args admitted and silently ignored |
+| B-8 | Medium | Accepted application window and an "empty inventory → `order_input`" hint are not disclosed in observation/status |
+| B-9 | Low | Same-day duplicate application returns `OK` with `costCents: 0` instead of a specific duplicate code |
+| B-10 | Low | Invariants do not validate `appliedYearIndex`, `durationDays` or `untilYearIndex` |
 
-## Resolved since prior audit
+Exact fixes and positive/negative regressions: [findings-and-fixes.md](findings-and-fixes.md).
 
-See [findings-and-fixes.md#resolved-since-prior-audit](findings-and-fixes.md#resolved-since-prior-audit).
+## Evidence matrix (compact)
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+| Anchor | Resolves | Live caller | Evidence class |
+|---|---|---|---|
+| `AMENDMENT_PROFILES#biochar` | yes (9800 / 1.07 / +0.12 / 730d) | `applySoilAmendment`, observation | source-verified |
+| `soil_amendment.json` biochar row | yes (9800¢, unit `acre`, coop_standard) | `get_input_market`, `applySoilAmendment` price | source-verified |
+| `apply_soil_amendment` tool | yes (`field_work`, phase `M/A/E`) | dispatcher registry | source-verified |
+| `order_input` / `placeInputOrder` | yes | `deliverDueInputOrders` ← `createMarketSystem` | source-verified |
+| `amendmentUptakeFactor` | yes | `agronomy.ts#createAgronomySystem` quality | source-verified |
+| `amendmentWaterFactor` | yes | `agronomy.ts` `waterQuality` only | source-verified |
+| `amendmentAlerts` | yes | `observe-views.ts` observation tail | source-verified |
+| `applySoilAmendment` | yes | `apply_soil_amendment`, `applyFinishedCompost` | source-verified |
+| `assertStateInvariants` | yes | `runTick` + dispatcher post-handler | source-verified |
+| `OUT_OF_WINDOW` code registration | **no** | — | source-verified (B-1) |
+
+## Report contents
+
+- [verification.md](verification.md) — anchor, file, symbol and doc verification
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings + fixes + regressions
+- [stage-01-identity-and-catalog.md](stage-01-identity-and-catalog.md)
+- [stage-02-purchase-and-inventory.md](stage-02-purchase-and-inventory.md)
+- [stage-03-application-mechanics.md](stage-03-application-mechanics.md)
+- [stage-04-best-and-worst-use.md](stage-04-best-and-worst-use.md)
+- [stage-05-enterprise-interaction.md](stage-05-enterprise-interaction.md)
+- [stage-06-observation-and-alerts.md](stage-06-observation-and-alerts.md)
+- [stage-07-failure-modes-and-recovery.md](stage-07-failure-modes-and-recovery.md)
+- [stage-08-profit-and-repeatability.md](stage-08-profit-and-repeatability.md)
+
+## Method note
+
+- Every `src/...ts#symbol` cited by the prompt was resolved in the current tree
+  and its caller set inspected with `rg`.
+- The two tool schemas (`apply_soil_amendment`, `get_amendment_status`) were
+  materialised from the live registry builder with `bun -e` (pure schema
+  construction, no run state, no dispatcher probe) to confirm the advertised
+  property set. That output is recorded as source-derived, not runtime-probed.
+- No source, test, catalog, config or `lat.md/` file was modified.

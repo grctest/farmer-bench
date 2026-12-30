@@ -1,40 +1,43 @@
-# Stage 5 — Reputation
+# Stage 5 — Reputation and buyer standing
 
-**Verdict: Partially functional.** A completed sale persists a state-derived standing that later settlements read, and a missed window lowers the same buyer's delivery standing. But the one settlement authority applies two different reputation multipliers, drops the regulator-compliance component, and the ranking/observation surfaces read a different seam than settlement.
+> **Run context:** seed not run; `rulesetId realism_v1`; opening scenario `farm-year-1y` (`configId: standard`); horizon 365 days. Evidence class: `source-verified`; no runtime probe.
 
-## Evidence context
-
-seed `1` (not re-probed) · rulesetId `realism_v1` · opening scenario `standard` · horizon 365 days / 1,460 ticks.
-
-## Gate matrix
-
-| Gate | Result | Evidence / symbol |
-|---|---|---|
-| Exposed | Yes — `get_reputation` (order 83, phase `*`, domain `community`), `get_market_standing` (order 80, phase `*`, domain `markets`) each registered once | `community.ts#communityToolEntries`, `market-channels.ts:442` |
-| Reachable / executable | Yes | both are read-only handlers |
-| Effective | Partial — reputation changes cash at settlement, but `get_market_standing` publishes only the raw `counterpartyStanding` seam; the blended score is not observable from one tool | `market-channels.ts:448-460`, `buyer-standing.ts#getBuyerStanding` |
-| Observable | Partial | `get_reputation` exposes score/band; `get_market_standing` exposes delivery standing and blacklist |
-| Settled/durable | Yes — `recordBuyerSale` writes `state.reputation.counterparties[...].score` once per sale; `applyDeliveryWindowMisses` writes `counterpartyStanding` at Night | `buyer-standing.ts:243-253`, `market-system.ts:1040-1115` |
+**Stage verdict: Partially functional.** V30-01 is confirmed live: settlement is priced through the state-derived buyer-standing accessor, and a missed window moves that standing, so later settlement pays a different price. The read surface is split across two tools (EM-07) and the `deliveryMissPenaltyCents` field is a stale zero (EM-11).
 
 ## Complete trace
 
-1. **Standing authority** — `buyer-standing.ts#getBuyerStanding` (153-214) resolves one key per buyer (`buyerStandingKey`, `standingKeyForBuyer` fold `spot_elevator`, staff contact and `elevator` into one record). It reads `getReputationScore`, a raw delivery standing from `marketSalePaths.counterpartyStanding`, blends `score = round((reputationScore + deliveryStanding)/2)`, folds `regulatorComplianceFactor` (0.25 weight on `reputationPriceMultiplier`, neutral 50 → 1), computes `deliveryMissPenaltyCents` from the `delivery_miss:<buyer>` funds marker, and derives `priceMultiplier`/`termsMultiplier` (lines 202-207). Bands use `reputationBand` with `REPUTATION_TRUSTED_MIN_SCORE = 85` (`reputation.ts:90-100`).
-2. **Sale write** — `settle_elevator` calls `recordBuyerSale(sale.state, dest, finalRevenue)` (`logistics.ts:1964`), which forwards to `recordSaleReputation` (`reputation.ts:252-259`, +2 for ≥50,000c else +1). The write lands on the canonical key read by `getBuyerStanding`.
-3. **Price/terms read at settlement** — `settledLotPriceCents` applies `reputationPriceMultiplier(score)` (`market-sale-paths.ts:624-637`); `settle_elevator` then applies `applyReputationTermsToSettlement` (`elevator.ts:1307-1318`, `reputationTermsMultiplier`). These are **two distinct multipliers** (1.02 × 1.04 at score 70). `sell_spot` applies only `destStanding.priceMultiplier` (`markets-tool-sell-spot.ts:457-463`).
-4. **Delivery-miss effect** — `applyDeliveryWindowMisses` lowers `counterpartyStanding[buyer]` by `deliveryWindowStandingDelta(daysLate)` and posts an 8c/bu cash penalty at Night (`market-system.ts:1045-1080, 1102-1115`). Because `getBuyerStanding` blends that seam into `score`, a missed window **does change later settlement price** (not merely a notice). The separate `delivery_miss:<buyer>` funds marker is never written by any current path (only read at `buyer-standing.ts:181` / `direct-channels.ts:171`, cleared at `logistics.ts:2043-2045` and `community.ts:664`), so the per-unit settlement penalty is always 0 (M5).
-5. **Default write** — `sell_spot` applies a late/outcome standing delta inline (`markets-tool-sell-spot.ts:881-901`) only when `enforceDelivery` is true; at the default `standard` opening that branch is disabled (Stage 3, H2), so spot sales do not move delivery standing there — only the reputation score moves via `recordBuyerSale`? Actually on the direct path `sell_spot` does not call `recordBuyerSale`, so a default spot sale moves **no** buyer standing at all. This is a parity gap between the two outlets.
-6. **Observation** — `get_reputation` returns reputation graph and band; `get_market_standing` returns `counterpartyStanding`, `blacklistedBuyers`, `directSales`. The agent must combine both plus know the two multiplier formulas to predict settlement price; the matrix publishes neither standing nor applied multiplier.
+| Step | Symbol | Evidence |
+|---|---|---|
+| Standing key | `buyer-standing.ts#buyerStandingKey`, `standingKeyForBuyer` | `elevator` / `elevator-staff` / `spot_elevator` fold to one key; a processor id maps to `resolveProcessorReputationKey(state)`; a storage id (e.g. `bin-1`) stays distinct (which is how EM-01 pollutes reputation). |
+| Reputation read | `reputation.ts#getCounterpartyReputation`, `getReputationScore`, `counterpartyReputationMultipliers`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `REPUTATION_TRUSTED_MIN_SCORE` (85) | Score 0..100; price multiplier `0.95 + score/1000` (0.95..1.05); terms `0.9 + score/500` (0.9..1.1); bands trusted/good/neutral/watch/blacklisted. |
+| Blended standing | `buyer-standing.ts#getBuyerStanding` | `score = deliveryStanding === null ? reputationScore : round((reputationScore + deliveryStanding)/2)`; `priceMultiplier = reputationPriceMultiplier(score) × regulatorComplianceFactor`; `termsMultiplier` likewise; blacklist from the persisted list or the blacklisted band; `deliveryMissPenaltyCents` hard-coded `0`. |
+| Sale write | `buyer-standing.ts#recordBuyerSale` → `reputation.ts#recordSaleReputation` → `adjustReputation` | +2 when revenue ≥ 50,000 cents, +1 otherwise, keyed to the canonical standing key. Called by `settle_elevator` and `sell_spot` (and other outlets). |
+| Default write | `reputation.ts#recordDefaultReputation` | −25 or −30 depending on lost cents; blacklisting is driven elsewhere through `marketSalePaths.blacklistedBuyers` / the score band. |
+| Miss write | `market-system.ts#applyDeliveryWindowMisses` → `deliveryWindowStandingDelta` (direct-channels.ts) | On a missed night: `-min(15, 5 + ceil(daysLate))` to `marketSalePaths.counterpartyStanding[buyer]`, with `buyer = rankedBuyerId ?? productId` (e.g. `spot_elevator`, read across aliases to the `elevator` key). |
+| Price effect | `logistics.ts#rankHaulDestinations` (`deriveBuyerTerms`: basis `(standing − 70) × 2` cents/bu) and `market-sale-paths.ts#settledLotPriceCents` (`reputationPriceMultiplier(counterpartyScore)`) | Both `sell_spot` and `settle_elevator` invoke `getBuyerStanding` before pricing; a miss lowers `score`, so the multiplier and the matrix basis both drop on all later sales to that buyer. |
+| Freight/queue unaffected | `freight.ts`, `elevatorQueueCost` | Standing does not move freight or queue cost. |
+| Observation | `get_market_standing` (market-channels.ts) returns `defaults`, `blacklistedBuyers`, `counterpartyStanding`, `directSales`; `get_reputation` (community.ts) returns the counterparty graph with band and `buyerStaff`; `buildSalesObservationSlices` includes `deliveryStanding`, `deliveryMissPenaltyCents`, `buyerStanding` | The two reads are separate: `get_market_standing` has no score/band/blended standing, `get_reputation` has no `counterpartyStanding` delivery figure (EM-07). |
 
-## Source-derived defects
+## What is verifiably live
 
-- **H1** — double reputation application and dropped compliance factor (Stage 4).
-- **M4** — ranking uses raw `counterpartyStanding` at neutral 70 via `deriveBuyerTerms` (`logistics.ts:360-384`) while settlement uses `getBuyerStanding`; two standing authorities diverge.
-- **M5** — `delivery_miss:<buyer>` has no writer; the advertised 8c/bu settlement-time penalty is dead even though the Night penalty is live.
-- **M8** (new) — a default `sell_spot` sale does not call `recordBuyerSale`, so the spot outlet never builds buyer reputation; only `settle_elevator` does. The persona's repeated spot sales therefore cannot improve the standing that prices them.
-- **L10** (observation) — `get_market_standing` does not publish the blended `score`/`priceMultiplier`/`termsMultiplier` actually used at settlement.
+- **Reputation-priced settlement:** `settle_elevator` passes `counterpartyScore: buyerScore` to `settledLotPriceCents`; `sell_spot` multiplies the base quote by `destStanding.priceMultiplier`. Both use the same accessor. Therefore V30-01 is real in source.
+- **Missed-window → later price:** the Night miss lowers the blended score; the next `get_elevator_matrix` basis for that channel drops (2 cents/bu per point below 70) and the next settlement's `reputationPriceMultiplier` drops within 0.95..1.05. This is a real, non-notice-only consequence.
+- **Blacklist gate:** `buyerStandingBlock` returns `BUYER_SUSPENDED` with `enablingTool: appeal_contract_default` (listed) or `get_market_standing` (band) before pricing in `settle_elevator`, `sell_spot` and other outlets.
+- **Sales move standing:** `recordBuyerSale` is called by both settlement paths; the write lands on the same key the read resolves (documented and source-verified).
 
-## Resolved since prior audit
+## Defects
 
-- V30-01 (reputation-priced settlement live through the state-derived accessor) is implemented at `logistics.ts:1559-1599, 1788, 1811-1814`; **not fully resolved** because of the double application (H1).
-- The named elevator-staff contact and the ranked elevator buyer resolve to one standing authority (`buyer-standing.ts#buyerStandingKey`, added in this wave).
-- `REPUTATION_TRUSTED_MIN_SCORE = 85` is published and used by `reputationBand`.
+- **EM-07 (Medium).** No single read shows the effective buyer standing that will price the next settlement. `get_market_standing` returns only the raw delivery-standing map, and `get_reputation` returns only the reputation graph; the blended `getBuyerStanding` value is not exposed as one row. An agent cannot see the score the `settle_elevator` price will use without re-deriving the blend `(rep + delivery)/2` itself.
+- **EM-11 (Low).** `getBuyerStanding.deliveryMissPenaltyCents` is hard-coded to 0 and still printed by `settle_elevator` (`deliveryMissPenaltyCents`) and by the observation slice. It is not a real penalty input (the real consequence is the Night ledger `delivery` loss + standing move). The legacy `market-system.ts#deliveryMissPenaltyCents` helper has no live caller.
+- **EM-01 spills into this stage.** When `sell_spot` bypasses delivery in the standard run, `recordBuyerSale` writes the sale reputation to `deliveryDest` (a bin id or `elevator`), not to a buyer; that pollutes the reputation graph with non-buyer keys.
+
+## Gate checklist
+
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed | Pass | `get_market_standing` and `get_reputation` both registered, phase `*`, read-only. |
+| Reachable | Pass | No prerequisites. |
+| Executed | Pass | Sale and miss write paths are wired to the same standing key the settlement read uses. |
+| Effective | Pass | Price multiplier applied once in `settledLotPriceCents` (settle_elevator) and once in the `sell_spot` quote (no double application). Basis moves the matrix. |
+| Observable | Partial | Split reads; no combined effective standing; stale zero penalty field. |
+| Settled/durable | Pass | Scores persisted under `state.reputation.counterparties`; delivery standing under `state.extendedSystems.marketSalePaths.counterpartyStanding`; both survive the tick and are bounds-checked (`clampStanding` 0..100; `adjustReputation` clamps). |

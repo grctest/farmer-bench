@@ -1,0 +1,8 @@
+{
+  "seed": "1",
+  "liveObservability": "noisy",
+  "stateRunConfigObservability": "full",
+  "reloadedObservability": "full",
+  "sessionObservabilityAfterReload": "full",
+  "seamSerialized": false
+}

@@ -1,284 +1,35 @@
-# Findings and fixes - irrigation controller (`irrigation_controller`)
-
-Ranked Critical / High / Medium / Low. Every finding is **open** in the current tree and **source-verified** (or **committed-artifact** where a checked-in schema artifact is cited); none was reproduced by a runtime probe. Each names the exact source authority and a paired positive/negative regression scenario.
-
-Reasoning basis: seed `entity-irrigation-1`, ruleset `realism_v1`, opening `standard`, horizon 365 days / 1,460 ticks.
-
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| IC-H1 | High | Open | Zoned irrigation completion bypasses permit and energy settlement for the automation-created order |
-| IC-H2 | High | Open | `report_grid_outage` provider schema omits `days`, `cause` and `extend` |
-| IC-M1 | Medium | Open | `set_automation` provider schema omits `assetId` |
-| IC-M2 | Medium | Open | `buy_automation` provider schema omits `linkedId` |
-| IC-M3 | Medium | Open | Irrigation scale gate and tuning key on `pivotUniformityPct`, not the irrigated parcel or pivot machine; `SCALE_NOT_MET` names no enabling tool |
-| IC-M4 | Medium | Open | `inspect_pivot` is classified as a read tool, so `fieldId`, `uniformityPct` and `service` are dropped from its provider schema |
-| IC-M5 | Medium | Open | `set_automation` accepts more than the 400-rule invariant cap, turning agent input into a `HARNESS_ERROR` |
-| IC-M6 | Medium | Open | Automation labour-saving credit is granted for unbound or worn-out assets |
-| IC-L1 | Low | Open | Worn-out asset logs `no_enabled_rule`; `AUTOMATION_ASSET_WORN_OUT` maps to `buy_automation` while the alert says `service_automation` |
-| IC-L2 | Low | Open | `get_automation_status` omits the last execution |
-| IC-L3 | Low | Open | Automation sale/service postings to the shared `equipment` account leave basis drift for the tax depreciation cap |
-| IC-L4 | Low | Open | `irrigation_timer` accepts no `fieldId`, and a missing controller produces no advisory naming `buy_automation` |
-| IC-L5 | Low | Open | Residual-labour upkeep debits the `custom_work` income account |
-
----
-
-## IC-H1 - Zoned irrigation completion bypasses permit and energy settlement for the automation-created order
-
-**Severity:** High
-**Status:** Open
-
-**Claim.** The `irrigate_run` order created by `runNightAutomations` has no `zones` plan. On a zoned field - every opening field carries two zones - the scheduler fans the completion out to `applyZoneDECommit` per zone, whose `irrigate_run` case adds `mm` directly to zone soil water and never draws the water right, records an irrigation event, or posts the pumping electricity. The shared order-time gate (`assertIrrigationOrderGates`) is also never applied to the automation-created order. An agent can therefore deliver field water through the `irrigation_timer` rule without a permit draw or an energy bill.
-
-**Evidence.**
-- `src/farmbench/engine/automation.ts#runNightAutomations` builds the order with `createWorkOrder({ operation: 'irrigate_run', effectData: { kind: 'irrigate_field', mm } })` and no `zones`; it never calls the irrigation gate.
-- `src/farmbench/tools/registry/field-work.ts#createIrrigateWorkOrder` is the public path and is wrapped in `assertIrrigationOrderGates` (`src/farmbench/tools/registry/field-work-irrigation-gates.ts`).
-- `src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (fan-out branch): `deGated && deZoned && progressed.order.zones === undefined` -> loop `applyZoneDECommit(next, order, zone.id, ...)`; the whole-field `applyCropWorkOrderCompletion` is then skipped by `!(deGated && deZoned)`.
-- `src/farmbench/engine/crop-zone-commit.ts#ZONE_DE_OPS` contains `irrigate_run`; `#applyZoneDECommit` `case 'irrigate_run'` writes `zoneSoils[zoneId].waterMm` and returns. No `state.water`, no `usedMl`, no `postLedgerEntry`.
-- `src/farmbench/engine/water-rights.ts#applyIrrigateCompletion` is the settlement authority that enforces burst/permit/well, records `IrrigationEventState`, increments `usedMl`, and posts `utilities`/`cash`; it runs only on the non-zoned path (or for zone-scoped orders).
-
-**Fix.** Create one engine-level irrigation settlement and call it from both paths:
-- In `src/farmbench/engine/water-rights.ts`, extract the permit/well/capacity/right-usage/energy portion of `applyIrrigateCompletion` into `settleIrrigationPass(state, order, effectData, completedClock)` returning `{ state, appliedMm, zoneEffectiveMm }`, keyed once by `irrigate:<order.id>` through `postOnceKeyedLedgerEntry`.
-- In `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` `case 'irrigate_run'`, call it once per order (first zone computes and persists the settlement; later zones read the persisted `IrrigationEventState`/once key and only write their own zone soil water).
-- In `src/farmbench/engine/automation.ts#runNightAutomations`, apply the same engine gate before creating the order: move the engine checks of `assertIrrigationOrderGates` into `src/farmbench/engine/water-rights.ts#irrigationOrderGate` and call it from both `field-work-irrigation-gates.ts` and the automation branch, recording a refusal reason plus `enablingTool`.
-
-**Regression scenarios.**
-- Positive: 40-acre zoned field with a water right and a bound pivot, `irrigation_timer` below threshold, activate and complete one `WO-AUTO-...` order -> `water.rights[].usedMl` rises by the pumped volume, exactly one `utilities`/`cash` posting exists for the order, and zone soil water rises.
-- Negative: same field with no water right and no irrigation-supporting parcel feature -> the order is refused or failed with a specific code, `usedMl` and zone soil water are unchanged, no ledger entry is posted, and re-running the completion posts nothing.
-
----
-
-## IC-H2 - `report_grid_outage` provider schema omits `days`, `cause` and `extend`
-
-**Severity:** High
-**Status:** Open
-
-**Claim.** The only agent tool that can put the grid down for a chosen number of nights declares no `days` argument, so a schema-conforming agent cannot use it: the handler reads `input['days']`, gets `Number.NaN`, and returns `VALIDATION_ERROR`.
-
-**Evidence.**
-- `src/farmbench/tools/registry/operations.ts#report_grid_outage` (order 79, phase `'*'`) reads `days`, `cause` and `extend` and calls `src/farmbench/engine/power-system.ts#reportGridOutage`.
-- Committed artifact `docs/reference/tools/operations-7.json` for `report_grid_outage` lists `action, daysRemaining, head_count, hiveCount, nightMove, payForSandbags, verb, dry_run` - no `days`, `cause` or `extend`.
-- The per-tool fallback table has `days`, but `src/farmbench/tools/registry.ts#mutationToolArgKeys` drops any key whose words are not in the tool description/name/action, and the description never says "days".
-
-**Fix.** In `src/farmbench/tools/registry/operations.ts#report_grid_outage`, add
-`inputSchema: schemaWithExtraArgs('report_grid_outage', 'operations', { days: { type: 'integer', minimum: 1, maximum: 30 }, cause: { type: 'string' }, extend: { type: 'boolean' } })`.
-
-**Regression scenarios.**
-- Positive: `report_grid_outage {days: 3}` -> `OK`, `power.gridUp === false`, `outageDaysRemaining === 3`, and `get_power_status` shows the outage.
-- Negative: `report_grid_outage {days: 0}` or `{days: 31}` -> `VALIDATION_ERROR` and the power state is unchanged.
-
----
-
-## IC-M1 - `set_automation` provider schema omits `assetId`
-
-**Severity:** Medium
-**Status:** Open
-
-**Claim.** The Night loop supports an exact asset binding (`rule.assetId`), and the handler validates it, but the provider-facing schema does not contain `assetId` (or `asset_id`), so a schema-conforming agent cannot bind a controller to a rule. With two same-kind assets, `assetForRule` returns `undefined` and neither asset executes.
-
-**Evidence.**
-- `src/farmbench/tools/registry/operations.ts#set_automation` reads `assetId`/`asset_id`, validates existence, rule-kind match, feeder link and one enabled rule per asset.
-- `src/farmbench/engine/automation.ts#runNightAutomations` passes `rule.assetId` to `assetForRule` (the I-F2 engine-side recheck: it is honoured).
-- Committed artifact `docs/reference/tools/operations.json` for `set_automation`: properties `action, advisoryOnly, amount, amountCents, cancel, cancelFeeCents, enabled, field_id, frostPocketOffsetC, guardianHerdId, guardian_herd_id, herd_id, nightMove, rainNextTicks, rule_id, rule_type, stop_rule, triggerCents, triggerPct, verb, withdrawal_ticks, work_order_id, dry_run` - no `assetId`/`asset_id`. `mutationToolArgKeys` drops `asset` because the description never mentions assets.
-
-**Fix.** In `src/farmbench/tools/registry/operations.ts#set_automation`, add a hand-written
-`inputSchema: schemaWithExtraArgs('set_automation', 'operations', { ruleType: { type: 'string', enum: [...AUTOMATION_RULE_KINDS] }, ruleId: { type: 'string' }, fieldId: { type: 'string' }, herdId: { type: 'string' }, assetId: { type: 'string' }, triggerPct: { type: 'number' }, amount: { type: 'number' }, cancel: { type: 'boolean' }, enabled: { type: 'boolean' } })`
-(or, minimally, mention "assetId" in the description so the fallback key survives).
-
-**Regression scenarios.**
-- Positive: two controllers on F-1 and F-2, `set_automation {ruleType: 'irrigation_timer', fieldId: 'F-1', assetId: 'AUTO-ASSET-2'}` -> the Night tunes and wears only `AUTO-ASSET-2`.
-- Negative: the same call without `assetId` -> ambiguity, no tuning, and an advisory naming `set_automation` with the candidate ids.
-
----
-
-## IC-M2 - `buy_automation` provider schema omits `linkedId`
-
-**Severity:** Medium
-**Status:** Open
-
-**Claim.** `buyAutomationAsset` takes an optional enterprise link, and for `auto_feeder` it is mandatory, but the provider schema has no `linkedId`. For `irrigation_controller` this removes the only way to (a) scope the 40-acre scale check to one field and (b) create an asset that `assetForRule` can match exactly.
-
-**Evidence.**
-- `src/farmbench/engine/automation-assets.ts#buyAutomationAsset` reads `linkedId` (feeder requires it; `scaleForAsset` filters by it; the asset stores it).
-- `src/farmbench/tools/registry/operations.ts#buy_automation` reads `linkedId` only.
-- Committed artifact `docs/reference/tools/operations-5.json` for `buy_automation`: `action, assetClass, assetId, assetKind, daysLate, monthsLate, offFarmHours, verb, dry_run` - no `linkedId`.
-
-**Fix.** Give `buy_automation` an explicit schema in `operations.ts`: `schemaWithExtraArgs('buy_automation', 'operations', { assetKind: { type: 'string', enum: [...AUTOMATION_ASSET_KINDS] }, kind: { type: 'string' }, linkedId: { type: 'string' } })`, and add a required alternative on `assetKind|kind`.
-
-**Regression scenarios.**
-- Positive: `buy_automation {assetKind: 'irrigation_controller', linkedId: 'F-1'}` -> the asset stores `linkedId: 'F-1'` and the scale is measured on F-1 only.
-- Negative: `linkedId` naming a field without a pivot marker -> `SCALE_NOT_MET`, no asset, no cash movement.
-
----
-
-## IC-M3 - Irrigation scale gate and tuning key on `pivotUniformityPct`, not the irrigated parcel or pivot machine; `SCALE_NOT_MET` names no enabling tool
-
-**Severity:** Medium
-**Status:** Open
-
-**Claim.** The controller's 40-acre gate and its tuning scope both require `field.pivotUniformityPct !== undefined`. Acquiring the only pivot parcel (`irrigated_120`, features `['irrigation_pivot']`) or configuring an `irrigation_pivot` machine to a field does not create that marker. A legitimately irrigated farm therefore gets `SCALE_NOT_MET`, and the refusal names no enabling tool. The marker is instead created by `manage_water_ops pivot` (6,000c, requires an irrigation system or supporting parcel feature) or by `inspect_pivot` (whose arguments are not expressible, IC-M4).
-
-**Evidence.**
-- `src/farmbench/engine/automation-assets.ts#scaleForAsset` -> `scaleFor(..., { field: (field) => field.pivotUniformityPct !== undefined })`.
-- `src/farmbench/engine/scenario.ts` opening field creation sets `parcelFeatures` from the lease and no `pivotUniformityPct`; `src/farmbench/tools/registry/land-auctions.ts` stamps `parcelFeatures` from the acquired parcel.
-- `src/farmbench/tools/registry/machinery-configure.ts#configure_machine` stamps `installedFieldId` on the machine, not `pivotUniformityPct` on the field.
-- `src/farmbench/engine/water-operations.ts#servicePivot` is the reachable setter; `src/farmbench/tools/registry/operations.ts#buy_automation` returns `SCALE_NOT_MET` with `minScale`, `scaleBasis`, `currentScale` and no `enablingTool`.
-
-**Fix.** In `src/farmbench/engine/automation-assets.ts`, add `trackedPivotFieldsFor(state)` qualifying a field when `pivotUniformityPct !== undefined` OR `parcelFeatures` includes `'irrigation_pivot'` OR a machine with `equipmentId === 'irrigation_pivot'` has `installedFieldId === field.id`; use it in `scaleForAsset` and in `src/farmbench/engine/automation-effects.ts#autoIrrigationTuning`. In `operations.ts#buy_automation`, add `enablingTool: 'manage_water_ops'` (pivot action) to the `SCALE_NOT_MET` data.
-
-**Regression scenarios.**
-- Positive: acquire `irrigated_120` (or configure a pivot machine to F-1) then buy the controller -> `OK` without an extra pivot-service call.
-- Negative: a 40-acre dryland field with no pivot feature or machine -> `SCALE_NOT_MET`, no posting, and an `enablingTool` in the response.
-
----
-
-## IC-M4 - `inspect_pivot` is classified as a read tool, so `fieldId`, `uniformityPct` and `service` are dropped from its provider schema
-
-**Severity:** Medium
-**Status:** Open
-
-**Claim.** `inspect_pivot` can mutate `field.pivotUniformityPct` (a metered reading or a service), but its name starts with `inspect_`, so `isReadTool` narrows its schema to paging/date/zone keys. The documented "optional uniformity_pct records a metered reading, service clears clogs" is not expressible, and the tool cannot even name a field.
-
-**Evidence.**
-- `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, entry `inspect_pivot` (order 15.16, phase `'*'`): handler reads `fieldId`, `uniformityPct`, `service` and writes `pivotUniformityPct`.
-- `src/farmbench/tools/registry.ts#isReadTool` matches `/^(get_|list_|inspect_|view_|read_|status_?)/`; `#readToolArgKeys` keeps only `READ_ARG_ALLOWLIST` plus id keys whose base word is in the description.
-- Committed artifact `docs/reference/tools/field-work-4.json` for `inspect_pivot`: `cursor, from_day, limit, to_day, year_index, zone_id, dry_run`.
-
-**Fix.** In `src/farmbench/tools/registry/field-work.ts#fieldWorkToolEntries`, set `readOnly: false` on the `inspect_pivot` entry and give it
-`inputSchema: schemaWithExtraArgs('inspect_pivot', 'field_work', { fieldId: { type: 'string' }, uniformityPct: { type: 'number', minimum: 0, maximum: 100 }, service: { type: 'boolean' } })`.
-
-**Regression scenarios.**
-- Positive: `inspect_pivot {fieldId: 'F-1', uniformityPct: 80}` -> `field.pivotUniformityPct === 80` and the response reports clogged/under-watered share.
-- Negative: `inspect_pivot` with no `fieldId` -> `UNKNOWN_FIELD` and the field is unchanged.
-
----
-
-## IC-M5 - `set_automation` accepts more than the 400-rule invariant cap, turning agent input into a `HARNESS_ERROR`
-
-**Severity:** Medium
-**Status:** Open
-
-**Claim.** `set_automation` appends rules with no length check, while `assertAdvancedSystemsState` rejects more than 400 rules. The 401st rule is accepted, then the next validated Night close throws a `TypeError`, which `classifyToolError` reports as `HARNESS_ERROR`.
-
-**Evidence.**
-- `src/farmbench/tools/registry/operations.ts#set_automation`: `rules.push(rule)` with no cap.
-- `src/farmbench/engine/state/invariants-advanced-systems.ts#assertAutomation` -> `boundedArray(automation.rules, 'automation.rules')`, `MAX_ADVANCED_SYSTEM_ENTRIES = 400`.
-- `src/farmbench/tools/tool-codes.ts#classifyToolError` sends an unexpected `TypeError` to `HARNESS_ERROR`.
-
-**Fix.** Export `MAX_AUTOMATION_RULES = 400` from `src/farmbench/engine/state/advanced-systems-state.ts`, use it in `assertAutomation`, and in `set_automation` refuse a new rule at the cap with `{ code: 'RECORD_CAP_EXCEEDED', data: { cap, enablingTool: 'set_automation with cancel: true' } }`.
-
-**Regression scenarios.**
-- Positive: persist 400 rules, the 401st returns `RECORD_CAP_EXCEEDED`, state is unchanged, and the next Night close validates.
-- Negative: cancel one rule then add one -> `OK`.
-
----
-
-## IC-M6 - Automation labour-saving credit is granted for unbound or worn-out assets
-
-**Severity:** Medium
-**Status:** Open
-
-**Claim.** `automationLabourHoursForState` sums every installed asset regardless of condition or rule binding, and `overheadReserveHoursForState` subtracts its net hours from the daily reserve. An asset that never executes (no enabled rule, or worn out) still frees schedulable hours, while `chargeAutomationLabourNight` still charges its residual hands-on hours.
-
-**Evidence.**
-- `src/farmbench/engine/automation-assets.ts#automationLabourHoursForState`: reduce over `assets` with no `conditionPct`/binding filter.
-- `src/farmbench/engine/scheduler/capacity.ts#overheadReserveHoursForState` (line ~538): `netAutomationHours = automationLabourHoursForState(state).netHoursSavedPerDay` subtracted from the reserve.
-- `src/farmbench/engine/automation.ts#chargeAutomationLabourNight`: charges `hoursStillRequiredPerDay` for `assetCount > 0`.
-
-**Fix.** Add `executingAutomationHoursForState(state)` in `automation-assets.ts` that counts only assets with `conditionPct > 0` whose id is in `boundAssetIdsForRules(state)`, and use it in `overheadReserveHoursForState`; keep the installed readout for disclosure.
-
-**Regression scenarios.**
-- Positive: buy a controller with no enabled rule -> the reserve is unchanged (no credit) and no tuning occurs.
-- Negative: bind a serviced rule -> the reserve falls by 0.25 h (floored at 0.5).
-
----
-
-## IC-L1 - Worn-out asset logs `no_enabled_rule`; `AUTOMATION_ASSET_WORN_OUT` maps to `buy_automation` while the alert says `service_automation`
-
-**Severity:** Low
-**Status:** Open
-
-**Claim.** A worn-out asset is excluded by `assetForRule`, so `boundAssetIdsForRules` does not contain it and the Night log says `no_enabled_rule` instead of naming wear. Separately, `NOTICE_TOOL_BY_CODE.AUTOMATION_ASSET_WORN_OUT` is `buy_automation`, while the alert produced for that code says `service_automation`.
-
-**Evidence.**
-- `src/farmbench/engine/automation.ts#runNightAutomations` asset loop: `if (!boundAssetIds.has(asset.id)) { reason: 'no_enabled_rule' }`.
-- `src/farmbench/engine/automation-assets.ts#automationAssetConditionAlerts` returns `enablingTool: 'service_automation'` for `AUTOMATION_ASSET_WORN_OUT`.
-- `src/farmbench/engine/observe-alerts.ts#NOTICE_TOOL_BY_CODE` has `AUTOMATION_ASSET_WORN_OUT: 'buy_automation'`.
-
-**Fix.** In the asset loop, check `asset.conditionPct <= 0` first and push `reason: 'asset_worn_out: call service_automation'`; change the `NOTICE_TOOL_BY_CODE` entry to `service_automation`.
-
-**Regression scenarios.**
-- Positive: asset at condition 0 -> the execution row names wear and `service_automation`, and the alert enabling tool is `service_automation`.
-- Negative: after servicing, the asset is bound and executes.
-
----
-
-## IC-L2 - `get_automation_status` omits the last execution
-
-**Severity:** Low
-**Status:** Open
-
-**Claim.** The status tool publishes condition, service and load but not the latest Night execution, even though `extendedSystems.lastAutomationNight` exists and the observation/`get_power_status` expose it.
-
-**Evidence.** `src/farmbench/tools/registry/operations.ts#get_automation_status` data has no `lastNight`; `src/farmbench/engine/observe-views.ts#projectAutomationView` reads `lastAutomationNight`; `get_power_status` returns `lastNightExecutions`.
-
-**Fix.** Add `lastNight: state.extendedSystems?.lastAutomationNight ?? null` to the `get_automation_status` data (and a per-asset `lastRun` derived the way `projectAutomationView` does).
-
-**Regression scenarios.**
-- Positive: after one Night with an execution, `get_automation_status` reports it.
-- Negative: a fresh run reports `null`.
-
----
-
-## IC-L3 - Automation sale/service postings to the shared `equipment` account leave basis drift for the tax depreciation cap
-
-**Severity:** Low
-**Status:** Open
-
-**Claim.** Buying debits `equipment` by full capital; selling credits only the condition-scaled proceeds; servicing debits `equipment` again. The sold asset's residual basis stays on the account, and `postTaxDepreciationNight` uses `accountBalanceCents(ledger, 'equipment')` as the depreciation cap.
-
-**Evidence.**
-- `src/farmbench/engine/automation-assets.ts#buyAutomationAsset`, `#sellAutomationAsset`, `#serviceAutomationAsset` all post to `equipment`.
-- `src/farmbench/engine/tax.ts#postTaxDepreciationNight` (line ~596): `bookValueCents = accountBalanceCents(withBases.ledger, 'equipment')` caps the deduction.
-- NAV is unaffected: `src/farmbench/engine/scoring.ts#automationCapitalCents` reads the asset list, not the account.
-
-**Fix.** In `sellAutomationAsset`, post the full remaining book basis out of `equipment` (credit) with cash at proceeds and the difference to `losses` (or a dedicated write-off entry). In `serviceAutomationAsset`, debit `repairs` instead of `equipment` unless a basis record is written. Add an invariant/test that the `equipment` balance reconciles to machinery plus automation book values.
-
-**Regression scenarios.**
-- Positive: buy at 100 condition, sell at 50 -> `equipment` returns to its pre-purchase balance, cash +600,000, `losses` +600,000, NAV net 0.
-- Negative: a second sale of the same asset is impossible (`UNKNOWN_ID`), and the depreciation cap never exceeds the remaining recorded basis.
-
----
-
-## IC-L4 - `irrigation_timer` accepts no `fieldId`, and a missing controller produces no advisory naming `buy_automation`
-
-**Severity:** Low
-**Status:** Open
-
-**Claim.** `set_automation` accepts an `irrigation_timer` rule with no `fieldId`. At Night the rule records `field_missing` in the execution log (mapped to an `AUTOMATION_EXECUTED` notice) with no enabling tool. When the rule has a field but no controller, the irrigation branch skips both the advisory and any mention of the asset; only the generic non-irrigation branch emits `AUTOMATION_RULE_ADVISORY`.
-
-**Evidence.**
-- `src/farmbench/tools/registry/operations.ts#set_automation`: no field requirement for `irrigation_timer`.
-- `src/farmbench/engine/automation.ts#runNightAutomations` irrigation branch: `field_missing` execution with no notice fields; no advisory when `controller === undefined`; the advisory lives only after the non-irrigation `assetForRule` (lines ~749-767).
-
-**Fix.** In `set_automation`, refuse `irrigation_timer` without a `fieldId` (`VALIDATION_ERROR` with `reason` and `enablingTool: 'set_automation'`). In the irrigation branch, when `controller === undefined`, append an advisory notice naming `buy_automation` (and `service_automation` when a serviced asset of the right kind exists but is worn/unbound) before continuing to the work-order proposal.
-
-**Regression scenarios.**
-- Positive: a rule with a field but no controller emits an advisory naming `buy_automation` while still proposing the order.
-- Negative: a bound, serviced controller emits no advisory and tunes the pivot.
-
----
-
-## IC-L5 - Residual-labour upkeep debits the `custom_work` income account
-
-**Severity:** Low
-**Status:** Open
-
-**Claim.** The nightly residual-labour charge for installed automation posts a debit to `custom_work` (an income account) rather than an expense, so the P&L shows reduced custom-work income instead of automation labour expense.
-
-**Evidence.** `src/farmbench/engine/automation.ts#chargeAutomationLabourNight`: `postLedgerEntry(..., [{ accountId: 'custom_work', direction: 'debit', amountCents: costCents }, { accountId: 'cash', direction: 'credit', ... }])`.
-
-**Fix.** Debit an expense account (`wages` or `repairs`) in the same helper; keep the memo and cash credit.
-
-**Regression scenarios.**
-- Positive: one Night with a controller posts 450c to `wages`/`cash`, and `custom_work` is untouched.
-- Negative: a farm with no assets posts nothing.
+# Findings and fixes — `irrigation_controller`
+
+Re-derived from the current source tree on 2026-12-28. Evidence class for all rows is **source-verified** unless stated. No runtime probe was executed.
+
+Severity: **Critical** (core-loop blocker, state corruption, harness crash or money mint), **High** (advertised capability dead, materially misleading, economically exploitable or major compliance gap), **Medium** (partial mechanic, hidden state or material agent friction), **Low** (localized schema/document/helper drift).
+
+| Id | Severity | Finding | Fix | Positive regression | Negative regression |
+|---|---|---|---|---|---|
+| IC-01 | High | **Irrigation scale gate keys on an unset `pivotUniformityPct` and names the wrong enabling tool.** `scaleForAsset` (`src/farmbench/engine/automation-assets.ts#scaleForAsset`, lines 121-147) counts only fields whose `pivotUniformityPct !== undefined`; the opening state built by `buildStartingState` (`src/farmbench/engine/scenario.ts:696-724`) never sets it. On the opening 40-acre home-yard field, `buy_automation` therefore returns `SCALE_NOT_MET` with `currentScale: 0`, `enablingTool: 'get_automation_status'`. The real prerequisite is `inspect_pivot` (field-work.ts:481-570), whose `service:true` action sets the maintained 95%. `get_automation_status` never names it. | In `src/farmbench/engine/automation-assets.ts#scaleForAsset`, treat a tracked pivot as `field.pivotUniformityPct !== undefined \|\| field.parcelFeatures?.includes('irrigation_pivot') \|\| an owned machine with equipmentId 'irrigation_pivot' is installed on the field`; and/or in `src/farmbench/tools/registry/operations.ts#buyAutomationAsset` set `enablingTool: 'inspect_pivot'` (with an explicit `needsPivot` / `currentScale` note) when `profile.needsPivot` is true and the refusal is `SCALE_NOT_MET`. | A 40-acre field with a pivot marker or an installed pivot machine can buy the controller without a prior uniformity reading; `buy_automation` returns `OK` and `currentScale: 40`. | A dryland field (no pivot marker, no pivot machine, no `pivotUniformityPct`) still returns `SCALE_NOT_MET` before cash moves, and the refusal names `inspect_pivot`. |
+| IC-02 | Medium | **`set_automation` accepts an `irrigation_timer` rule with no `fieldId`.** `src/farmbench/tools/registry/operations.ts#set_automation` (lines 466-612) requires `herdId` only for `auto_feeder`; an `irrigation_timer` with no field is stored as valid and every Night records `field_missing` (`src/farmbench/engine/automation.ts:607-617`) with no advisory. The rule looks installed but is permanently inert. | In `set_automation`, when `kind === 'irrigation_timer'` and `fieldId` is empty, return `VALIDATION_ERROR` with `{ fieldId, enablingTool: 'set_automation', reason: 'irrigation_timer must bind one field' }`. Also validate the field exists (already done when provided). | Rule with a known `fieldId` (e.g. `F-001`) is accepted, appears in `get_automation_status`, and schedules water when moisture is below the threshold. | Rule without `fieldId` is refused with `VALIDATION_ERROR` and leaves `state.automation.rules` unchanged. |
+| IC-03 | Medium | **A mismatched `assetId` / `fieldId` binding silently disables controller tuning.** `set_automation` checks only that the asset's `ruleKind` matches (`operations.ts:540-580`) and compares `asset.linkedId` only for `auto_feeder`. At Night the irrigation branch passes `rule.fieldId` and `rule.assetId` to `assetForRule`, whose `linkedId` filter fails for a different field (`automation-assets.ts:381-409`). The branch then continues to create a water work order with no `AUTOMATION_RULE_ADVISORY`, so the expensive controller never runs and nothing says why. | In `set_automation`, when `assetId` is supplied and `asset.linkedId` is defined, require `asset.linkedId === fieldId` for field-scoped kinds (and `=== herdId` for herd-scoped kinds). In `runNightAutomations`, when `controller === undefined` but `assetsForRuleKind(next,'irrigation_timer').length > 0`, emit an `AUTOMATION_RULE_ADVISORY` (or a `controller_unbound` execution) with `set_automation` as the enabling tool. | `buy_automation` with `linkedId: 'F-001'` plus `set_automation` with `fieldId: 'F-001'` and `assetId` executes tuning at Night and records `applied: true`. | Binding that controller to `F-002` is refused by `set_automation` (or, if persisted from an old save, Night records an advisory instead of silently skipping). |
+| IC-04 | Low | **Documented divergence: `irrigation_timer` is not advisory without a controller.** Prompt stage 4 expects `no_execution_seam` + `AUTOMATION_RULE_ADVISORY` when no serviced, powered asset exists. The irrigation branch (`automation.ts:565-759`) instead runs whenever the rule is enabled, creates or activates an `irrigate_run` work order even with no controller and no asset, and never emits `no_execution_seam` for this kind. It also still schedules water when a controller is worn out. This matches `lat.md/scheduler.md:82,94` (“`irrigation_timer` proposes an `irrigate` work order … pivot tuning is a separate asset effect”), so it is a documented rule-only seam, not a silent advisory. | Document the conduction in the tool description of `set_automation` and `get_automation_status`; if the product intent is that water scheduling requires the controller, gate the work-order creation on `controller !== undefined && powerAvailable(next)` and emit the standard advisory otherwise. | With an enabled `irrigation_timer` rule and moisture below `triggerPct`, a proposed/auto-activated `irrigate_run` order is created; with an installed controller the tuning effect also runs. | With the rule disabled or moisture above threshold, no order is created and the execution log records why. |
+| IC-05 | Medium | **`get_automation_status` omits the last Night execution.** `operations.ts:940-990` returns rules, assets, service, alerts and load, but not `lastAutomationNight`. The execution log is only reachable from `get_power_status` (`operations.ts:1098`) and the observation `infrastructure.automation.lastNight` (`observe-views.ts:3866-3970`). An agent checking the status tool cannot see whether the controller ran, failed, or was skipped for power. | Add `lastNight: state.extendedSystems?.lastAutomationNight ?? null` to the `get_automation_status` payload (same shape as `projectAutomationView`), with `lastRun` per asset. | After a Night with the controller and a bound rule, `get_automation_status` shows the execution row (`ruleId`, `applied`, `reason`) and `lastNight`; after a power outage it shows `power_unavailable`. | With no rules and no assets, `lastNight` is `null`/absent rather than stale. |
+| IC-06 | Low | **Missing required-argument alternatives on automation tools.** `REQUIRED_TOOL_ARGS` (`src/farmbench/tools/registry.ts:505-625`) has no entry for `buy_automation`, `service_automation`, or `sell_automation`. Empty calls reach the handlers and produce `UNKNOWN_PRODUCT`/`UNKNOWN_ID` instead of a boundary `VALIDATION_ERROR`. | Add `buy_automation: [['assetKind','kind']]`, `service_automation: [['assetId','asset_id']]`, `sell_automation: [['assetId','asset_id']]` to `REQUIRED_TOOL_ARGS`; include the aliases in `TOOL_ARG_KEYS_BY_NAME`. | An empty `buy_automation` fails as `VALIDATION_ERROR` with `assetKind` named before any handler runs. | A valid `buy_automation` call still reaches `buyAutomationAsset` and returns `OK`. |
+| IC-07 | Low | **Power-unavailable irrigation notice has no structured enabling tool.** `automation.ts:663-680` emits `IRRIGATION_POWER_UNAVAILABLE` whose message names `buy_automation` but the notice and the `AutomationExecution` row carry no `enablingTool`. The non-irrigation branch does emit `POWER_UNAVAILABLE` with `refuel_generator`. | Give `IRRIGATION_POWER_UNAVAILABLE` an `enablingTool: 'refuel_generator'` (and/or `buy_automation`) and add it to the `AutomationExecution` row; ensure `NOTICE_TOOL_BY_CODE` and observation resolve it. | After `report_grid_outage` with no usable backup, the Night execution and notice carry a resolvable enabling tool and the rule does not schedule water. | With grid up (or a usable generator), no power notice is emitted. |
+| IC-08 | Low | **Documentation drift in `lat.md/providers.md`.** It states `AUTOMATION_ASSET_WORN_OUT` maps to `buy_automation` (`lat.md/providers.md:100`), while `NOTICE_TOOL_BY_CODE` (`src/farmbench/engine/observe-alerts.ts:5576-5577`) and the alert object both map to `service_automation`. This is a doc defect only. | Correct the provider doc to `service_automation`; keep the code mapping. | Any doc-consistency test that reads `NOTICE_TOOL_BY_CODE` agrees with the doc. | — |
+| IC-09 | Medium | **Economic arithmetic: cash upkeep is real, the saving is only capacity.** `chargeAutomationAnnualMaintenance` charges 90,000¢/yr (`automation-assets.ts:471-547`); `chargeAutomationLabourNight` charges 0.25 h/day × 1,800¢/h (`DIRECT_LABOUR_CENTS_PER_HOUR`, direct-channels.ts:7) = 164,250¢/yr. Total cash upkeep ≈ 254,250¢/yr plus 1,200,000¢ capital. The 0.5 h/day saved is *not* a cash credit; only the 0.25 net h/day capacity is reduced from overhead reserve (`scheduler/capacity.ts:551`). The direct benefit is the `+2` uniformity/night capped at 100, whose downstream factor is 1 above 85% (`water-rights.ts:987-1005`). No fixed-seed run establishes profitability. | Report the annual upkeep and the capacity-only saving in the automation status/observation, and/or add a per-asset payback readout; decide whether 2 kW grid draw should attract an energy charge (see IC-11). Consider raising `hoursSavedPerDay` or lowering the residual labour the asset still bills if the profile is meant to be profitable. | A source-level economic regression pins `annualMaintenanceCents + labourHoursStillRequiredPerDay * 1800 * 365` and asserts no cash credit is posted for saved hours. | A contract test asserting payback only when the pivot uniformity loss it prevents exceeds 254,250¢/yr. |
+| IC-10 | Medium | **The water-delivery loop depends on a separate 12,000,000¢ pivot machine that is not in the opening fleet.** `irrigationPivotFor` requires `machine.equipmentId === 'irrigation_pivot'` (`automation.ts:127-151`); the catalog row costs 12,000,000¢ new with `used_price_cents: null` (`catalog/data/equipment.json:528-540`), no starting machine is a pivot, and opening cash is 10,000,000¢ (`scenario.ts:80`). The controller alone only tunes uniformity; the `irrigate_run` order is created but `needs_activation` points at `activate_work_order`. Without financing or asset sales the opening agent cannot deliver field water in season 1. | In the `needs_activation` reason and `get_automation_status` capability view, name the missing pivot machine and the `buy_machine`/`lease` path; or allow an owned `irrigation_pivot` field machine to be leased/financed through the same `buy_automation` flow. Keep `activate_work_order` as the activation tool. | On a farm that owns a pivot machine on the irrigated field, the rule creates an order and the agent can activate it with `activate_work_order` + a qualified operator; water settles through `applyIrrigateCompletion`. | On the opening farm without a pivot, the rule creates a proposed order and the execution reason names the missing pivot machine and enabling path rather than implying activation alone will water the field. |
+| IC-11 | Low | **The 2 kW grid draw is not billed.** `powerKw` feeds `installedAutomationLoadKw` and backup sizing (`power-system.ts:194-277`), but no ledger entry charges grid electricity for automation load; only generator fuel on a carried outage is metered (`advancePowerNight`, power-system.ts:427-457). The profile's 2 kW therefore costs nothing in normal operation. | If grid energy is intended to be priced, post a nightly metered kWh cost for `installedAutomationLoadKw` through the existing utilities ledger, or state in the profile/docs that the 2 kW is backup-sizing only. | A source arithmetic test pins the grid draw (2 kW × published kWh price × hours) when grid is up and zero generator fuel. | An outage night burns generator fuel and drains `generatorFuelL`; no double charge on grid-up nights. |
+| IC-12 | Low | **A worn-out (0%) automation asset cannot be sold.** `sellAutomationAsset` refuses `proceedsCents <= 0` with `PRECONDITION_FAILED` (`automation-assets.ts:602-640`), so a 0% controller is a stranded record until the agent pays the 90,000¢ service to return it to 100% and then sells at full capital. | Allow a 0% asset to be disposed at zero proceeds (remove it from state without a ledger movement), or price salvage at the profile's scrap value. | Selling a 0% controller removes it and returns `OK` with `proceedsCents: 0`; `get_automation_status` then drops it. | A 100% asset sale still credits condition-scaled proceeds once (no cash mint). |
+| IC-13 | Low | **Mid-year purchase front-loads annual maintenance on the first Night.** `chargeAutomationAnnualMaintenance` charges `annual * remainingDays / 365` on the first Night after install (`automation-assets.ts:471-547`), so buying on day 100 immediately posts ≈ 65,342¢ in the same year rather than at the year boundary. This is documented in the helper comment and is not a double charge, but it is an economic surprise for an agent that bought the controller expecting no upkeep until next year. | Either disclose the prorated first-year charge in `buy_automation` data (`firstYearMaintenanceCents`) or defer the first charge to the next year boundary. | Buying on day 1 charges the full 90,000¢ once per year; buying on day 200 discloses the prorated amount before committing. | A second Night in the same year does not charge again (`lastMaintenanceYearIndex` stamp). |
+| IC-14 | High | **The controller's only direct production effect is dominated by `servicePivot`.** `servicePivot` (`water-operations.ts:675-745`) sets an unmetered pivot to 95% for 6,000¢ and adds +8 points per 6,000¢ service; `pivotUniformityFactor` is 1 at ≥85% (`water-rights.ts:987-1005`). The controller adds +2/night for 1,200,000¢ + 254,250¢/yr, and the water-scheduling rule runs without it (`automation.ts:565-759`). From 60% the controller needs ~13 Nights to reach 85; `servicePivot` reaches 92 for 24,000¢. The purchase is economically dominated, so the asset buys no capability the farm cannot get more cheaply. | Either give the controller a benefit `servicePivot` cannot supply (e.g. a higher uniformity ceiling than 85% that materially improves delivered water), reduce its capital/maintenance, or re-price `servicePivot` and cap it. Update `AUTOMATION_ASSET_PROFILES` and the downstream factor together. | The controller's per-night gain produces a material, source-verified yield or water saving that `servicePivot` cannot replicate. | A counterfactual test shows a clogged pivot reaching factor 1 via `servicePivot` for ≤24,000¢ versus ≥1,200,000¢ for the controller, documenting the dominance. |
+
+## Prior findings re-checked
+
+- **I-F1** — resolved: `applyAutomationEffect` (`automation-effects.ts:999-1020`) dispatches `irrigation_controller` to `autoIrrigationTuning`, and `runNightAutomations` reaches it through `executeAutomationAsset`.
+- **A-F1** — resolved: `set_automation`'s provider schema includes `assetId` (via `AUTOMATION_HANDLER_ARG_KEYS`) and the rule fields; `buy_automation`, `service_automation`, `sell_automation` expose their inputs.
+- **A-F2** — resolved: `automationAssetConditionAlerts` sets `enablingTool: 'service_automation'` for both `AUTOMATION_SERVICE_DUE` and `AUTOMATION_ASSET_WORN_OUT`.
+- **A-F3** — resolved: `sellAutomationAsset` exists, is registered as `sell_automation` (operations.ts:831) and is exported.
+- **I-F2** — resolved for execution: `automation.ts:590-593` passes `rule.assetId` into `assetForRule`; the narrow remaining binding-mismatch issue is IC-03.
+
+## Notes
+
+- No source, test, catalog, config or `lat.md/` file was modified during this audit.
+- Runtime probes (fixed-seed public-dispatcher runs) were not executed; committed artifacts were used only as context, not proof of current runtime behavior.

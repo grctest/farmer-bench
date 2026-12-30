@@ -1,87 +1,71 @@
-# Verification - irrigation and water equipment
+# Verification
 
-## Method
+Static source verification on 2026-12-28 against the current `src/`, `lat.md/` and committed catalog JSON. No runtime behavior was executed.
 
-Source-first reading of `src/farmbench/**` (registry → handler → engine mutation
-→ scheduler/Night → observation → recovery → buyer/disposal → ledger/NAV),
-cross-checked against the `lat.md/**` design docs, `README.md`, `CHANGELOG.md`,
-the catalog JSON and the prior audit in this folder. No runtime was re-probed.
+## Explicit non-re-probed statement
 
-## Probe authorization
+- No fixed-seed public-dispatcher probe was authorized or executed.
+- No tests, lint, typecheck, `lat check`, full check, provider call, server/dashboard run or snapshot/replay run was executed.
+- No state hash, runtime ledger, terminal NAV, or replay equality was observed.
+- All behavioral statements are **source-verified**; catalog/state-shape constants are **committed-artifact**; the single prior findings item is **historical**.
 
-**None.** No probe was authorized in this run. No test, lint, typecheck,
-`lat check`, full check or live model provider was executed. Every result below
-is source-derived or committed-artifact; none is runtime-probed.
+## Required document coverage
 
-## Source-derived checks
+Read in full from the current tree:
 
-| Check | Authority | Result |
+- Root: `README.md`, `CHANGELOG.md`.
+- `lat.md/`: all non-test Markdown files directly under `lat.md/` (59 files), excluding `lat.md/tests/**` and `lat.md/.cache/**`.
+- Current implementation-map Markdown: `lat.md/tool-catalog.md`, `lat.md/tool-plumbing.md`, `lat.md/tools.md`, plus the water-specific `lat.md/land-water.md`, `lat.md/environmental-systems.md`, `lat.md/precision-agronomy.md`, `lat.md/crop-operations.md`, `lat.md/crops.md`, `lat.md/machinery-labor.md`, `lat.md/scheduler.md`, `lat.md/finance-night.md`, `lat.md/scoring.md`, `lat.md/state-model.md`, `lat.md/state-seams.md`, and `lat.md/invariants.md`.
+
+No `plans/`, `deferred/`, old prompt text or prior audit was used as current truth.
+
+## Source anchors checked
+
+| Area | Exact source symbols checked | Status |
 |---|---|---|
-| Pivot catalog identity | `catalog/data/equipment.json` (`irrigation_pivot`) | T2 self-propelled, 12 L/h, 100 L tank, 28-day lead, 12,000,000c, used/lease null, capabilities `irrigate_run`/`winterise_irrigation` |
-| Pivot is a machine, not a structure | `catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `MachineSchema` | Confirmed; purchased id from `core/ids.ts#nextMachineId` |
-| Water system is a structure | `engine/scenario.ts#STRUCTURES` | id `water_system`, condition 70, resale 500,000c |
-| Well/pump are infrastructure kinds | `engine/infrastructure-assets.ts#INFRASTRUCTURE_ASSET_KINDS` | Confirmed; not opening (`OPENING_INFRASTRUCTURE` = grain_bin, silo) |
-| Irrigation order gate | `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates` | Failed well/pump, feasibility, setback |
-| Feasibility authority | `engine/water-rights.ts#checkIrrigationFeasibility` | Burst, right/expiry, saturation, wilting, acreage, annual volume, well capacity |
-| Settlement authority | `engine/water-rights.ts#applyIrrigateCompletion` | Writes water, zones, `usedMl`, events, energy posting; does not check pump infrastructure |
-| Zone-scope dilution | `applyIrrigateCompletion` + `variable-irrigation.ts#settleVariableIrrigation` | All zones settled for a partial order (FB-11-01) |
-| Burst physical gate | `water-rights.ts#applyBurstFromField`, `#burstActive`, `#PIPE_BURST_IRRIGATION_CODE` | Shared by order gate and completion |
-| Burst billing once | `agronomy.ts` stamp + `agronomy-charges.ts#settleAgronomyCharges` (once key) | Once per field-year |
-| Burst spill cleanup caller | `water-operations.ts#clearBurstWithSpillContainment`, `#applyBurstSpillContainmentIfEnabled` | No caller outside the file (FB-11-04) |
-| Winterisation stamp | `water-rights.ts#applyWinteriseCompletion`, `#winterisationStatus` | One writer; annual |
-| Winterisation fee | `tools/registry-work-orders.ts#createWinteriseIrrigationWorkOrder` | Posted at booking; guard is the completion stamp (FB-11-09) |
-| Pivot service reaches settlement | `water-operations.ts#servicePivot` → `field.pivotUniformityPct` → `pivotUniformityFactor` in `applyIrrigateCompletion` | Confirmed |
-| Free pivot service | `tools/registry/field-work.ts` `inspect_pivot` `service: true` | Writes 95 with no posting (FB-11-10) |
-| Frost guard writer and reader | `water-operations.ts#advanceWaterOpsNight` (writer), `agronomy.ts` (`today − 1`), `crop-kill-gates.ts`, `crop-zones.ts` | One-night-late quality multiplier (FB-11-02) |
-| Night system order | `engine/tick.ts#CANONICAL_SYSTEM_ORDER` | scheduler, agronomy, livestock, apiary, aquaculture, machinery, labor, markets, ... |
-| Water-ops Night caller | `engine/labor-system.ts#runNightDomainPasses` (line 546) | Runs inside labor, after agronomy |
-| Weather regime in water ops | `water-operations.ts#waterSystemStatus`, `#advanceWaterOpsNight`, `#checkStockWater` | `dailyWeather(seed, day)` only (FB-11-05) |
-| Regime-aware resolver exists | `weather.ts#weatherForStateRead` | Yes, used elsewhere |
-| Pump-after-dispatch exposure | `infrastructure-assets.ts#applyPumpDependentOrderExposure` | Notice only; no pause or settlement gate (FB-11-03) |
-| Stock-water pump/well gate | `water-operations.ts#waterSystemStatus` | Pump only (FB-11-07) |
-| Absent structure supply | `waterSystemStatus` | Returns raw reserve when structure absent (FB-11-06) |
-| Water system sale | `tools/registry/structures.ts#structureInUse`, `sell_structure` | Not treated as in use |
-| Drought outlet gate | `water-rights.ts#droughtOutletLotBlock`, `#resolveDroughtOutlets` | `payableMultiplier` only in advisory responses (FB-11-08) |
-| Caller water inputs | `water-rights.ts#WATER_CALLER_INPUT_HANDLING`, `#resolveIrrigationCallerInputs` | Echoed/refused; persisted wins |
-| Caller setbacks | `tools/registry/water.ts#set_field_setbacks` | Caller values persisted (FB-11-12) |
-| Water-right readout | `tools/registry/water.ts` `get_water_status` | Ignores curtailment/allocation (FB-11-13) |
-| Water-right NAV | `scoring.ts#waterRightCapitalCents` | 1,000c/acre, expiry-gated |
-| Structure NAV | `scoring.ts#structureNavBasisCents` + condition write-down | Condition-priced |
-| Infrastructure NAV | `scoring-nav-helpers.ts#infrastructureAssetNavValueCents` | Registration cost × condition, failure write-down |
-| Ledger invariants | `engine/state/invariants.ts#assertStateInvariants` | Cash = ledger, `usedMl <= annualLimitMl`, well capacity > 0 |
-| Pivot fire path | `machinery-system.ts#rollMachineFireIgnition`, `#settlePivotFireExposure`; `emergency-response.ts#settleMachineFireCleanupsAtNight` | Live |
-| Sensor drift | `sensor-irrigation.ts#accrueSensorDrift`, `#advanceSensorDriftNight` (called in `machinery-system.ts`), `#recalibrateSensor` | Live; advice only |
-| VRI bounds | `variable-irrigation.ts#MAX_VRI_ZONES`, `#setVariableIrrigation` | 6 zones, 0.5-1.5, duplicates refused |
+| Catalog / opening | `src/farmbench/catalog/data/equipment.json` (pivot row), `src/farmbench/catalog/equipment.ts#EQUIPMENT_OPERATIONS`, `src/farmbench/engine/scenario.ts#STRUCTURES`, `#buildStartingState`, `attachRealismZonesToField` | Present; pivot is `equipmentId: irrigation_pivot`, no opening pivot; `water_system` condition 70; every opening field has two realism zones |
+| Water rights / energy | `src/farmbench/engine/water-rights.ts#acquireWaterRight`, `#checkIrrigationFeasibility`, `#irrigationVolumeLitres`, `#irrigationEnergyKwh`, `#irrigationEnergyCostCents`, `#wellCapacityMm`, `#droughtSeverityForState`, `#pivotUniformityFactor`, `#walkPivotInspection`, `#ensureFieldWater`, `#defaultWellCapacityLpm` | Present; live; F-01 bypasses settlement on zoned fields |
+| Winter / burst | `src/farmbench/engine/water-rights.ts#winterisationStatus`, `#WINTERISATION_DEADLINE_DAY`, `#WINTERISATION_COST_CENTS`, `#burstPipeOutcome`, `#applyBurstToField`, `#burstActive`, `#clearBurstFromField`, `#pipeBurstIrrigationGate`, `#BURST_PIPE_REPAIR_COST_CENTS`, `#BURST_REPAIR_WINDOW_DAYS` | Present; live; Night and repair path |
+| Water ops | `src/farmbench/engine/water-operations.ts#waterSystemStatus`, `#servicePivot`, `#checkStockWater`, `#advanceWaterOpsNight`, `#waterOpsAlerts`, `#STOCK_WATER_ICE_BREAKING_CENTS`, `#PIVOT_SERVICE_GAIN`, `#burstSpillOutcome`, `#clearBurstWithSpillContainment` | Present; service/check/frost live; spill cleanup dead |
+| Sensor / VRI | `src/farmbench/engine/sensor-irrigation.ts#sensorIrrigationAdvice`, `#moistureNoiseMultiplier`, `#advanceSensorDriftNight`, `#recalibrateSensor`; `src/farmbench/engine/variable-irrigation.ts#setVariableIrrigation`, `#settleVariableIrrigation`, `#variableIrrigationFactor` | Present; advice/drift/recalibration live; settlement VRI live only through unzoned `applyIrrigateCompletion` |
+| Public gates / tools | `src/farmbench/tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`, `src/farmbench/tools/registry/water.ts#waterToolEntries`, `src/farmbench/tools/registry/water-operations.ts#waterOpsToolEntries`, `src/farmbench/tools/registry-work-orders.ts#createIrrigateWorkOrder`, `#createWinteriseIrrigationWorkOrder` | Present; all source reachable; F-01 at scheduler boundary |
+| Machinery / infrastructure | `src/farmbench/engine/machinery.ts#applyMachineWear`, `#machineFuelBurnL`, `#repairMachine`, `#repairQuoteCents`; `src/farmbench/engine/infrastructure-assets.ts#applyStructureWeatherDamage`, `#protectAssetsFromFlood`, `#pumpDependentOrdersGate`, `#applyPumpDependentOrderExposure`, `#advanceInfrastructureNight`, `#repairInfrastructureAsset`; `src/farmbench/engine/infrastructure-service.ts#infrastructureOverdueDays`, `#infrastructureFailureCode` | Present; pump gate not used at completion (F-03); structure/pump recovery live |
+| Observation / settlement | `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts#fieldDecisionProjection`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/scoring.ts#computeNav`, `#scoreFarmRun`, `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | Present; `fieldDecisionProjection` omits failed pump gate (F-13); no runtime hash/NAV observed |
+| Caller-input / hardening | `src/farmbench/engine/water-rights.ts#WATER_CALLER_INPUT_HANDLING`, `#resolveWaterCallerInput`, `src/farmbench/engine/sensor-irrigation.ts#SENSOR_DRIFT_ACCRUAL_PER_DAY`, `src/farmbench/engine/power-system.ts#POWER_LOAD_SHEDDING_MODE` | Present; caller override handling live in unzoned settlement; inspect_pivot free write contradicts it (F-02) |
 
-## Replay and year-boundary assertions (not executed)
+## Current-source findings that were directly observed
 
-These are the exact assertions a future authorized minimal probe should run;
-they are recorded as assertions, not results:
+- `buildStartingState` unconditionally calls `attachRealismZonesToField` with `openingZones`; this makes the zoned branch the default `standard` path, not opt-in realism.
+- `src/farmbench/engine/scheduler/index.ts` skips `applyCropWorkOrderCompletion` when `deGated && deZoned`; `applyZoneDECommit` has an `irrigate_run` case that only adds `mm` to `zoneSoils` and saturation.
+- `inspect_pivot` writes `field.pivotUniformityPct` from a caller reading with no fee.
+- `pumpDependentOrdersGate` has only two runtime call sites: order creation via `assertIrrigationOrderGates` and Night notice in `applyPumpDependentOrderExposure`.
+- `waterSystemStatus.supplyL` is used by `herdHasTickReserves` (notice/care), not by `waterAvailabilityForHerd` or `herdSufficiency`.
+- `resolveDroughtOutlets` is called only as an advisory field by `get_water_status`, `sell_spot` and `donate`; `droughtOutletLotBlock` has no live settlement gate.
+- `applyBurstSpillContainmentIfEnabled` is the only caller of `clearBurstWithSpillContainment`, and it has no live caller; the public `repair_burst_pipe` clears the stamp without spill state/cost.
+- `StockWaterRecord` has no year index; `stockWaterOutage` compares only `day`; `waterOpsAlerts` retains the latest frozen check indefinitely.
+- `build_structure` has no `water_system` enum option; `sell_structure` allows a water system sale when no live herd exists.
 
-1. **Replay**: dispatch `irrigate_field` twice with the same `callId` and
-   content → the second call is idempotent, `usedMl` and cash move once.
-2. **Burst replay**: induce a Night burst, call `repair_burst_pipe` twice →
-   ledger `repairs` debit is 65,000c once, second call `chargePosted: false`.
-3. **Year boundary**: carry `burstUntilDay`, an expired right, sensor drift and
-   structure condition across day 365 → no field/machine/asset reset;
-   `usedMl` resets only at the next irrigation; expired right refuses with
-   `WATER_RIGHT_EXPIRED` at completion.
-4. **Winter stamp**: a year-0 winter stamp does not suppress the year-1 burst
-   check after day 280.
-5. **Zone scope**: 30 mm on 10 of 40 acres → only the named zone gains 30 mm,
-   field mean gains 7.5 mm, `usedMl` equals 10-acre volume.
-6. **Frost same-night**: arm and resolve on the same Night → the guard is
-   consumed that Night and cannot lower thermal quality below the unguarded
-   verdict.
-7. **Pump after dispatch**: fail the pump mid-order → completion adds no water
-   and posts no energy until repaired.
-8. **Drought outlet**: severity 1 → every outlet pays the docked multiplier,
-   not the full grade price.
+## Authorized probes
 
-## Explicit non-re-probed statements
+None.
 
-- No seed-1/2/3 run was executed; no 730-day carryover run was executed.
-- No `realism_v1` zone/grid water-drift run was executed.
-- No golden/reference artifact was regenerated or compared at runtime.
-- No claim of runtime reachability, exact seeded weather or exact probed NAV is
-  made in this audit.
+## Replay / year-boundary assertions (designed, not executed)
+
+The following are the checks that a future authorized probe should run; they are not evidence of runtime behavior today:
+
+1. Seed `1`, `standard`, 365 days: on the canonical zoned field, log every `irrigate_field` call; assert one `water.irrigationEvents` per call, `usedMl` increments by `mm × acres × 4046.8564224 / 1e6`, daily well cap is enforced, `utilities` cash matches `irrigationEnergyCostCents`, and no `zoneSoils` exceeds field capacity.
+2. Seeds `2`, `3`: repeat the same assertions; state hash must be deterministic; weather/sensor drift must not alter a separate stream.
+3. 730-day run: carry a burst stamp, an expired right, a damaged water system, a pump failure and a drought event across rollover; assert no silent reset, expiry removes the right from NAV, burst/winterisation year scoping holds, and stock-water checks do not carry a prior-year frozen record.
+4. Recovery/replay: repair a burst, repair a pump/well, `repair_structure` after a construct order, winterise once, service a pivot once; assert each ledger posting and field change is idempotent on repeated call/replay and the repair history remains.
+5. Outlet tests: with drought severity ≥1, assert the same lot is refused or docked at all seven outlet names; assert a caller `grade`/price/buyer/override cannot clear it.
+6. Override/inspection tests: assert `inspect_pivot` caller uniformity cannot alter persisted settlement, and that `WATER_CALLER_INPUT_HANDLING` controls apply to both zoned and unzoned paths.
+7. Year-boundary stock-water test: run a frozen check on year 0 day 200 and verify it does not block a healthy year 1 fill; verify a current-year frozen check does block until thaw/heat/recovery.
+8. Pivot/structure sale: sell a damaged pivot/water system with and without liens/leases/live herd; assert `auctionSettlement` cash and NAV reconcile without double counting; for a water-system sale, assert either a rebuild path exists or the sale is refused.
+
+## Documentation and integrity verification
+
+- The report directory contains the required README, 10 gate files, causal-chain matrix, findings-and-fixes and verification file. `prior/` and `probes/` were not modified (neither was present in this folder); existing report files were overwritten.
+- No `src/`, tests, catalogs, config or `lat.md/` were modified.
+- No runtime artifacts or probe hashes were produced.
+- The only prior finding, `STRUCTURES` nonexport, is recorded as resolved/non-defect in `findings-and-fixes.md`; no prior behavioral finding is silently re-asserted.
+

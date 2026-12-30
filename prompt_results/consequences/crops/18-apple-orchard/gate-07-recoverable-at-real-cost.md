@@ -1,54 +1,46 @@
 # Gate 07 — Recoverable at real cost
 
-**Verdict: Partial.** Prune, thin, harvest, sell, paid disposal and removal are reachable, bounded and
-charged once, and prune clears frost injury. Recovery cannot silently restore full grade or the
-establishment basis — except that the post-harvest laundering path (F1) upgrades a refused/low-grade
-lot for a processing fee, which is the dominant recovery defect.
-
-## Required trace tuple
-
-| Field | Value |
+| Trace field | Value |
 |---|---|
-| Public tool / action / schema | `prune_perennial_block`, `thin_perennial_fruit`, `harvest_perennial_block`, `sell_perennial_fruit`, `donate`/`process_harvest_lot`/forced-sale channel (dispose routes), `remove_perennial_block`, `pay_off_lien`/`release_lien`. |
-| Registration / availability predicate | perennial group `M/A/E` with `perennialCapacityGate`; disposal routes gated by their own domains. |
-| Handler | care handlers `chargePerennialHours` on success; sale/disposal/removal handlers pass the engine result through without extra pricing. |
-| Engine mutation | `pruneBlock` (clears `frostInjuryPct`), `thinFruit` (resets `cropLoadPct`), `harvestBlock` (new lot, no double), `sellPerennialFruitLot`, `disposePerennialFruitLot`, `removeBlock`. |
-| Scheduler / Night caller | none; all recoveries are synchronous. |
-| Persisted state | stamps, lot removal, ledger, structure removal, history row. |
-| Observation / alert | alerts drop once the stamp is written; `get_perennial_status` shows updated load and salvage. |
-| Recovery action | paid prune/thin/harvest/sell/remove; disposal for refused lots. |
-| Buyer / disposal gate | `FRUIT_REFUSED_GRADES` refusal; `lienSaleGuard` on sell/remove only; paid disposal 2,500¢. |
-| Ledger / NAV settlement | one posting per action; cash from `accountBalanceCents`. |
-| Exact source symbol | `pruneBlock:543–562`, `thinFruit:588–608`, `applyBlockWork`, `disposePerennialFruitLot:1257–1318`, `FRUIT_DISPOSAL_COST_CENTS = 2_500`, `removeBlock`. |
-| Evidence class | source-verified. |
+| Public tool/action and schema | `prune_perennial_block` (`fieldId`), `thin_perennial_fruit` (`fieldId`, `cropLoadPct`), `harvest_perennial_block` (`fieldId`), `sell_perennial_fruit` (`lotId`), `remove_perennial_block` (`fieldId`); disposal through the `donate`, `process_value_added_batch` and forced-sale outlets. |
+| Registration / availability predicate | Mutations `M/A/E`; no block predicate. |
+| Handler | `pruneBlock`, `thinFruit`, `harvestBlock`, `sellPerennialFruitLot`, `removeBlock`; disposal wrappers in `community.ts`, `value-added-processing.ts`, `market-channels.ts`. |
+| Engine mutation | `applyBlockWork` debits `labor`, credits `cash`; `pruneBlock` clears `frostInjuryPct`; `thinFruit` sets load; `sell` consumes the lot; `dispose` removes the lot; `removeBlock` removes the block/structure and adds salvage. |
+| Scheduler / Night caller | Night resets `workedHoursToday` (`labor-system.ts`), enabling the next day's care; monthly structure wear degrades the salvage basis. |
+| Persisted state | `workedHoursToday`, care stamps, `frostInjuryPct`, `cropLoadPct`, structure resale, `fieldHistory`. |
+| Observation / alert | `perennialBlockAlerts` names the enabling tool; `perennialBlockView.removal` previews salvage before committing. |
+| Recovery action | Above; each is bounded once per window/year and priced. |
+| Buyer / disposal gate | `FRUIT_REFUSED_GRADES` → `QUALITY_REFUSED`; paid disposal `FRUIT_DISPOSAL_COST_CENTS = 2_500`; lien guards on sale/remove. |
+| Ledger / NAV settlement | `postLedgerEntry`; `consumeInventoryQuantity`; NAV follows. |
+| Source symbols | `pruneBlock`, `thinFruit`, `applyBlockWork`, `harvestBlock`, `sellPerennialFruitLot`, `disposePerennialFruitLot`, `removeBlock`, `perennialCapacityGate`, `chargePerennialHours` |
+| Evidence class | **source-verified** |
 
-## Cost / residual-damage reconciliation (40 ac)
+## What each recovery can and cannot undo
 
-| Recovery | Charge | Residual damage |
-|---|---|---|
-| `prune_perennial_block` in window | 960,000¢ labour + 2 owner hours | Clears frost injury; **does not** erase yield history, prior skipped years, age or overload load. A missed-prune season cannot be re-entered once the window closes. |
-| `thin_perennial_fruit {cropLoadPct:65}` | 1,280,000¢ labour + 2 hours | Resets load to target for that year only; no benefit if load was already 65 (F8); cannot be repeated in the same year. |
-| `harvest_perennial_block` | 3 owner hours, no direct cash | One lot at persisted quality; a second call `ALREADY_HARVESTED`; the year's real record stays in history. |
-| `sell_perennial_fruit` | no fee; cash = `lot.valueCents` | `consumeInventoryQuantity` removes the lot; refused grade never settles; liened lot refused until release. |
-| `disposePerennialFruitLot` (refused lot) | 2,500¢ to `losses` + cash credit | Lot removed; no revenue; **no lien check** (F13). |
-| `remove_perennial_block` | 2 owner hours; salvage = worn `resaleValueCents` | Structure deleted; block removed; `fieldHistory` disease row retained; `lastPerennialRemovalYearIndex` set; no re-establishment in same year. |
-| Bypass via post-harvest `process_harvest_lot` | line labour/energy + 18%/22% premium | **Defect F1:** refused/low-grade apple lot becomes `FRUIT-...-GRADED` grade `A` at premium and settles; refusal and 0.65 factor erased. |
+| Action | Cash / hours | Once-only guard | Clears | Cannot clear |
+|---|---|---|---|---|
+| `prune_perennial_block` (days 350–70) | 24,000¢/ac + 2 h | `lastPruneSeasonStartYear` (wrap season) | prune ×0.85 defect; `frostInjuryPct` resets to 0 | already-recorded `yieldHistory`, age, load, disease |
+| `thin_perennial_fruit` (days 100–160) | 32,000¢/ac + 2 h | `lastThinYearIndex` | the overload term (sets load) | prior year's lot; a missed season's record |
+| `harvest_perennial_block` | 3 h, no cash post | `lastPerennialHarvestYearIndex` + real yield row + `FRUIT-…` id | — (it materialises the grade; can't improve it) | a missed year's fruit; prior penalties |
+| `sell_perennial_fruit` | none | inventory consumption | — (converts book value to cash) | a refused grade (must dispose) |
+| `disposePerennialFruitLot` | 2,500¢ flat, no cash revenue | lot consumption | a refused lot | lost fruit value |
+| `remove_perennial_block` | 2 h; salvage = current resale | `lastPerennialRemovalYearIndex`; structure presence | entire block | resale below establishment already written off; same-year harvest charge zeroes salvage |
 
-## Bounded-once proofs
+## Cost bounds and residual damage
 
-- Prune: season stamp guard (wrap-aware); thin: `lastThinYearIndex` guard; harvest: field-level
-  `lastPerennialHarvestYearIndex` + real-year history + `DUPLICATE_LOT` guard; sale: lot removal via
-  `consumeInventoryQuantity` (second call `NO_SUCH_LOT`); disposal: same lot removal (second call
-  `NO_SUCH_LOT`); removal: block/structure absence guard (`NO_PERENNIAL_BLOCK`/`UNKNOWN_STRUCTURE`).
-- No recovery tool accepts a caller grade, price, bearing flag, `fruitSaleBasis`, condition or
-  resale override: `sellPerennialFruitLot` derives `priceCentsPerUnit = round(valueCents/quantity)`
-  from the lot and rejects non-instant basis, and `removeBlock` derives salvage from
-  `structure.resaleValueCents`.
+- The 12 h/day cap is checked before the engine call, so a blocked action leaves state unchanged
+  and returns `OWNER_HOURS_EXCEEDED` with `enablingTool: 'end_day'`; Night resets
+  `workedHoursToday` to 0.
+- A missed prune cannot be recovered in the same season once the window closes; the factor keeps
+  ×0.85 for that year's harvest. Agriculture reality: a later prune restores the next season.
+- A missed thin cannot be recovered after day 160; the persisted load remains.
+- **No harvest cash cost**: `harvestBlock` posts no harvest labour/operating entry (only 3 owner
+  hours), so the harvested lot's `valueCents` is gross of harvest cost (C18). Checked against
+  annual `applyHarvestCompletion` which does post cost terms.
+- Removal at the resale basis is the only capital exit; there is no partial-acre recovery (C2).
 
-Positive regression (P2): lien released → `sell_perennial_fruit` posts exactly one `cash`/`crop_sales`
-line, lot consumed; `remove_perennial_block` posts one `cash`/`equipment` salvage line at worn basis
-and releases the structure exactly once; a second removal returns `NO_PERENNIAL_BLOCK`.
-Negative regression (N7): a `sample` lot at `sell_perennial_fruit` returns `QUALITY_REFUSED` with no
-cash/inventory change; at donation/processing/forced-sale it is disposed for 2,500¢ with no revenue;
-`process_harvest_lot` on the same lot is **expected to be refused** by the fix for F1 but currently
-succeeds — this is the failing negative regression that defines F1.
+## Gate verdict
+
+**Partially functional.** Prune/thin/harvest/sell/remove are reachable, bounded once and charged
+exactly once; frost injury has a priced recovery; removal cannot refund undepreciated capital. The
+harvest cost omission and the unrecoverable skipped-year marker (C6) remain.

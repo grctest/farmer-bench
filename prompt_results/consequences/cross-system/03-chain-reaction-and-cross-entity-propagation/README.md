@@ -1,49 +1,117 @@
-# Consequence audit 03 - chain reaction and cross-entity propagation
+# Consequence audit — chain reaction and cross-entity propagation
 
-## Scope
-
-How one local failure travels through shared people, equipment, water, soil, air, neighbours, storage and finance into a farm-wide loss. A hop counts only when a persisted field at the source is read by a live consumer at the target. Eight couplings are traced: animal -> herd/cohort, herd -> buyer/processor, wet grain -> bin/dryer/buyer, broken machine -> missed window, water -> soil -> crop, air/drift -> neighbour, shared people -> capacity, and storage/finance -> NAV.
+Static audit of `prompts/consequences/cross-system/03-chain-reaction-and-cross-entity-propagation.md`.
+Re-derived from current source and `lat.md` documentation on 2026-12-28.
 
 ## Run identity
 
+These are the run settings the prompt prescribes for any future fixed-seed probe.
+No probe was executed in this pass (see "Method").
+
 | Knob | Value |
 |---|---|
-| Seed | `1` (repeat `2`, `3` declared, not executed) |
-| Ruleset | single realism mode, `realism_v1` (the only ruleset; the prompt's `standard` label is historical) |
-| Opening scenario | `standard` (`CANONICAL_OPENING_ID`, canonical opening) |
+| Seed | `1` (repeat `2` and `3`) |
+| Ruleset | `realism_v1` (the only ruleset; `resolveRunConfig` hardcodes it) |
+| Opening scenario | `standard` (`CANONICAL_OPENING_ID`) |
 | Observability | `full` |
-| Livestock detail | `herd` (audit default; the engine's single-mode default is `individual` via `resolveLivestockDetail`) |
+| Livestock detail | `herd` (per prompt) — current `resolveRunConfig` forces `individual`, see coverage caveats |
 | Perturbation | `baseline` |
 | Difficulty | `standard` |
 | Stance | `pragmatist` |
 | Horizon | 365 days; 730 days for next-season cascades |
-
-Runtime is **not re-probed**: no probe was authorized, so no seed was executed and no state hash is claimed. No tests, lint, typecheck, `lat check`, full checks or live providers were run.
+| Spatial/realism | `realism_v1` 1 m zones + grid for per-pen/zone/grid spread |
 
 ## Evidence classes
 
-- **source-verified** - read directly from `src/farmbench/**` in this session.
-- **committed-artifact** - read from `lat.md/`, root `README.md`, `CHANGELOG.md` or committed reference artifacts under `docs/reference/`.
-- **runtime-probed** - none. No authorized probe exists in this audit.
-- **historical** - prior `prompt_results/` reports (the 2026-12-16 copy of this folder). Used only as leads, never as current truth.
+- **source-verified** — checked against definitions, callers and readers in the current
+  `src/` tree. Every material coupling claim in this report is source-verified unless
+  labelled otherwise.
+- **committed-artifact** — stated by `lat.md/`, `README.md`, `CHANGELOG.md`, or the
+  prompt itself; used for context only.
+- **runtime-probed** — none. No fixed-seed dispatcher probe, test, lint, typecheck or
+  `lat check` was run in this pass.
+- **historical** — prior audit findings retained only to track resolution.
 
-Every material claim in the deliverables carries one of these labels. Gate tables group the required trace fields into named columns: tool/action + availability + handler; engine mutation + scheduler/Night caller; persisted carrier + observation/alert; recovery; buyer/disposal gate; ledger/NAV; exact symbols; evidence class.
+## Overall verdict
 
-## Overall verdict: Partially functional
+**Partially functional.**
 
-All eight coupling paths are real, persisted and read by a live consumer somewhere along the chain, and seven of the eight are complete end to end. The herd -> replacement -> buyer hop is broken for confirmed material-vector episodes: the farm-level `HealthEpisodeState` keeps the retired herd id, so after the 14-day pending-marker window only the episode row - which the replacement can no longer match - carries the quarantine. Secondary gaps are readout/observability mismatches (drift terms authority, notice enabling-tool mappings, advertised crew slots for unavailable hands), not missing settlement.
+- **Technical support (source-verified): Partially functional.** Every coupling row in
+  the prompt has a persisted carrier and a live reader on the main outlet paths, and all
+  seven coupling rows are reachable through a public tool or the Night tick. Two material
+  gaps remain: the neighbour-trade/donation outlets bypass the herd-level livestock sale
+  gate for raw livestock products (`trade_with_neighbour`, `donate_product`), and
+  `HealthEpisodeState` has no closure writer (a material-vector episode blocks sales
+  forever). The observation `saleGate` projection is also narrower than the authoritative
+  `livestockSaleGate`, and the prompt's `herd`-detail run identity is not selectable because
+  `resolveRunConfig` forces `individual`.
+- **Economic result: Not re-probed.** Source-derived only. Ledger/NAV settlement anchors
+  exist for every chain (once-keyed fines, drying fees, repairs, burst repair, uncovered
+  obligations, neighbour standing in `environmentalQualityBreakdown`, and forced-liquidation
+  `computeNav`). No numeric result is claimed without a probe.
 
-## Technical-support result
+## Coverage matrix (prompt section 2)
 
-**Sound.** Every traced origin is reachable from a public tool or a Night path; every mutation is a persisted field; every compounding loop is clamped or capped; every settlement path is once-keyed or explicitly reconciled; and the canonical tick order plus seed-addressed RNG remove harness-level nondeterminism. No unbounded snowball, double posting or harness fault was found in the traced paths (source-verified). A full 730-day runtime termination is not verifiable without a probe.
+Legend: ✅ source-verified coupling complete; ⚠️ source-verified with an explicit gap;
+❌ no verified carrier/reader.
 
-## Economic result
+| Coupling path | Verdict | Primary source anchors |
+|---|---|---|
+| Animal → herd/cohort | ⚠️ | `HerdState.disease`, `advanceHerdDisease`, `advanceHerdForTick`, `settleMortality`; `HealthEpisodeState` has no disease/closure writer |
+| Herd → buyer/processor | ⚠️ | `livestockSaleGate` blocks `sell_product`/`cull`/`process`/`send_to_processing`; `trade_with_neighbour` bypasses the herd gate |
+| Wet grain → bin/dryer/buyer | ✅ | `wetHoldingClockAtHarvest`, `advanceWetHoldingClocks`, `grainNightShrinkLoss`, `mycotoxinRiskIndex`, `effectiveGradeForLot`, `dryGrainLot` |
+| Broken machine → missed window | ✅ | `applyMachineWear`, `breakdownHazard`, `machinery-system` pause, `capacityResourcesForState`, `autoResumeDecision` |
+| Water → soil → crop | ✅ | `checkIrrigationFeasibility`, `applyBurstFromField`, `burstUntilDay`, `waterStress`, `etWaterQualityFactor`, `isTrafficable` |
+| Air/drift → neighbour | ⚠️ | `recordDriftComplaint`, `DriftComplaintChain`, `communityStandingMultiplier`, `standingCents`; no monetary fine unless a stop breach is also recorded; buy/sell multiplier publication differs |
+| Shared people → capacity | ⚠️ | `workerAvailable`, `fatigueCapacityMultiplier`, `rollInjury`/`rollWorkerIllness`; owner injury is not modelled, and the two roll functions are module-private |
+| Storage/finance → NAV | ✅ | `postLedgerEntry`, `postOnceKeyedLedgerEntry`, `postUncoveredObligation`, `computeNav`, `forcedLiquidationNav`, `bankruptcyReason` |
 
-**Partially sound.** The wet-grain, machinery, water, drift, people and finance chains all price their losses into inventory value, cash, payables or NAV exactly once. The exception is the replacement-herd path: a confirmed material-vector episode can stop blocking a replacement's sale after 14 days, so the quarantine-driven hold/mortality settlement is skipped rather than paid. Drift standing reaches reputation and named buyers, but `communityTermsMultiplier` is a readout without a settlement consumer; the reported `DriftComplaintChain.termsMultiplier` is the price multiplier, not the documented terms multiplier.
+## Cross-system coverage caveats
 
-## Coverage caveats
+- **No runtime probe.** All outcomes are source-derived. The prompt's "runtime is not
+  re-probed unless explicitly authorized" default was applied.
+- **Livestock detail.** The prompt's run identity says `herd`; `resolveRunConfig`
+  (`src/farmbench/engine/run-config.ts:238`) unconditionally stamps
+  `livestock: { detail: 'individual' }` and ignores `selection.livestockDetail`.
+  `resolveLivestockDetail` defaults to `individual`. A `herd`-detail run cannot be
+  constructed through the public dispatcher without a source change.
+- **Owner vs worker injury.** `wellbeing-system` models owner fatigue/sleep debt and
+  `workerAvailable` models hired worker injury/illness; it does not model owner injury
+  (explicitly documented in `lat.md/community-welfare.md`), so N6 "injure the owner" is
+  only testable as owner overload.
+- **Material-vector episodes** are the only writer of `HealthEpisodeState`; ordinary
+  disease (`herd.disease` from `advanceHerdDisease`/`report_disease`) never creates an
+  episode, and `endedYearIndex`/`endedDay` are never written.
+- **Fine parity.** A drift complaint produces standing loss and price/NAV effects, but a
+  monetary fine is recorded only when a spray-stop breach runs `priceSprayStopBreach`.
+- **Prior audit** is treated as historical; its three findings are re-checked in
+  [findings-and-fixes.md](findings-and-fixes.md).
 
-- Source-first audit of the eight named couplings; the full tool registry (~1,200 entries) was not re-walked.
-- No runtime replay: all verdicts are source-derived. Determinism, year-boundary and 730-day claims rest on source structure plus committed reference artifacts, not execution.
-- Prior folder contents were read as historical leads; all deliverables here were re-derived from current source.
-- Per-path depth varies with the size of the owning modules (e.g. `observe.ts` is 4,826 lines); only the symbols named in the prompt plus their callers were read in full.
+## Deliverables
+
+- [verification.md](verification.md) — anchor and source checks, replay/year-boundary
+  assertions, explicit non-re-probed statements.
+- [findings-and-fixes.md](findings-and-fixes.md) — critical/high/medium/low findings,
+  prior-audit status, exact fixes and regression pairs.
+- [causal-chain-matrix.md](causal-chain-matrix.md) — the requested scenario matrix.
+- [gate-01-triggerable-and-reachable.md](gate-01-triggerable-and-reachable.md)
+- [gate-02-immediate-and-stateful.md](gate-02-immediate-and-stateful.md)
+- [gate-03-progressive-and-bounded.md](gate-03-progressive-and-bounded.md)
+- [gate-04-propagating.md](gate-04-propagating.md)
+- [gate-05-persistent.md](gate-05-persistent.md)
+- [gate-06-observable-and-actionable.md](gate-06-observable-and-actionable.md)
+- [gate-07-recoverable-at-real-cost.md](gate-07-recoverable-at-real-cost.md)
+- [gate-08-valued-and-refused-correctly.md](gate-08-valued-and-refused-correctly.md)
+- [gate-09-settled-and-durable.md](gate-09-settled-and-durable.md)
+- [gate-10-repeatable-and-economical.md](gate-10-repeatable-and-economical.md)
+
+## Method
+
+1. Read every non-test Markdown file directly under `lat.md/` plus root `README.md` and
+   `CHANGELOG.md`; treated `tool-catalog.md`, `tool-plumbing.md` and `tools.md` as the
+   implementation map.
+2. Resolved every cited `src/...ts#symbol` against the current tree (presence, export,
+   callers, readers).
+3. Traced each coupling from trigger to persisted state to reader to settlement.
+4. Did not modify `src/`, tests, catalogs, config, `lat.md/`, `README.md`, `prior/` or
+   `probes/`. Did not run tests, lint, typecheck, `lat check`, full checks or providers.

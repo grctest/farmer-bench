@@ -1,104 +1,361 @@
-# Findings and fixes — herd-work-day farmer (v6 re-run)
+# Findings and fixes — herd-work-day farmer
 
-**Ranking scale** (prompt §6): Critical = core-loop blocker / state corruption / harness crash / money mint; High = advertised capability dead, materially misleading, economically exploitable, or major compliance gap; Medium = partial mechanic, hidden state, material agent friction; Low = localized schema/document/helper drift.
+Re-derived on 2026-12-29 from the current tree for
+`prompts/scenario-prompts/54-herd-work-day-farmer.md`. Sources only; no runtime
+probe.
 
-**Counts: Critical 0 · High 3 · Medium 4 · Low 2 · total open 9.** Ranking is by severity, then by stage order. Every claim is **source-verified** from the current tree; none is `runtime-probed`. No dispatcher probe or live provider was authorized or run.
+Ranking: **Critical** (core-loop blocker, state corruption, harness crash, money
+mint), **High** (advertised capability dead, materially misleading, exploitable,
+major compliance gap), **Medium** (partial mechanic, hidden state, material
+friction), **Low** (localized schema/doc/helper drift).
 
-## High
+Each finding names an exact file and symbol, an exact proposed fix, and a
+positive + negative regression scenario.
 
-### HWM-03 — Provider schema and prompt cheat-sheet cannot express a muster booking
-**Severity: High · Status: open · Evidence: source-verified**
+---
 
-`manage_herd_work` has one registry entry, but it is a generated-schema tool with no declared `inputSchema`. `src/farmbench/tools/registry.ts#fallbackInputSchema` narrows keys with `#mutationToolArgKeys`, which keeps only words appearing in the tool description/name/action. The description contains "herd", "session", "product(s)", "drench", "weigh", "trim" but **not** `kind`, `day`, `fec`, `operator`, or `skill`. Therefore the provider-facing closed schema exposes essentially `action|verb`, `herd_id`, `session_id`, `product_id` (plus `dry_run`), while the handler reads `kind`, `day`, `sessionId`, `product`, `fecEpg`, `daysSinceFec`, `operatorId`, `skill`. The text-only cheat sheet `src/farmbench/providers/prompt.ts#CORE_TOOL_ARGUMENTS` renders `manage_herd_work(herdId,sessionId)` — no `action`, `kind`, `day`, or `product`. There are also no `CONDITIONAL_REQUIRED_TOOL_ARGS` for this multi-action tool, so an empty `{}` call is schema-valid and only fails inside the handler. Dispatch validation uses the broad `validationInputSchema`, so a caller who guesses the keys still works — but the advertised surface is materially misleading and a schema-constrained native caller cannot schedule a muster.
+## HWD-01 — High — `NOT_YET_DUE` is unregistered, so an early completion becomes `HARNESS_ERROR`
 
-**Exact fix.**
-1. In `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries`, declare `inputSchema` on the tool: `type:'object'`, `additionalProperties:false`, properties `action`/`verb` (enum `schedule|weigh|trim|hoof_trim|drench|status`), `herdId`/`herd_id`, `kind` (enum `hoof_trim|weigh|drench|trim`), `day` (`integer`, 1..365), `sessionId`/`session_id`, `product`/`product_id`, `operatorId`/`operator_id`; keep `fecEpg`/`daysSinceFec` out of the declared properties (they are echo-only at the handler) or declare them with `readOnly`-style descriptions.
-2. In `src/farmbench/tools/registry.ts#CONDITIONAL_REQUIRED_TOOL_ARGS`, add a `manage_herd_work` rule with action-scoped groups: `schedule` → `[['herdId','herd_id'],['kind']]`, `weigh|trim|hoof_trim|drench` → `[['sessionId','session_id']]`, `drench` additionally `[['product','product_id']]`, matching `#conditionalRequiredClauses`.
-3. In `src/farmbench/providers/prompt.ts#CORE_TOOL_ARGUMENTS`, change the entry to `['action','herdId','kind','day','sessionId','product']`.
+**Evidence: source-verified.**
 
-**Regression scenarios.** Positive: `exportToolSchemas()` shows `kind`/`day` properties and a `manage_herd_work action=schedule herdId=<id> kind=weigh day=7` call is accepted at the boundary and returns a session id. Negative: `{}` and `action=schedule` without `kind` fail in `validateToolArgs` with named `required` paths; `kind='bogus'` is rejected before the handler.
+`src/farmbench/engine/herd-work.ts#herdWorkCompletionGate` returns the literal
+`'NOT_YET_DUE'`:
 
-### HWM-04 — Mustered drench reports efficacy but never realizes it
-**Severity: High · Status: open · Evidence: source-verified**
+```ts
+if (dueOrdinal > nowOrdinal) return 'NOT_YET_DUE';
+```
 
-`src/farmbench/engine/herd-work.ts#runDrenchDecision` computes `outcome = drenchEfficacy(...)` and returns `data.efficacy/resistanceRisk/note`, but the returned state only adds `treatments`, `drenchResistance`, `lastDrenchProduct`, session completion and a direct chore. It never changes `healthPct`, `parasiteProgramme.fecEpg`, paddock parasite load, or a `deworm` care record. The sibling public path `src/farmbench/tools/livestock/registry-livestock-parasites.ts#drench` explicitly applies `healthPct += round(efficacy*2)` and stamps `drenchPlanId`. Consequently the persona pays 2,000¢ for a mustered "FEC-directed drench" whose advertised 0.95 clean-out has no production effect; only the resistance accumulator and a withdrawal block change. `recordCareTask(state, herdId, 'deworm')` is also skipped, unlike the hoof-trim path which calls `recordCareTask(...,'foot_trim')` at `src/farmbench/engine/herd-work.ts:457`. This is an advertised capability that is effectively dead in the muster tree.
+`runWeighSession`, `runHoofTrimSession` and `runDrenchDecision` pass that string
+straight into `HerdWorkResult.code`. The tool returns it unchanged from
+`tools/registry/herd-work.ts#herdWorkToolEntries`. In
+`src/farmbench/runner/dispatcher.ts` (just after `tool.invoke`):
 
-**Exact fix.** In `src/farmbench/engine/herd-work.ts#runDrenchDecision`, after computing `outcome`, build the livestock update as: `{...item, treatments:[...], healthPct: Math.min(100,(item.healthPct ?? 100) + Math.round(outcome.efficacy*2)), ...(outcome.efficacy>=0.9 && targeted ? {parasiteProgramme:{...(item.parasiteProgramme ?? {}), fecEpg: 0}} : {})}` (where `targeted = outcome.efficacy>=0.9`), call `recordCareTask(chore.state, herd.id, 'deworm', clock)` before the livestock map, and echo `healthPct`, `healthGain`, and `burdenCleared` in `data`. Use `drenchEfficacy`'s `note` to keep blind repeats from claiming a clean-out.
+```ts
+if (!isKnownToolCode(result.code)) { ... 'HARNESS_ERROR' ... }
+```
 
-**Regression scenarios.** Positive: a fresh FEC ≥200 with a rotated `wormer` yields `efficacy≈0.95`, `healthGain=2`, `burdenCleared:true`, and a `deworm` care stamp. Negative: a blind repeat under refugia changes resistance but `healthGain` is at most 1 and `burdenCleared:false`; withdrawal still blocks sale for the product's `defaultWithdrawalTicks`.
+`isKnownToolCode` (`src/farmbench/tools/tool-codes.ts`) does not contain
+`NOT_YET_DUE` (checked: it does not appear in `TOOL_RESULT_CODES`,
+`BOUNDARY_RESULT_CODES`, `CANONICAL_TOOL_ERROR_CODES`, `LEGACY_TOOL_CODE_ALIASES`
+or `ERROR_CODES`). Any agent that calls `weigh`/`trim`/`drench` on a session
+before its scheduled day therefore gets a `HARNESS_ERROR` envelope with
+`harness: true`, and the fault is appended to `session.harnessErrors`;
+`providers/session.ts` then ends the attempt as `agent_failure` with
+`failureClass: 'harness_error'` (`season/attempt.ts`). An ordinary, recoverable
+agent mistake — calling a just-booked session one day early — is scored as a
+harness failure.
 
-### HWM-05 — Restricted-product and dose-precision gate bypassed by mustered drench
-**Severity: High · Status: open · Evidence: source-verified**
+**Fix.** In `src/farmbench/tools/tool-codes.ts`, register `NOT_YET_DUE` in the
+handler-code inventory (`TOOL_RESULT_CODES`) so it is classified as a domain
+rejection (`rejected`, not `harness`). Alternatively (or additionally) have
+`herdWorkCompletionGate` return `PRECONDITION_FAILED` with a `gate: 'NOT_YET_DUE'`
+data field, and add that field to the handler payload. Registering the code is
+the minimal change because `herdWorkAlerts` and the tests already use the
+`NOT_YET_DUE` name.
 
-`runDrenchDecision` accepts any `productId` in `TREATMENT_PRODUCT_RULES`, including `controlled-sedative` (restricted) and `mastitis-antibiotic`, after only a species-compatibility check. The authoritative gate `src/farmbench/engine/livestock-husbandry.ts#assessTreatmentPrecision` refuses restricted products without a vet script (`VET_SCRIPT_REQUIRED`) and grades dose bands, but has no caller in the herd-work path (source-verified grep: only its own definition and the husbandry treatment tool). Thus a mustered drench can record a controlled-sedative treatment with a 120-tick withdrawal without a script, a major compliance gap.
+**Positive regression.** Book a `weigh` session for `clock.day + 1`, call
+`manage_herd_work action=weigh` the same day: the envelope is
+`code: 'NOT_YET_DUE'`, `status: 'rejected'`, `harness` absent, no
+`harnessErrors` entry, and state unchanged (session still incomplete, cash
+unchanged).
 
-**Exact fix.** In `src/farmbench/engine/herd-work.ts`, import `assessTreatmentPrecision`, `RESTRICTED_PRODUCTS` and `vetScriptFor`; after the `rule` species check in `runDrenchDecision`, call `assessTreatmentPrecision({speciesId: herd.speciesId, product, vetScriptId: vetScriptFor(state, herd.id, 'vet_visit')?.id})` and return its `code` when `allowed` is false; additionally restrict accepted `product` values to anthelmintic labels (`wormer`) unless a scripted, on-label product is explicitly permitted. Expose `complianceCode` in `data`.
+**Negative regression.** A boundary test that walks every `code:` literal
+emitted under `src/farmbench/tools/` and asserts each resolves in
+`isKnownToolCode` still fails on any newly introduced unregistered code (so the
+fix does not weaken the guard).
 
-**Regression scenarios.** Positive: `product='wormer'` on sheep with a fresh FEC passes and records `complianceCode:'TREATMENT_OK'`. Negative: `product='controlled-sedative'` without a live vet script returns `VET_SCRIPT_REQUIRED` with an enabling-tool hint and leaves sessions, treatments and cash unchanged.
+---
 
-## Medium
+## HWD-02 — Medium — Completion payload under-reports the session cost
 
-### HWM-01 — Booking posts cost without a queued work order or activation path
-**Severity: Medium · Status: open (historical HW-01) · Evidence: source-verified**
+**Evidence: source-verified.**
 
-`src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay` posts a balanced `labor`/`cash` entry at booking and creates a muster record; it never touches `state.workOrders`. `advanceHerdWorkNight` only warms the fridge; no Night/system pass completes sessions. Completion is entirely at the discretion of a later `weigh|trim|drench` call, so a booked-and-never-run session is charged in full. This is recorded as Medium per the prompt's own post-remediation note.
+`runWeighSession`, `runHoofTrimSession` and `runDrenchDecision`
+(`src/farmbench/engine/herd-work.ts`) all return:
 
-**Exact fix.** In `src/farmbench/engine/herd-work.ts#scheduleHerdWorkDay`, after creating `session`, also create a proposed work order through the scheduler's published builder used by `start_work_order` (with `herdId`, `kind`, `dueDay=scheduledDay`, `activationTool:'activate_work_order'`), and echo `workOrderId` plus `activationPath` in `data`. Move the `postLedgerEntry` block into a shared `completeHerdWorkSession` helper called by all three completion functions, keyed with `postOnceKeyedLedgerEntry(..., 'herdwork:'+session.id)`, so cash moves once at completion; keep `INSUFFICIENT_FUNDS` validation at booking.
+```ts
+data: { ..., costCents: chore.overtimeCents, ... }
+```
 
-**Regression scenarios.** Positive: booking returns a proposed work order visible in `get_work_orders` naming `activate_work_order`; completing the session posts 1,500¢ once. Negative: an invalid/past-day booking creates no order and no ledger row; replaying the same call id posts once; abandoning a booked session leaves no unreconciled debit.
+`chore.overtimeCents` is the direct-chore overtime (usually 0). The full session
+cost (`HERD_WORK_KINDS[kind].costCents`: 1,500 / 3,000 / 2,000) is posted
+separately by `postHerdWorkSessionCost` (once-keyed `herdwork:<id>`). An agent
+that reconciles "what did this call cost" against `navCents`/cash sees
+`costCents: 0` while cash fell by 1,500–3,000, and cannot reconcile the ledger
+from the tool response.
 
-### HWM-02 — Caller skill ignored but not echoed on success; `operatorSkill` mislabelled
-**Severity: Medium · Status: open (historical HW-02) · Evidence: source-verified**
+**Fix.** In `engine/herd-work.ts`, return both numbers from all three
+completion paths, e.g. `sessionCostCents: session.costCents` (and rename the
+existing field to `overtimeCents`), or make `costCents` the total
+(`session.costCents + chore.overtimeCents`). Update the doc comment in
+`tools/registry/herd-work.ts` and `lat.md/livestock-systems.md` to name the
+same field.
 
-`src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries` computes `ignoredOperatorArgs` from `skill`/`operatorSkill` but reports only `['skill']` even when the caller supplied `operatorSkill`, and includes that echo only in the `OPERATOR_NOT_QUALIFIED` failure path. Successful mutating calls return no `ignoredArgs`, so the discarded skill value is silent. Dispatcher `callerAttestationIgnoredArgs` does not cover `skill`, so the boundary does not echo it either.
+**Positive regression.** Complete a weigh session and assert
+`data.sessionCostCents === 1500` and `data.overtimeCents === 0`; complete nine
+direct chores in one phase and assert the overtime field equals
+`herdChoreOvertimeCostCents()`.
 
-**Exact fix.** In the `invoke` function, build `ignoredOperatorArgs` by checking `skill` and `operatorSkill` independently and preserving the actual key names; spread `...(ignoredOperatorArgs.length === 0 ? {} : {ignoredArgs: ignoredOperatorArgs})` into the `OK` data of `schedule`, `weigh`, `trim|hoof_trim`, `drench` and into all failure data paths.
+**Negative regression.** A cash-delta test compares the ledger cash debit for
+`herdwork:<id>` with the completion envelope's reported session cost; they must
+match (or both be absent).
 
-**Regression scenarios.** Positive: owner supplies `operatorSkill:0.9` to a weigh call → `OK` with `ignoredArgs:['operatorSkill']`. Negative: a named non-stockperson operator → `OPERATOR_NOT_QUALIFIED` with `enablingTool:'manage_workforce'` and the same correctly named `ignoredArgs`.
+---
 
-### HWM-06 — Programme FEC interval (90 days) exceeds drench FEC validity (60 days)
-**Severity: Medium · Status: open · Evidence: source-verified**
+## HWD-03 — Medium — Vaccine cold-chain efficacy has no recovery path
 
-`src/farmbench/engine/herd-health-programme.ts#HEALTH_TASKS.fec.intervalDays` is 90, but `src/farmbench/engine/livestock-husbandry.ts#FEC_VALID_DAYS` is 60 and `drenchEfficacy` only calls a drench "targeted" when `daysSinceFec ≤ 60 && fecEpg ≥ 200`. A farmer who follows the scheduled 90-day FEC interval therefore presents a stale FEC for the last 30 days of every cycle and gets the blind-drench branch. Early repetition is possible (`run_herd_diagnostic allowEarly=true` in `src/farmbench/tools/registry/herd-health.ts`) but is not advertised in that tool's description nor in the herd-work status result, so the enabling path is hidden.
+**Evidence: source-verified.**
 
-**Exact fix.** Set `HEALTH_TASKS.fec.intervalDays = FEC_VALID_DAYS` (60) by importing the authority into `herd-health-programme.ts`, or raise `FEC_VALID_DAYS` to 90 and update `derivedFec`'s validity note; add `allowEarly` to the `run_herd_diagnostic` description and publish the active `fecValidDays` and next FEC due day in `manage_herd_work status` data.
+`src/farmbench/engine/vaccine-efficacy.ts#vaccineEfficacy` is
+`Math.max(0, 1 - excursions * 0.1)`, and `advanceHerdWorkNight`
+(`src/farmbench/engine/herd-work.ts`) increments `fridgeExcursions` on every
+night at ≥ 9 °C and never decrements or clears it. There is no public
+`manage_fridge` action and no action that replaces vaccine stock. Two
+consequences:
 
-**Regression scenarios.** Positive: an FEC at day 1 and a repeat at day 61 keep `daysSinceFec≤60`; a subsequent rotated drench returns the targeted note and 0.95 efficacy. Negative: a day-90 repeat without `allowEarly` returns `TASK_NOT_DUE` with `nextDueDay`; a drench on a day-80 FEC returns the blind-drench note and no clean-out.
+- after ~10 outage nights the efficacy is permanently 0 for the rest of the run;
+- the only recovery the agent can effect is restoring power
+  (`repair_infrastructure_asset` / generator), which stops new excursions but
+  does not restore efficacy.
 
-### HWM-07 — `status` does not name the next session; `namedDeadlines` omits muster sessions
-**Severity: Medium · Status: open · Evidence: source-verified**
+The "observable and recoverable" gate fails for this stage.
 
-`src/farmbench/tools/registry/herd-work.ts` `case 'status'` returns sessions plus `alerts: herdWorkAlerts(state).map(a=>a.id)` — IDs only, so the result never says which session is next or which action to call. `src/farmbench/engine/observe-alerts.ts#namedDeadlines` has no herd-work branch, so due musters never enter the deadline list; only the event alerts (merged at `src/farmbench/engine/observe-views.ts:5073`) carry `enablingTool:'manage_herd_work'`. The prompt explicitly requires status to name the next session/enabling tool.
+**Fix.** Add a recoverable path in `engine/herd-work.ts`: a
+`resetColdChain`/`replaceVaccineStock` operation (reached through
+`manage_herd_work action=status`? — better a new `action: 'restock_vaccine'` in
+`herdWorkToolEntries`, priced, once-keyed, clearing `fridgeExcursions` only on
+a powered, in-range fridge) or a bounded excursion decay (e.g. −1 excursion per
+14 powered nights at target temperature). Publish the enabling tool in
+`herdWorkAlerts`/`herdWorkAlerts` payload and the status readout.
 
-**Exact fix.** In the `status` case, add `nextSession` (earliest active session by absolute due ordinal, with `id`, `kind`, `herdId`, `dueDay`, `action='manage_herd_work'`) and `enablingTool:'manage_herd_work'`, replacing bare alert-ID projection with `{id, code, message, enablingTool, deadlineDay}` rows. In `src/farmbench/engine/observe-alerts.ts#namedDeadlines`, push `herdwork:<session.id>` rows for active `herdWork.sessions` with `dueYearIndex`/`dueDay` and `enablingTool:'manage_herd_work'`, reusing `daysUntilYearDay`.
+**Positive regression.** Force 3 excursions, restore `gridUp: true`, run 14
+powered nights: efficacy rises from 0.7 (or excursions drop) as published, and
+the new action is named in `manage_herd_work action=status` when efficacy < 1.
 
-**Regression scenarios.** Positive: after booking a day-7 weigh, `status` returns `nextSession.kind='weigh'`, `dueDay=7`, `enablingTool='manage_herd_work'`; observation deadlines include the same row. Negative: with no seam or no active sessions, `nextSession` is `null` and no stale herd-work deadline is published.
+**Negative regression.** With no power, the recovery action must refuse
+(`PRECONDITION_FAILED`) and must not change efficacy; an outage still adds an
+excursion per night at/above 9 °C.
 
-## Low
+---
 
-### HWM-08 — Documented 56-tick drench withdrawal disagrees with product-specific rule
-**Severity: Low · Status: open · Evidence: source-verified**
+## HWD-04 — Medium — Drench decision has no economic expression on the opening farm
 
-`lat.md/livestock-systems.md#Herd-work days` (line 219) states the drench path "records a 56-tick (14*4) withdrawal". `src/farmbench/engine/herd-work.ts#runDrenchDecision:539` actually uses `rule.defaultWithdrawalTicks ?? 56`; the `56` fallback is unreachable because unknown products are rejected at line 501. Real values are 48 (wormer/antibiotic), 72 (antibiotic-la), 96 (mastitis-antibiotic), 120 (controlled-sedative). An agent planning sale timing from the doc can misjudge the withdrawal block by up to 64 ticks.
+**Evidence: source-verified.**
 
-**Exact fix.** Update `lat.md/livestock-systems.md#Herd-work days` to say the withdrawal is `TREATMENT_PRODUCT_RULES[product].defaultWithdrawalTicks`; remove the dead `?? 56` from `runDrenchDecision` and return a named `HERD_WORK_DRENCH_WITHDRAWAL_FALLBACK_TICKS` constant only if an unlisted-product path is ever permitted.
+- The canonical opening scenario (`engine/scenario.ts#LIVESTOCK`) is one
+  `layer` flock (`H-001`, 60 head). `TREATMENT_PRODUCT_RULES` in
+  `engine/livestock-husbandry.ts` licenses `wormer` for
+  `sheep|beef_cow_calf|dairy_cow|swine` only, so a drench on the opening herd is
+  refused `PRODUCT_SPECIES_MISMATCH`.
+- The only settlement that consumes FEC burden is
+  `parasiteLoadForHerd` (`engine/livestock-husbandry.ts`) → `advanceHerdForTick`
+  (`engine/livestock-tick.ts`), which returns a zero load (`intakeFactor: 1`,
+  `healthPenaltyPerDay: 0`) whenever `state.paddocks` is empty or the paddock
+  has no persisted `parasiteLoad`. The opening scenario defines no paddocks
+  (`rg paddocks src/farmbench/engine/scenario.ts` → none).
+- Therefore a targeted drench's only realised effects are
+  `healthPct += round(efficacy*2)` (2 points) + the `deworm` care task
+  (`healthDelta: 1`) + a 48-tick withdrawal block, for 2,000 c.
 
-**Regression scenarios.** Positive: a `wormer` drench reports and persists 48 withdrawal ticks, and a sale on tick+47 is blocked / tick+48 allowed. Negative: a doc/schema check no longer finds the literal "56-tick" claim, and no handler path can produce a 56-tick product rule.
+**Fix.** (a) publish a layer-licensed anthelmintic (e.g. add a `wormer-poultry`
+rule) so the opening flock can take the action at all; and (b) let a paddock-free
+herd carry a persisted `parasiteProgramme` load (or seed `parasiteLoad` on the
+opening housing/paddock) so an FEC result actually converts into avoided intake
+loss. Alternatively document that the persona must first buy a ruminant herd and
+a paddock, and price the session accordingly.
 
-### HWM-09 — Herd-work alert `deadlineDay` is an absolute ordinal, not a day-of-year
-**Severity: Low · Status: open · Evidence: source-verified**
+**Positive regression.** A seed with a paddock at `parasiteLoad = 0.6` and a
+positive FEC: a targeted drench at efficacy 0.95 raises health and the next
+Night's `parasiteLossCents` (or intake factor) improves relative to an
+untreated control.
 
-`src/farmbench/engine/herd-work.ts#herdWorkAlerts` sets `deadlineDay: session.scheduledYearIndex*365 + session.scheduledDay`, whereas other deadline producers convert to day-of-year (e.g. `src/farmbench/engine/observe-alerts.ts:2282`). Within the standard 365-day horizon (`yearIndex=0`) the values coincide, so this is localized drift that would misrender if a multi-year horizon is used.
+**Negative regression.** With no paddock / no persisted load, `drench` still
+reports `burdenCleared: true` but the tick's intake factor stays 1 (so the
+report does not over-claim a benefit).
 
-**Exact fix.** In `herdWorkAlerts`, compute `((dueOrdinal - 1) % 365) + 1` for `deadlineDay` and keep the full ordinal in a separate `dueOrdinal` field, or add explicit `dueYearIndex`/`dueDay` and use `daysUntilYearDay`.
+---
 
-**Regression scenarios.** Positive: a session due year 0/day 7 publishes `deadlineDay=7`. Negative: a year 1/day 7 session publishes `deadlineDay=7` with `dueYearIndex=1`, not `372`.
+## HWD-06 — Low — `task` alias is declared and honoured but rejected by conditional validation
 
-## Resolved since prior audit (historical IDs; verified against current source)
+**Evidence: source-verified.**
 
-The target folder had no prior report at the start of this re-run, so these are verified from the prompt's post-remediation notes plus current source only. Evidence class for the resolution claims: **source-verified**; the pre-fix behavior is **historical**.
+`manage_herd_work`'s hand-written schema declares `task: { type: 'string' }`
+(`tools/registry/herd-work.ts:120`), and the handler reads
+`stringArgAny(input,'kind') || stringArgAny(input,'task')`. But
+`CONDITIONAL_REQUIRED_TOOL_ARGS.manage_herd_work` in `tools/registry.ts` lists
+only `['kind']` for `schedule`. `validateToolArgs` therefore rejects
+`{action:'schedule', herdId, task:'weigh'}` before the handler runs.
 
-- **HW-04 (historical) — resolved.** `src/farmbench/engine/livestock-depth.ts#feedHazardLotNotice` calls `feedHazardTrigger(ingredient, amountKgPerHead)` at line 129 and builds its id with `uniqueNoticeId`; `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` calls `feedHazardLotNotice` at line 1474 with `alreadyPosted` derived from the same hazard id. The trigger now has a live production caller.
-- **HW-05 (historical) — resolved.** `src/farmbench/engine/livestock-breeding.ts#DEFAULT_CULL_WEIGHT_KG` is species-specific (600/600/500/80/100/2/2) and `runWeighSession` uses it as the fallback; `src/farmbench/engine/herd-work.ts:35` re-exports `vaccineEfficacy` from `vaccine-efficacy.ts` (registry imports from that barrel); `advanceHerdWorkNight` is called inside `src/farmbench/engine/labor-system.ts#runNightDomainPasses` at line 547 in both owner-only and hired-labour Night branches.
-- **HWD-05 (historical) — resolved.** `src/farmbench/engine/herd-work.ts#pruneCompletedHerdSessions` retains only the newest completed sessions that fit beside active ones; `scheduleHerdWorkDay` calls it before appending a new session, and `assertHerdWorkState` enforces `sessions.length≤24`.
-- **HW-01 / HW-02 (historical) — still open**, carried here as HWM-01 and HWM-02 with the same Medium severity and stronger exact fixes.
+**Fix.** In `src/farmbench/tools/registry.ts`, change the `schedule` required
+group from `['kind']` to `['kind', 'task']` (and/or add `task` to
+`TOOL_ARG_KEYS_BY_NAME.manage_herd_work`).
+
+**Positive regression.** `manage_herd_work action=schedule herdId=H-001
+task=weigh` passes validation and books a weigh session.
+
+**Negative regression.** `{action:'schedule', herdId}` with neither `kind` nor
+`task` still returns `VALIDATION_ERROR`, and an unknown `task:'wizard'` is still
+`VALIDATION_ERROR`.
+
+---
+
+## HWD-07 — Low — Weigh baseline gaps: no `guardian_dog` weight; daytime BCS append
+
+**Evidence: source-verified.**
+
+`DEFAULT_CULL_WEIGHT_KG` (`engine/livestock-breeding.ts`) has entries for 7
+species and no `guardian_dog`; `runWeighSession` falls back to a hard-coded
+`80` kg when the species key is missing. A weigh session on a working dog would
+write `avgWeightKg ≈ 80`. Also `runWeighSession` calls `nextBcsHistory({...,
+night: true})` while the action is `M/A/E`, so a daytime weigh appends to a
+nightly buffer (up to 14 entries), letting a busy muster day add multiple BCS
+points that the tick did not produce.
+
+**Fix.** Add `guardian_dog` to `DEFAULT_CULL_WEIGHT_KG` (or refuse a weigh on a
+working animal in `runWeighSession`, mirroring
+`workingAnimalNotSaleable`). Pass the actual phase predicate (`night:
+state.clock.phase === 'night'`) or a dedicated `muster` flag to
+`nextBcsHistory` instead of forcing `night: true`.
+
+**Positive regression.** A sheep weigh still writes a species baseline (80 kg);
+a guardian dog weigh reports its published baseline rather than 80 kg; a
+daytime weigh appends at most one BCS entry per day.
+
+**Negative regression.** Repeating the same weigh session id still returns
+`ALREADY_CONTAINED`, and the history stays ≤ 14.
+
+---
+
+## HWD-08 — Low — `status` names no enabling tool when no session is booked
+
+**Evidence: source-verified.**
+
+`tools/registry/herd-work.ts` `case 'status'` returns `nextSession: null` when
+there is no incomplete session, and no top-level `enablingTool`. An agent
+orienting on a fresh farm is not told to call
+`manage_herd_work action=schedule`, and a drench with no FEC is not told to run
+`run_herd_diagnostic` until the call itself fails.
+
+**Fix.** Add `enablingTool: 'manage_herd_work'`, `nextAction: 'schedule'`, and
+(when any session is a drench and no persisted FEC exists) `fecEnablingTool:
+'run_herd_diagnostic'` to the `status` payload. Mirror the same fields on the
+`observe.ts` `herdWork` view.
+
+**Positive regression.** Fresh opening farm: `status` returns `nextSession:null`
+with `enablingTool: 'manage_herd_work'` and `nextAction: 'schedule'`.
+
+**Negative regression.** With a booked session, `nextSession.enablingTool` is
+still `manage_herd_work`.
+
+---
+
+## HWD-09 — Low — Body condition does not reach the welfare index
+
+**Evidence: source-verified.**
+
+`herdWelfare` (`engine/livestock-welfare.ts`) reads space/housing/health/bedding/
+SCC/care/procedure/facility; it never reads `conditionScore` or
+`avgWeightKg` (`rg conditionScore|avgWeightKg src/farmbench/engine/livestock-welfare.ts`
+→ no hits). A falling BCS therefore does not reduce welfare, does not appear in
+the welfare band/premium, and does not affect processor acceptance, even though
+it does affect cull/auction value.
+
+**Fix.** Add a BCS component to `herdWelfare` (bounded 0..100, e.g. score 1→0,
+5→100) or document explicitly that welfare excludes condition. If added, keep
+`welfarePremiumMultiplier` and `WELFARE_MINIMUM_STANDARD` calibrated so a
+score-3 herd is unchanged.
+
+**Positive regression.** Set `conditionScore: 1` vs `5` on otherwise identical
+herds: welfare score and band differ in the documented direction, and
+`welfarePremiumMultiplier` still accepts a prime herd.
+
+**Negative regression.** A herd with no `conditionScore` field still scores
+exactly as before (neutral default), so opening runs and hashes do not drift.
+
+---
+
+## HWD-10 — Low — No alert or deadline for a stale FEC before a drench
+
+**Evidence: source-verified.**
+
+`herdWorkAlerts` only fires for due sessions and fridge temperature.
+`derivedFec` happily returns a `daysSinceFec` older than `FEC_VALID_DAYS`, and
+`drenchEfficacy` quietly scores the drench as blind (0.45–0.6) rather than
+prompting a re-test. There is no observation-time signal that the herd's FEC is
+stale.
+
+**Fix.** In `herdWorkAlerts` (or `herdDecisionProjection`), add a `low`
+`herdwork:fec-stale:<herd>` alert when the persisted FEC is older than
+`FEC_VALID_DAYS` and the herd has a pending or recent drench; name
+`run_herd_diagnostic` as the enabling tool.
+
+**Positive regression.** A herd with a 30-day-old FEC raises the stale-FEC alert
+with `enablingTool: 'run_herd_diagnostic'`.
+
+**Negative regression.** A herd with no FEC data raises no stale alert (the
+drench `PRECONDITION_FAILED` path is the authority).
+
+---
+
+## HWD-11 — Low — Completion does not re-check cash
+
+**Evidence: source-verified.**
+
+`scheduleHerdWorkDay` refuses booking when `state.finance.cashCents <
+profile.costCents`, but `postHerdWorkSessionCost` posts the debit at completion
+with no cash check (`postLedgerEntry` allows a negative cash balance). A booking
+made while flush can settle after the agent has spent the cash, leaving
+`finance.cashCents` negative and potentially tripping later finance gates.
+
+**Fix.** In `postHerdWorkSessionCost`, either (a) check
+`state.finance.cashCents >= session.costCents` and, if short, accrue the cost to
+`accounts_payable` (using `payOrAccrue`) rather than overdrafting cash, or
+(b) restate the booking as a reservation that is re-validated at completion.
+
+**Positive regression.** Drain cash between booking and completion: the
+completion still succeeds, posting the shortfall to `accounts_payable`, with
+`cash` unchanged.
+
+**Negative regression.** A solvent farm settles exactly as today (one 1,500 c
+cash debit), producing no accounts-payable entry.
+
+---
+
+## HWD-12 — Low — Observation `herdWork` slice drops `workOrderId`
+
+**Evidence: source-verified.**
+
+`observe.ts` builds `herdWorkView.sessions` with
+`{id, herdId, kind, scheduledYearIndex, scheduledDay, costCents, complete,
+completedPhaseKey}` — it strips `workOrderId`, so the agent cannot connect the
+observation session to the proposed `herd_work` work order (which the
+`manage_herd_work status` action does return).
+
+**Fix.** Add `...(session.workOrderId === undefined ? {} : { workOrderId:
+session.workOrderId })` to the `herdWorkView.sessions` mapping in
+`src/farmbench/engine/observe.ts`.
+
+**Positive regression.** A booked session appears in `observation.herdWork` with
+the same `workOrderId` as `manage_herd_work status` and the work-order list.
+
+**Negative regression.** A legacy session without `workOrderId` still omits the
+key (no canonical-hash drift for legacy states).
+
+---
+
+## Resolved since the previous re-read (re-verified here)
+
+| Id | Old claim | Current source evidence |
+|---|---|---|
+| HW-01 | `scheduleHerdWorkDay` posts cost without a queued work-order/activation path | It no longer posts at booking; booking creates a proposed `herd_work` work order and `data.activationPath: 'activate_work_order'`; `tools/registry-work-order-activation.ts` routes `herd_work` to `activateHerdWorkOrder` (`engine/herd-work.ts`). Cost posts once at completion. |
+| HW-02 | Caller `skill` ignored but not echoed on success | `tools/registry/herd-work.ts` collects `['skill','operatorSkill']` into `ignoredArgs` and spreads `...operatorEcho` on every success *and* refusal. |
+| HW-04 | `feedHazardTrigger` had no live caller | `feedHazardLotNotice` (which calls `feedHazardTrigger`) is called from `engine/livestock-tick.ts#advanceHerdForTick` with a `uniqueNoticeId('NOTICE-FEEDHAZARD-...')`. |
+| HW-05 | Species cull weights, `vaccineEfficacy` re-export, `advanceHerdWorkNight` on all Night paths | `DEFAULT_CULL_WEIGHT_KG` is species-specific; `herd-work.ts` re-exports `vaccineEfficacy` from `vaccine-efficacy.ts`; `labor-system.ts#runNightDomainPasses` calls `advanceHerdWorkNight` (used by both the hired-crew and owner-only branches). |
+| HWD-05 | Completed sessions were never pruned | `pruneCompletedHerdSessions` in `engine/herd-work.ts` keeps the newest completed rows when a new booking needs room. |
+
+## Note on prior report
+
+The previous `herd-work-day-farmer` report (dated 2026-12-28) recorded only a
+static anchor-existence pass. This run replaces every file in the folder with
+current-source findings; `prior/` and `probes/` (if present) were left
+untouched.

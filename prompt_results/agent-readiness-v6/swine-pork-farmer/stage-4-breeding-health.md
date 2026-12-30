@@ -1,67 +1,69 @@
-# Stage 4 - Breeding and health: sows, gestation, treatments and standstills
+# Stage 4 — Breeding and health
 
-**Persona:** swine / pork farmer
-**Fixed evidence setup:** seed `42` · ruleset `realism_v1` · opening `standard` · horizon `365` days
-**Runtime:** not re-probed. Evidence classes below.
+Audit date 2026-12-28. Evidence classes: `source-verified` (no `runtime-probed`).
+
+## Scope
+
+`manage_livestock action=breed`, `parturition`, `colostrum` (alias `give_colostrum`),
+`treat`, `report_disease`, `standstill_status`; sow windows/litter, colostrum timing, withdrawal,
+quarantine, reportable-disease standstill; routine `castrate`/`tag_id` skill gating;
+`manage_herd_work` weigh/drench.
+
+## Classification
+
+**Partially functional** (source-verified). Sow breeding, gestation, litter and colostrum are wired;
+withdrawal/quarantine/standstill gates are unified; routine procedures are priced and skill-gated.
+Two gaps: `treat` posts no product cost to the ledger (F-07), and the explicit `parturition` tool
+does not stamp `lastFarrowing*`, so the 160-day farrowing interval only fires on the Night
+`advanceHerdGestation` path (F-08).
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source |
-| --- | --- | --- | --- |
-| 4.1 | `breed` is a `manage_livestock` action handled by `manageLivestockHusbandry`; swine maps to breeding species `sow`. | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1592, 1664-1678`; `src/farmbench/tools/livestock/registry-livestock.ts:3597-3629` |
-| 4.2 | Sow breeding window: min age `240` d, min condition `2.5`, gestation `114` d. A freshly bought herd is `180` d old, so the first `breed` is refused `BREEDING_NOT_READY` ("under-age") until ~60 days pass. | source-verified | `src/farmbench/engine/livestock-breeding.ts:39-44, 49-63`; `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:323-375` |
-| 4.3 | Natural service rolls a seeded conception probability on the `livestock` stream; a failed roll returns `CONCEPTION_FAILED` with the probability and leaves the herd open. | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:528-565`; `src/farmbench/engine/livestock-ration.ts#conceptionProbability` |
-| 4.4 | A successful `breed` writes `breeding {status:'bred', daysBred:0, species:'sow'}` and one `parturition` scheduled item marked `forecastOnly: true`. | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:566-616` |
-| 4.5 | The Night tick advances gestation and, at term, adds `litter` head on the herd (`REPRODUCTION_CURVES.sow.litterSize = 10` with a fractional accumulator), sets `lastFarrowingYearIndex/Day` for swine, and rolls `gestationLossProbability` (0.01 baseline, up to 0.25). | source-verified | `src/farmbench/engine/livestock-tick.ts:783-790, 1829-1833`; `src/farmbench/engine/livestock-breeding.ts:280-373`; `src/farmbench/engine/livestock-growth.ts:434-439` |
-| 4.6 | The Night birth path changes `head` only; it never recomputes `avgWeightKg` or `valueCents`. `advanceHerdDetail` writes cohort weights but not the herd `avgWeightKg`. | source-verified | `src/farmbench/engine/livestock-tick.ts:1776-1833, 637-664`; `src/farmbench/engine/livestock-detail-tick.ts:611-662` |
-| 4.7 | Manual `manage_livestock action=parturition` requires `breeding.status === 'bred'` and `daysBred >= gestationDays`, calls `advanceGestation` deterministically, adds the litter and reopens the dam - but does **not** set `lastFarrowing*` and does **not** roll gestation loss. | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1468-1584` |
-| 4.8 | The `breed` interval guard reads `lastFarrowingYearIndex/Day` and refuses inside the 160-day target farrowing interval; a manual parturition leaves those fields untouched, so the guard is skipped. | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:295-322` |
-| 4.9 | `colostrum` (aliases `give_colostrum`, `feed_colostrum`) feeds the newborn reserve inside a 2-day window; `give_colostrum` is separately registered as a foundation tool that delegates to `manage_livestock action=colostrum`. | source-verified | `src/farmbench/tools/livestock/registry-livestock-followups.ts:938-991, 1618-1620`; `src/farmbench/engine/livestock-nutrition.ts:38, 382-403, 464-519`; `src/farmbench/tools/registry/foundation.ts:180-186, 1141-1143` |
-| 4.10 | `treat` uses species treatment product rules that include swine (wormer, antibiotic-la, antibiotic, controlled-sedative), precision/dose/route checks, and writes a persisted treatment with withdrawal; withdrawal blocks every sale outlet through the shared gate. | source-verified | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:987-1180`; `src/farmbench/engine/livestock-husbandry.ts:1038-1095`; `src/farmbench/engine/livestock-sale-gate.ts:648-666` |
-| 4.11 | `report_disease` orders a standstill; ASF/PRRS are swine reportable pathogens with a calibrated standstill radius. `standstill_status` reads the persisted disease state. | source-verified | `src/farmbench/engine/livestock-reportable.ts:18-32, 46-49, 79-83, 197-305`; `src/farmbench/tools/livestock/registry-livestock-followups.ts:400-550` |
-| 4.12 | `castrate` and `tag_id` are routine procedures handled by the husbandry table, allowed for swine, cost-scaled by head and skill-gated (`minSkill` 0.5 / 0.3; castrate additionally needs the stockperson specialty). `castrate`/`tag_id` are **not** listed in `MANAGE_LIVESTOCK_ACTIONS` and are absent from the tool description, yet dispatch accepts them. | source-verified | `src/farmbench/engine/routine-husbandry.ts:46-109, 220-360`; `src/farmbench/tools/livestock/registry-livestock-husbandry.ts:1602-1607`; `src/farmbench/tools/livestock/registry-livestock.ts:3597-3629` |
-| 4.13 | `MANAGE_LIVESTOCK_ACTIONS` has no consumer in `src/`; only a unit test imports it, so the enum is documentation rather than validation. | source-verified | `tests/unit/husbandry-pen-cleaning.test.ts:18, 66` |
-| 4.14 | `manage_herd_work` is registered at 116.1 (livestock domain, `M/A/E`) and its weigh session uses persisted weight or the species baseline, seeds a body-condition history and applies the crew-hour gate. | source-verified | `src/farmbench/tools/registry/herd-work.ts:88-159`; `src/farmbench/engine/herd-work.ts:38-42, 274-460` |
+Evidence-matrix context — seed: none (static; proposed `--seed 1`), ruleset `realism_v1`,
+livestock detail `individual`, opening `standard`, horizon 365 days.
+Evidence class for every row: `source-verified`.
 
-## Per-stage trace
+| Gate | Public surface + exact schema | Registration / availability | Handler | Engine mutation | Night caller | Persisted state / invariants | Observation / alert | Ledger / NAV | Source symbols |
+|---|---|---|---|---|---|---|---|---|---|
+| Breed | `manage_livestock action=breed` (178-key generated schema incl. `method`, `sireId`, `semenSku`, `heatDetection`, `nitrogenTankLevelPct`) | `manage_livestock` order 81; phase `M/A/E`; `available: state.livestock.length > 0` | `manageLivestock` → `manageLivestockHusbandry` → `breedLivestock` | `breedingSpeciesForHerd('swine')='sow'`; `BREEDING_WINDOWS.sow` = minAge 240, minCondition 2.5, gestation 114; rebreeding voluntary wait 5 / target interval 160; `conceptionProbability` seeded roll (natural: heatDetection `none`); AI charges `SEMEN_FEES_CENTS` and reduces tank 5 pts; success sets `breeding={status:'bred', daysBred, species:'sow'}` | Night `advanceHerdGestation` advances `daysBred`; `gestationLossProbability` (0.01 + condition/health/disease + `thiConceptionPenalty`, capped 0.25) | `herd.breeding`, `litterAccumulator`, `lastFarrowing*` | `get_herd_status` `breeding.status`, `calvingDue`; `VALIDATION_ERROR`/`BREEDING_NOT_READY`/`REBREEDING_TOO_SOON` | AI fee debit `veterinary` / credit `cash`; natural free | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#breedLivestock`; `src/farmbench/engine/livestock-breeding.ts#BREEDING_WINDOWS`, `#advanceHerdGestation`, `#gestationLossProbability`, `#thiConceptionPenalty` |
+| Parturition | `manage_livestock action=parturition` (alias `calving`) | as above | `manageLivestockHusbandry` → `parturitionLivestock` | requires `breeding.status==='bred'` and `daysBred >= 114`; adds `REPRODUCTION_CURVES.sow.litterSize = 10` head; records colostrum reserve; `recordHerdBirth`; set offspring via `writeHerdCalvingGenetics` | Night path also resolves birth at 114 days via `advanceHerdGestation` | `herd.head`, `daysSinceBirth=0`, `breeding.status='open'`, `colostrum` | `get_herd_status` | none | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#parturitionLivestock`; `src/farmbench/engine/livestock-growth.ts#REPRODUCTION_CURVES` (`sow: litterSize 10`) |
+| Colostrum | `manage_livestock action=colostrum` (aliases `give_colostrum`, `feed_colostrum` in the follow-up action table) **plus** the separately registered tool `give_colostrum` (`foundation.ts` `PLACEHOLDER_TOOLS` order 132, domain livestock, phase `*`, description "Feed colostrum to newborn stock within the species window") | `give_colostrum` is provider-visible via `foundationToolEntries`; its handler forwards to `manageLivestock(action:'colostrum')` | `manageLivestockFollowups` → `colostrumFollowup`; or `give_colostrum` → `manageLivestock` → same | `giveColostrum(herd, {litres, calves, litresPerCalf}, clock)` within `COLOSTRUM_WINDOW_DAYS`; allowed iff newborn window open | Night colostrum status | `herd.colostrum` | refusal with `colostrumStatus`, `missedCalves`; `enablingTool: 'give_colostrum'` | none | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (`give_colostrum`, handler at `invokeE2`); `src/farmbench/tools/livestock/registry-livestock-followups.ts#colostrumFollowup`; `src/farmbench/engine/livestock-nutrition.ts#giveColostrum` |
+| Treat | `manage_livestock action=treat` (provider schema includes `product`, `dose_ml_per_head`, `route`, `durationDays`, `withdrawalTicks`) | as above | `manageLivestockHusbandry` → `treatLivestock` | `assessTreatmentPrecision` (species gate from `TREATMENT_PRODUCT_RULES`, dose band, `VET_SCRIPT_REQUIRED` for restricted, `WITHDRAWAL_TOO_SHORT`); `recordTreatment` writes treatment with withdrawal ticks; per-head `withdrawalUntilDay` for scoped ids | sale gate via `saleGateForHerd`/`withdrawalTicksRemaining` | `herd.treatments`, `treatmentPrecision` (cap 16), individual withdrawal stamps | `get_herd_status` `withdrawal`, `saleEligibility`; `WITHDRAWAL_BLOCKED` | **no ledger entry** in `treatLivestock` (see F-07) | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#treatLivestock`; `src/farmbench/engine/livestock-health.ts#recordTreatment`, `#withdrawalTicksRemaining`, `#checkLivestockSaleAllowed` |
+| Report disease | `manage_livestock action=report_disease` (alias `reportable_disease`, `disease_order`) | as above | `manageLivestockFollowups` → `reportDiseaseFollowup` | validates pathogen; HPAI requires live outbreak or approved artifact; `reportDisease` writes standstill (days, severity) and disease record | `advanceHerdDisease` on Night draws new infections; `herdQuarantined` blocks sale | `herd.disease` (pathogen, daysRemaining, quarantined, standstill radius) | `get_herd_status` standstill/disease; `standstill_status` | none (or fine/indemnity by path) | `src/farmbench/tools/livestock/registry-livestock-followups.ts#reportDiseaseFollowup`; `src/farmbench/engine/livestock-disease.ts#advanceHerdDisease` |
+| Standstill status | `manage_livestock action=standstill_status` (alias `standstill`) | as above | `manageLivestockFollowups` → `standstillFollowup` | reads `standstillStatus(herd)` | none (read) | no mutation | standstill days/radius | none | `src/farmbench/tools/livestock/registry-livestock-followups.ts#standstillFollowup` |
+| Routine castrate/tag_id | `manage_livestock action=castrate` / `action=tag_id` | in `HUSBANDRY_ACTION_HANDLERS`; NOT in the exported `MANAGE_LIVESTOCK_ACTIONS` list (doc drift, see F-09); provider schema has no action enum so they are still callable | `routineProcedureHusbandry` | `applyRoutineProcedure` enforces `procedureAllowsSpecies` (both allow swine), `minSkill` (castrate 0.5, tag_id 0.3), and `routineProcedureQualified` (owner or worker with `ROUTINE_SAFETY_CERTIFICATION` speciality) for `castrate`; posts `costCents × head` and `complicationRate` seeded; records `procedures` | none (direct) | `herd.procedures` (cap 20), complication withdrawal | `get_welfare_report` `procedureScore`; `OPERATOR_NOT_QUALIFIED`/`SKILL_TOO_LOW` | debit `veterinary` / credit `cash` (cost via `applyRoutineProcedure`) | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts#routineProcedureHusbandry`; `src/farmbench/engine/routine-husbandry.ts#ROUTINE_PROCEDURES`, `#applyRoutineProcedure`, `#stockOperatorQualified` |
+| Herd work weigh | `manage_herd_work action=weigh` (provider schema: `action`, `herd_id`, `kind`, `task`, `day`, `session_id`, `product`, `product_id`, `operator_id`, `fecEpg`, `daysSinceFec`, `skill`, `dry_run`) | `herdWorkToolEntries`; domain livestock; phase `M/A/E` | `manage_herd_work` handler | requires `stockOperatorQualified`; schedules a `weigh` session → `runWeighSession` updates `avgWeightKg`; gate on `herdWorkCompletionGate`; but defaults an unweighed animal to `DEFAULT_CULL_WEIGHT_KG['swine']=100` (F-04) | `advanceHerdWorkNight` warms fridge; no daily weigh | `extendedSystems.herdWork.sessions`, `herd.avgWeightKg`, BCS history | session status, BCS | weigh chore cost via `postHerdWorkSessionCost` | `src/farmbench/tools/registry/herd-work.ts#herdWorkToolEntries`; `src/farmbench/engine/herd-work.ts#runWeighSession` |
+| Herd work drench | `manage_herd_work action=drench` | as above | handler → `runDrenchDecision` | `TREATMENT_PRODUCT_RULES` species gate, `assessTreatmentPrecision`, `drenchEfficacy` seeded, resistance accumulator, records withdrawal | Night fridge warm | `drenchResistance`, `sessions`, `herd.treatments` | resistance, residue-tested product list | session cost | `src/farmbench/engine/herd-work.ts#runDrenchDecision` |
 
-- **Tool / schema:** `manage_livestock` actions `breed`, `parturition`, `colostrum`, `treat`,
-  `report_disease`, `standstill_status`, plus dispatchable `castrate`/`tag_id`;
-  `give_colostrum`; `manage_herd_work`.
-- **Registration / availability:** all through the single `manage_livestock` entry (livestock
-  domain) except `give_colostrum` (foundation entry) and `manage_herd_work` (herd-work entry).
-- **Handler:** `breedLivestock`, `parturitionLivestock`, `colostrumFollowup`,
-  `treatLivestock`, `reportDiseaseFollowup`, `standstillFollowup`,
-  `routineProcedureHusbandry`, herd-work invoke.
-- **Engine mutation:** breeding seam; herd head; herd `lastFarrowing*`; treatment list;
-  disease/quarantine state; procedure records; herd-work seam and `avgWeightKg` on weigh.
-- **Scheduler / Night caller:** `advanceHerdGestation` on Night; `advanceHerdWorkNight` for the
-  vaccine fridge; scheduled parturition rows are forecast-only.
-- **Persisted state / invariants:** `breeding`, `head`, `avgWeightKg`, `treatments`,
-  `disease`, `procedures`, `colostrum`, `herdWork`; `assertLivestock` bounds `sowHead` 0..8 and
-  validates treatment/precision records.
-- **Observation / alert:** `get_herd_status` (breeding state, calving due, withdrawal,
-  colostrum), `get_herd_health_status`, `manage_herd_work` session reads.
-- **Ledger / NAV:** breed (AI) posts a veterinary fee; procedures post cost; treatment posts no
-  drug cost.
-- **Source symbols:** `breedLivestock` (`src/farmbench/tools/livestock/registry-livestock-husbandry.ts:224`),
-  `parturitionLivestock` (1469), `advanceHerdGestation`
-  (`src/farmbench/engine/livestock-breeding.ts:270`), `applyRoutineProcedure`
-  (`src/farmbench/engine/routine-husbandry.ts:220`).
-- **Evidence class:** source-verified.
+## Trace detail
 
-## Stage result
+- **Sow lifecycle.** `speciesId='swine'` maps to breeding species `sow`, with the published
+  `BREEDING_WINDOWS.sow` (min age 240 days, min condition 2.5, gestation 114 days) and
+  `REPRODUCTION_CURVES.sow` (litter 10, voluntary wait 5, target interval 160). A purchased swine
+  herd carries `daysSinceBirth=180`, so it is not yet breedable until ~60 days of elapsed time.
+- **Manual vs Night parturition parity.** `parturitionLivestock` resolves a due pregnancy and sets
+  `breeding.status='open'`, but it calls `recordHerdBirth` (which only resets colostrum) and does
+  not write `lastFarrowingYearIndex/Day`. Those fields are written only in
+  `livestock-breeding.ts#advanceHerdGestation` (lines ~340). The `breed` handler's 160-day interval
+  check reads `lastFarrowing*`. A sow whose farrowing was resolved with the explicit `parturition`
+  tool can therefore rebreed earlier than the published 160-day interval. See F-08.
+- **Colostrum timing.** `giveColostrum` reads `COLOSTRUM_WINDOW_DAYS`; the colostrum window
+  authority also rejects a birth stamp ahead of the clock (`colostrumStatus`).
+- **Withdrawal and clinical sickness.** `recordTreatment` stores `startedTick` and
+  `withdrawalTicks`; `checkLivestockSaleAllowed`/`saleGateForHerd` read the longest outstanding
+  course, and `deriveClinicalSick` (Night, livestock-tick) writes the persisted `clinicalSick` flag
+  that the shared `livestockSaleGate` refuses first.
+- **Quarantine and reportable standstill.** `reportDisease` (and HPAI rules) write
+  `herd.disease` with `daysRemaining`, `quarantined`, standstill/control-zone radii; the unified
+  `livestockSaleGate` refuses `QUARANTINE_BLOCK` / `STANDSTILL_BLOCK` / `CONTROL_ZONE_BLOCK` across
+  all outlets.
+- **Routine procedure drift.** `ROUTINE_PROCEDURES` includes `castrate` (cost 1800c, minSkill 0.5)
+  and `tag_id` (cost 600c, minSkill 0.3) with `swine` allowed, and the handler map resolves both —
+  but `MANAGE_LIVESTOCK_ACTIONS` does not list them, so any doc/enum-driven agent will never
+  discover them from the advertised action list. See F-09.
 
-**Partially functional.** The husbandry paths are exposed, reachable and settle real state,
-including a seeded conception, a Night gestation with loss risk, withdrawal and a swine-specific
-reportable standstill. The stage carries the two Critical findings:
+## Not verified
 
-- A farrowing inside a capacity-limited housing raises head past `capacityHead`; the Night
-  invariant throws and the dispatcher classifies it `HARNESS_ERROR`, with no M/A/E tool
-  callable at Night to recover (SW-01).
-- The litter inherits the adult `avgWeightKg`; the next `process_livestock` or live sale prices
-  each piglet at ~140 kg (SW-02).
+No fixed-seed dispatcher run was executed for breed → gestation → parturition → colostrum or for
+routine-procedure gating.
 
-Also: the manual `parturition` action bypasses the 160-day farrowing-interval stamp and the
-gestation-loss roll that the Night path applies (SW-09), every swine purchase is stamped as a
-sow herd (SW-05), and `castrate`/`tag_id` work but are not advertised (SW-10).

@@ -1,33 +1,81 @@
 # Stage 7 — Profit
 
-**Gate verdict: Not verifiable.** Source derives the unit economics of the buy–cull–replace loop and proves the settlement rails post balanced cash/NAV, but it cannot prove that a disciplined 365-day dairy-cull-replacement season ends profitable. No fixed-seed persona run was re-probed (operator did not authorize a dispatcher probe), and no committed artifact is a run of this persona.
+Compare disciplined, overholding, overpaying and gate-blocked turnover through
+milk, cull receipts, replacement cost, inventory/receivables, cash and NAV.
 
-## Evidence matrix
+Evidence class: `source-verified` arithmetic and code paths. Runtime: not
+re-probed; no seed establishes this persona's profitability.
 
-| Claim | Evidence class | Source |
+## Settlement chain
+
+| Event | Code path | Ledger / NAV |
 |---|---|---|
-| Purchase cost = catalog price × head + starter feed at nominal value; cash gate | source-verified | `registry-livestock-sales.ts:1990-2036` |
-| Cull receipt = state-derived per-head value × head × transport payout multiplier; caller prices ignored | source-verified | `animal-care.ts:1054-1086` |
-| `manage_livestock action:sell` quote / processor / auction apply class, lateness, welfare, fees, spread, finite slots | source-verified | `cullQuoteForHerd` (2587), `registry-livestock-depth.ts:269/512`, `livestock-processing.ts#cullSettlementCents` (590), `#auctionFeeSchedule` (541) |
-| Dry/off and lactation curve bound milk revenue | source-verified | `dairy-operations.ts#dailyMilkKg` (153), `#lactationCurveFraction`, `#shouldDryOff` (1109), `#milkSccDiscountFactor` |
-| Removed head/value conserved across every outlet | source-verified | `engine/livestock-value.ts#removeHeadAndValue` (140), `weanedHerdNavCents`, `processedLotProvenance` |
-| Balanced ledger postings; `finance.cashCents` derived from journal | source-verified | `engine/ledger.ts#postLedgerEntry` / `#accountBalanceCents`; handlers re-derive cash after each posting |
-| NAV includes live herd value, inventory, receivables; both bases always returned | source-verified | `engine/scoring.ts#scoreFarmRun` / `#computeNav` / `#forcedLiquidationNav`; `zone-observability.ts#livestockNavValueCents` |
-| Invariants survive tick/phase/year boundary | source-verified | `assertStateInvariants` on night close/snapshot reads; `assertLivestock`, `assertLedgerBalanced` |
-| Committed lens counterfactuals use seed 3 and are dated | committed-artifact | `docs/reference/scripted-year-baseline.json` (120 lenses; `scoring.md#NAV and counterfactual evidence`); **not** a dairy-cull persona run |
-| Published reference profitability does not establish this persona | source-verified | `scoring.md`: all three reference attempts `profitable:false` on seed 3 (fallback `['2','3','1']`); `CHANGELOG` notes seed 1 unprofitable |
-| No runtime probe | source-verified | operator did not authorize fixed-seed dispatcher probe; this audit executed no `bun test`, no model provider |
+| Buy replacement | `buyLivestock` (`registry-livestock.ts:3539`) → `buyLivestockFromSales` (`:1943`) | `postLedgerEntry` debit `livestock`, credit `cash` (+ starter feed inventory); herd `valueCents` += cost; dairy premium posts the same balanced pair and adds to `valueCents` |
+| Milk collection | `manage_livestock action=collect` / `manage_dairy` | inventory lot created; cash on `sell_product` |
+| Cull via `cull_livestock` | `recordSale` (`animal-care.ts:270`) | cash debit, `livestock` credit for removed book value, `livestock_sales` margin; `removeHead` removes proportional `valueCents` |
+| Cull via `manage_livestock action=sell` | `livestockSaleBookValueEntries` + `postLedgerEntry` | same pattern, net of commission/transport |
+| Auction | `auctionSale` + `livestockSaleBookValueEntries` | cash net of commission/yardage/shrink |
+| Processor delivery | receivable scheduled row | **not cash on the day**: `scheduled` receivable, settled by Night `settleDueProcessing` (cash + `missedPickupCents` write-off) |
+| `process_livestock` | mints inventory lot | inventory value, then `sell_product` cash |
+| Run score | `scoring.ts#scoreFarmRun` (`:1408`) | NAV includes cash, receivables, inventory, livestock value |
 
-## Complete trace / comparison of disciplined vs. undisciplined turnover (source-derived)
+Invariants: `state/invariants.ts#assertStateInvariants` (`:256`) runs at Night
+close and snapshot reads; `invariants-livestock.ts#assertLivestock` (`:514`)
+checks herd quantities/health/ids and `assertHousingInvariants`. Settled cash
+must equal the ledger `cash` balance (`accountBalanceCents`).
 
-- **Disciplined:** quote with `get_cull_quote`/`get_observation.culls` → `manage_livestock action:sell` or `cull_livestock` after standstill/certificate clear → `buy_livestock` within caps/cash → observe 6-day arrival standstill → resume milking through Night dairy tick. Each step posts a balanced ledger entry and stamps movement/genetics records.
-- **Overholding:** `cullClassForHerd` advances `monthsLate` with age/health (e.g. layer `age>=400` → `spent_hen`, monthsLate `floor((age-400)/60)`); `cullPriceCurve` multiplies by `1-min(0.5, late*0.05)`, so late culls realize less per head. `shouldDryOff` closes lactation at the published day; a dry cow earns no milk premium (`dairyReplacementValuation` returns zero premium at day 0 or ≥305).
-- **Overpaying:** a caller's `lactating`/`lactationDay` is stripped for a first herd and echoed as `ignoredArgs` on restock (`registry-livestock.ts:3499-3508`, `registry-livestock-sales.ts:2074-2082`); the premium comes from persisted state, so a caller cannot mint value by claiming a fresh milking cow. `priceCentsPerHead`/`priceCentsPerKg` at cull are ignored (`animal-care.ts:1057-1066`).
-- **Gate-blocked:** standstill/quarantine/withdrawal/deadstock/certificate each refuse before any head or cash moves; the one broken recovery hint is F2.
+## Source-derived per-cow arithmetic (one open dairy cow, one 305-day cycle)
 
-## What source-only analysis can and cannot prove
+Using calibrated values: peak yield 92.5 lb/day ≈ 41.96 kg/day, Wood curve
+(`b=0.2, c=0.0035`), class III midpoint 1850 c/cwt ≈ 40.79 c/kg, feed 22 kg/day
+at nominal 30 c/kg, purchase 200,000 c, cull weight 600 kg at 233 c/kg with
+condition 3 (factor 0.80 → 125,820 c).
 
-- **Can prove:** unit-level monotonicities (late culls pay less, caller prices cannot raise a quote, caps/cash gate purchases, ledger stays balanced, removal conserves value).
-- **Cannot prove:** that any fixed-seed 365-day path reaches a positive NAV for this persona, that a second cycle repeats profitably, or that a dispatcher path succeeds end-to-end. Those require a runtime probe, which was not authorized; runtime behavior is **not re-probed**.
+| Item | Value (cents) | Note |
+|---|---:|---|
+| Milk revenue, 305 days | ~433,873 | ~34.9 kg/day average |
+| Feed, 305 days | −201,300 | 22 kg × 30 c × 305 |
+| Dry-period feed, 60 days | −39,600 | 22 kg × 30 c × 60 |
+| Replacement purchase | −200,000 | catalog price |
+| Cull receipt (default, condition 3) | +125,820 | `defaultCullPriceCentsPerHead` |
+| **Net per cow-cycle** | **~118,793** | ≈ $1,188/head/year, before equipment, labour, energy, and the milk sale outlet's own fees |
 
-**Open finding from this stage:** none new. F1/F2/F3/F4/F5/F6 all affect economics indirectly; see `findings-and-fixes.md`.
+This is an arithmetic feasibility result, **not** a runtime profitability claim.
+A disciplined turnover at this cadence is source-plausible.
+
+## Comparing strategies (source-derived)
+
+| Strategy | Effect |
+|---|---|
+| Disciplined (cull on class, buy replacement, milk full lactation, cull at dry-off) | positive net as above; the milk outlet and replacement gate are functional |
+| Overholding past dry-off | loses milk value per day while paying 660 c/day feed; `shouldDryOff` exists but no automatic dry-off enforces it |
+| Overpaying | first dairy purchase is an open heifer at catalog price (no lactation premium), but once a mid-lactation dairy herd exists a top-up purchase adds `dairyReplacementValuation` premium (~60 × daily milk value ≈ 80,000–102,000 c/head at days 60–150). Paying that premium for an open replacement joining a herd is the design's "receiving herd" pricing; it is not caller-controllable |
+| Gate-blocked turnover | `cull_livestock` / `sell` refusals return before cash; a shipment blocked by standstill costs only the ordinary feed, not phantom revenue |
+| Outlet arbitrage (DC-03) | routing a `dairy_cow`-class cull through `cull_livestock` yields ≈ 0.97 × default instead of ≈ 0.57 × default via `manage_livestock action=sell` — an extra ≈ 50,000 c/head at 600 kg × 233 c × 0.80. This makes the advertised class quote non-binding and is the main economic defect |
+
+## Receivables and durability
+
+- `send_to_processing` / `processor_delivery` do not credit cash on the day;
+  they append a `scheduled` processing row with `missedPickupCents` and a
+  `dueDay`. Night's `settleDueProcessing` (`market-system.ts:1150`) pays
+  collected receivables and writes the missed-pickup shortfall off to `losses`
+  once (`PROCESSING-MISSED-PICKUP:${item.id}`). A crash before settlement leaves
+  the receivable on state; a second tick cannot pay it twice.
+- `buy_livestock` premium posts into `herd.valueCents` so NAV and cash agree;
+  `assertStateInvariants` rejects a mismatch.
+- The empty-stall path leaves the herd row at head 0 (`cull_livestock` does not
+  splice), so a restock rejoins the same row and the loop repeats.
+
+## Gate verdicts
+
+| Gate | Result |
+|---|---|
+| Exposed | pass — outlets and settlement are reachable |
+| Reachable | pass |
+| Executed | pass |
+| Effective | **partial** — settlement/NAV are sound, but DC-03 makes outlet choice economically incoherent |
+| Observable | pass — receipts, ledger, NAV, observation |
+| Settled / durable | pass — balanced ledger posts, receivables settled once, invariants and scoring include livestock/cash/inventory |
+| Repeatable | pass — same herd row can be restocked and culled repeatedly through a season |
+| Economical | **not established** — source arithmetic is positive, but no fixed-seed 365-day run was executed |
+

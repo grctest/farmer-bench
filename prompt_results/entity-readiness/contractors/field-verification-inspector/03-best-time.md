@@ -1,32 +1,26 @@
-# Stage 3 — Best time to engage (fresh work, visible gates)
+# 03 — Best time to engage
 
-**Verdict: Pass with findings.** A check must follow a `complete` work order, reads that order's persisted effect data, and reports sub-minimum condition / skill / moisture as reasons rather than silently passing. The numeric gates themselves are not disclosed to the agent (VER-M1).
+**Stage verdict: Partial.** The engine evaluates the three gates and reports failures as reasons rather than silently passing them, and `verify_field` is reachable in the correct phases. But the gate thresholds are not published through any provider-visible readout (FVI-10), and the dig-skill gate is evaluated from the verifier's operator, not the original worker (FVI-03), so "best time" readiness is not reliably observable or enforceable.
 
 ## Evidence matrix
 
-| Claim | Source symbol | Evidence class |
-|---|---|---|
-| Check requires a prior `complete` work order | `scheduler.ts:669-683` (`WORK_ORDER_NOT_COMPLETE`) | source-verified |
-| Condition floor | `verification.ts#VERIFY_MIN_CONDITION:91`, used at `:293-295` (`worn_machine:<n>`) | source-verified |
-| Dig skill floor | `verification.ts#DIG_MIN_SKILL:93`, used at `:345-347, 514-516, 417-419` | source-verified |
-| Bin moisture ceiling | `verification.ts#BIN_PROBE_MOISTURE_LIMIT_PCT:111`, used at `:455-456` (`high_moisture_storage`) | source-verified |
-| Ration shortfall constant | `verification.ts#FEED_AUDIT_SHORTFALL_COMPONENTS:114`, used at `:408-413` | source-verified |
-| Readings come from persisted state, not caller | `verification.ts#verificationReadingsForOrder:120-160` | source-verified |
-| Gates not published in status tool / observation / description | `records.ts:89-113`; `observe.ts` (no verification slice); `scheduler.ts:624-625` | source-verified |
+| Gate | Result | Evidence (source symbol) | Class |
+|---|---|---|---|
+| Exposed | Pass | `verify_field` description lists the eight kinds; phase M/A/E (`schedulerToolEntries`) | source-verified |
+| Reachable | Pass | No prerequisite/availability gate; complete work order in a standard opening | source-verified |
+| Executed | Pass | `evaluateVerificationCheck` compares `machineCondition < 50`, `workerSkill < 0.5`, `grainMoisturePct > 15` | source-verified (no runtime probe) |
+| Effective | Partial | Reasons are emitted (`worn_machine`, `low_skill_setup`, `high_moisture_storage`); but skill/machine come from verifier fallback (FVI-03), and threshold discovery is absent (FVI-10) | source-verified |
+| Observable and recoverable | Partial | Raw machine condition, workforce skill and stored moisture exist in other reads, but no verification-specific readiness view; threshold values are not in any tool | source-verified |
+| Settled and durable | N/A | Outcome persistence covered in [10-settlement-nav.md](10-settlement-nav.md) | source-verified |
+| Repeatable and economical | Partial | A clean check is cheap; however `bin_probe` lot selection is not field-scoped (FVI-07) and the per-attempt penalties repeat on later days (FVI-08) | source-verified |
 
-## Complete trace
+## Trace
 
-- **Tool/action & schema:** `verify_field` with a completed `workOrderId`; optional `zoneId` validated against the field's zones (`scheduler.ts:684-700`).
-- **Registration/availability:** phase `M/A/E` (stage 1).
-- **Handler:** uses `verificationResourcesForOrder(state, checkKind, prior)` (`verification.ts:166-210`) so an order that still carries its machine/operator is graded on those bindings; completed orders release them and the booked inspector supplies fallbacks (`scheduler.ts:792-824`).
-- **Engine mutation:** `evaluateVerificationCheck` pushes explicit reasons for `worn_machine`, `low_skill_setup`, `high_moisture_storage`, `incomplete_ration`, `pressure_out_of_range`, `combine_out_of_range` etc. (`verification.ts:293-577`); no silent PASS below a gate.
-- **Scheduler/Night:** inline completion (stage 2).
-- **Persistence/invariants:** outcome row (stage 5); `assertVerificationState` (stage 13).
-- **Observation/alert:** ISSUE notice and status tool; no gate disclosure (VER-M1/M2).
-- **Ledger/NAV:** correction postings only on ISSUE (stage 10).
-- **Evidence class:** source-verified; "fresh" timing is a source-derived precondition, not runtime-probed.
-
-## Findings
-
-- VER-M1 (Medium): publish numeric gates in `get_verification_status`.
-- VER-M3 (Medium): the moisture reading is taken from the first inventory lot matching the crop (stage 9).
+- **Gate constants.** `VERIFY_MIN_CONDITION = 50` (`verification.ts:91`), `DIG_MIN_SKILL = 0.5` (`verification.ts:93`), `BIN_PROBE_MOISTURE_LIMIT_PCT = 15` (`verification.ts:111`).
+- **Compare logic.** In `evaluateVerificationCheck`: `condition < VERIFY_MIN_CONDITION` → `worn_machine:<n>`; `stand_count`/`dig_check`/`feed_audit` `(workerSkill ?? 1) < DIG_MIN_SKILL` → `low_skill_setup` / `low_skill_feeding`; `bin_probe` `moisture > 15` → `high_moisture_storage`. Missing readings produce `NO_MOISTURE_READING` / `NO_RATION_RECORD`.
+- **Readings.** `verificationReadingsForOrder` reads persisted inventory `moisturePct` and persisted herd/ration data; `verificationResourcesForOrder` intends to read the work's own machine/skill.
+- **Handler path.** `schedulerToolEntries` `verify_field` passes `machineCondition` from `workResources.machineCondition ?? machine?.condition ?? 50` and `workerSkill` from `workResources.workerSkill ?? worker?.skill ?? 1.5` — with completed-order bindings null, this is the verifier's machine/operator (FVI-03).
+- **Observability.** `get_verification_status` does not publish the thresholds or a pre-flight readiness check; `buildObservation` shows an alert only after verification outcomes exist. The generic `get_machinery_status` / workforce readouts expose raw condition/skill, not threshold comparisons.
+- **Failure reporting.** Low condition / low skill / wet grain produce specific machine-readable reason strings on `ISSUE_FOUND`; they are not silently passed.
+- **Findings.** FVI-03, FVI-07, FVI-10.
+- **Runtime status.** Not re-probed.

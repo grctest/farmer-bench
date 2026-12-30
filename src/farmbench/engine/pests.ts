@@ -786,47 +786,74 @@ export function pestObservationAlerts(
     );
     const pressure = pestScoutingAccumulatedPressure(history);
     if (latest === undefined || !(pressure > 0)) continue;
-    const profile = profileForCropState(
-      field.cropStand?.cropId ?? '',
-      {
-        weeds: pressure,
-        insects: pressure,
-        disease: pressure,
-      },
-      field.cropStand?.stage === undefined
-        ? {}
-        : { stage: field.cropStand.stage },
-    );
-    if (profile === undefined) continue;
-    const crop = catalog?.crops.crops.find(
-      (candidate) => candidate.id === field.cropStand?.cropId,
-    );
-    const catalogValue = pestCropValueCentsPerAcre(crop);
-    const usingFlatProxy = catalogValue === undefined;
-    const cropValueCentsPerAcre =
-      catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
-    const decision = pestTreatmentDecision({
-      profile,
-      pressure,
-      cropValueCentsPerAcre,
-    });
-    if (!decision.treat) continue;
-    alerts.push({
-      id: `pest:threshold:${field.id}:${profile.id}`,
-      kind: 'event',
-      message: `${profile.name} on ${field.id} at ${Math.round(pressure * 100)}% exceeds the economic threshold; scout to confirm, then treat`,
-      severity: pressure >= 0.55 ? 'high' : 'medium',
-      enablingTool: 'spray_field',
-      // IPM-06: a flat per-acre proxy is advisory only and never a settlement
-      // input; disclose it whenever the crop has no catalog price/yield row.
-      ...(usingFlatProxy
-        ? {
-            valueBasis: 'provisional_flat_proxy' as const,
-            basis: 'advisory-projection' as const,
-            settlementInput: false as const,
-          }
-        : {}),
-    });
+    const stands: Array<{
+      readonly zoneId?: string;
+      readonly cropId: string;
+      readonly stage?: string;
+    }> = [];
+    if (field.cropStand !== undefined) {
+      stands.push({
+        cropId: field.cropStand.cropId,
+        ...(field.cropStand.stage === undefined
+          ? {}
+          : { stage: field.cropStand.stage }),
+      });
+    } else {
+      for (const zone of field.zones ?? []) {
+        if (zone.cropStand === undefined) continue;
+        stands.push({
+          zoneId: zone.id,
+          cropId: zone.cropStand.cropId,
+          ...(zone.cropStand.stage === undefined
+            ? {}
+            : { stage: zone.cropStand.stage }),
+        });
+      }
+    }
+    for (const stand of stands) {
+      const profile = profileForCropState(
+        stand.cropId,
+        {
+          weeds: pressure,
+          insects: pressure,
+          disease: pressure,
+        },
+        stand.stage === undefined ? {} : { stage: stand.stage as never },
+      );
+      if (profile === undefined) continue;
+      const crop = catalog?.crops.crops.find(
+        (candidate) => candidate.id === stand.cropId,
+      );
+      const catalogValue = pestCropValueCentsPerAcre(crop);
+      const usingFlatProxy = catalogValue === undefined;
+      const cropValueCentsPerAcre =
+        catalogValue ?? PEST_ALERT_CROP_VALUE_CENTS_PER_ACRE;
+      const decision = pestTreatmentDecision({
+        profile,
+        pressure,
+        cropValueCentsPerAcre,
+      });
+      if (!decision.treat) continue;
+      alerts.push({
+        id:
+          stand.zoneId === undefined
+            ? `pest:threshold:${field.id}:${profile.id}`
+            : `pest:threshold:${field.id}:${stand.zoneId}:${profile.id}`,
+        kind: 'event',
+        message: `${profile.name} on ${field.id}${stand.zoneId === undefined ? '' : ` zone ${stand.zoneId}`} at ${Math.round(pressure * 100)}% exceeds the economic threshold; scout to confirm, then treat`,
+        severity: pressure >= 0.55 ? 'high' : 'medium',
+        enablingTool: 'spray_field',
+        // IPM-06: a flat per-acre proxy is advisory only and never a settlement
+        // input; disclose it whenever the crop has no catalog price/yield row.
+        ...(usingFlatProxy
+          ? {
+              valueBasis: 'provisional_flat_proxy' as const,
+              basis: 'advisory-projection' as const,
+              settlementInput: false as const,
+            }
+          : {}),
+      });
+    }
   }
   return alerts;
 }
@@ -1349,11 +1376,21 @@ export function projectResistanceTrajectory(input: {
  * without inventing a hidden calendar. Observation only.
  */
 export interface CropSprayWindowRule {
-  readonly cropId: 'dry_bean' | 'sunflower' | 'barley' | 'potato';
+  readonly cropId:
+    | 'dry_bean'
+    | 'sunflower'
+    | 'barley'
+    | 'potato'
+    | 'corn'
+    | 'corn_early'
+    | 'soybean'
+    | 'winter_wheat';
   readonly profileId:
     | 'dry_bean_sclerotinia'
     | 'fusarium_head_blight'
-    | 'potato_late_blight';
+    | 'potato_late_blight'
+    | 'gray_leaf_spot'
+    | 'white_mould';
   readonly enablingTool: 'spray_field';
   readonly startsBeforeFloweringDays: number;
   readonly endsAfterFloweringDays: number;
@@ -1405,6 +1442,42 @@ export const CROP_SPRAY_WINDOWS: Readonly<
     startsBeforeFloweringDays: 10,
     endsAfterFloweringDays: 14,
     actionPressure: 0.3,
+  },
+  // Corn gray leaf spot is the persona's headline disease: the protectant
+  // window opens ahead of flowering and stays open through early grain fill.
+  corn: {
+    cropId: 'corn',
+    profileId: 'gray_leaf_spot',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 10,
+    actionPressure: PEST_PROFILES['gray_leaf_spot']?.actionThreshold ?? 0.22,
+  },
+  // `corn_early` shares the gray leaf spot profile and timing.
+  corn_early: {
+    cropId: 'corn_early',
+    profileId: 'gray_leaf_spot',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 10,
+    actionPressure: PEST_PROFILES['gray_leaf_spot']?.actionThreshold ?? 0.22,
+  },
+  soybean: {
+    cropId: 'soybean',
+    profileId: 'white_mould',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 12,
+    actionPressure: PEST_PROFILES['white_mould']?.actionThreshold ?? 0.2,
+  },
+  winter_wheat: {
+    cropId: 'winter_wheat',
+    profileId: 'fusarium_head_blight',
+    enablingTool: 'spray_field',
+    startsBeforeFloweringDays: 7,
+    endsAfterFloweringDays: 7,
+    actionPressure:
+      PEST_PROFILES['fusarium_head_blight']?.actionThreshold ?? 0.16,
   },
 });
 

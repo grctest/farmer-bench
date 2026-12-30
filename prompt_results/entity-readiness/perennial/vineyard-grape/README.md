@@ -1,77 +1,99 @@
-# `grape` vineyard block — FarmBench individual-entity readiness audit
+# Grape vineyard block — FarmBench individual-entity audit
 
-Entity: the `grape` perennial block (Vineyard; 700 chill hours; dormancy 345–60;
-thinning 110–170; bearing at 3 years; 2,200,000¢/acre establishment;
-8,000 lb/acre at 80¢/lb). Prompt: `prompts/plan-prompt/perennial-02-vineyard-grape.md`.
-This is a source-first re-audit of the current code; the files previously in
-this folder were treated as historical leads only and have been overwritten.
+Audit of the `grape` perennial block (Vineyard, 700 chill hours, 3-year bearing,
+2,200,000 ¢/acre establishment, 8,000 lb/acre at 80 ¢/lb) under
+`prompts/plan-prompt/perennial-02-vineyard-grape.md`.
 
-## Persona and scope record
+Re-derived from current source on 2026-12-29. Every claim below is
+`source-verified` unless a row is labelled otherwise. No runtime probe was
+executed (no dispatcher, no `bun test`, no full check chain, no model provider).
 
-- **Fixed seed:** `1` (declared, not probed).
-- **Ruleset:** `realism_v1` (published id in `engine/run-config.ts#...rulesetId`).
-- **Opening scenario:** canonical `standard` opening.
-- **Horizon:** 365 days = 1 crop year (`PERENNIAL_RUN_HORIZON_YEARS = 1`).
-- **Runtime probe:** none. No fixed-seed dispatcher probe was authorized, so all
-  runtime-success claims are withheld. No tests, check chain, CI or live provider
-  were run; no source, test, catalog, config or `lat.md/` file was modified.
+## Overall verdict
 
-## Evidence legend
+**Partially functional.**
 
-- **source-verified** — read from current source/docs in this session.
-- **committed-artifact** — a committed file older than this session (profiles,
-  manifests, prior reports); evidence of what was written, not of today's behavior.
-- **runtime-probed** — a real dispatcher/engine run. **None in this audit.**
-- **historical** — a finding or claim carried from a prior audit/prompt, used only
-  as a lead.
+- **Technical support — partially functional.** Every stage-3 mechanic exists in
+  source with a live caller: catalog exclusion, establishment, training systems,
+  crop load, dormant pruning, the bearing gate, the yield factor, grade
+  thresholds, sale, NAV, removal, alerts and observation. The **in-year**
+  operational loop cannot complete for `grape`: `harvestBlock` returns
+  `NOT_BEARING` for the whole of crop year 0 (`bearingAgeYears = 3`,
+  `PERENNIAL_RUN_HORIZON_YEARS = 1`), so a 365-day run ends at establishment +
+  prune/thin + NAV + removal, never at a fruit sale. That is deliberate horizon
+  honesty, not a bug, and it is disclosed on the block card (`yearsToBearing`,
+  `bearsWithinHorizon`, `paybackBeyondHorizon`) and by `get_perennial_status`.
+- **Economic result — capital / NAV play only.** A `grape` block cannot monetise
+  inside a single 365-day scored run. Bearing-year gross is 640,000 ¢/acre
+  (8,000 lb × 80 ¢) against 2,200,000 ¢/acre establishment, so payback is
+  `ceil(2,200,000 / 640,000) = 4` bearing years; annual prune + thin care is
+  another 54,000 ¢/acre/yr. One seed is not evidence of profitability; this is a
+  break-even-in-year-4+ capital asset, never a diversification play.
 
-Arithmetic derived from source can prove an impossibility (e.g. no in-horizon
-grape sale); it cannot prove that a dispatcher path succeeds.
+### What "Partially functional" does and does not mean
 
-## Verdict
+- The loop is **exposed**, **reachable** and **executed** for establishment,
+  care (prune/thin), NAV and removal, all source-verified from `TOOL_REGISTRY`
+  through handler, engine mutation, persisted state, ledger, observation and
+  invariants.
+- The **effective** bearing-year leg (harvest → lot → grade → sale) exists and is
+  source-verified, but is **unreachable inside the 365-day horizon** for any
+  three-year-bearing crop; it is only exercisable in a horizon of ≥ 3 crop years
+  (`horizonDays` may be up to 3650, `src/farmbench/runner/results.ts:182`).
+- No runtime probe was performed in this pass, so no claim of runtime success is
+  made anywhere in this report.
 
-- **Overall: Partially functional.**
-- **Technical support:** establishment, training-system economics, once-yearly
-  prune/thin, bounded yield factor, grade-based harvest, book-value instant sale
-  and lien-gated removal are implemented and reachable. The three-year bearing
-  gate makes an in-horizon grape sale impossible, and a small set of alert,
-  next-tool, no-op, disclosure and outlet-gate defects remain.
-- **Economic viability:** **not established**. A bearing grape block is a
-  capital/NAV play: no fruit can be sold inside one 365-day run. One seed cannot
-  establish entity profitability; no economic lane was probed.
+## Evidence classes used
 
-## Stage index (section 3)
+| Label | Meaning in this report |
+|---|---|
+| `source-verified` | Read directly from the current `src/` and `lat.md/` tree on 2026-12-29. |
+| `committed-artifact` | A committed test file cited as a dated artefact, not re-run. |
+| `runtime-probed` | **None.** No fixed-seed dispatcher probe was authorised. |
+| `historical` | Prior-cycle context only, never used to establish current status. |
 
-| # | Stage | Result | Document |
-|---|---|---|---|
-| 1 | Identity, catalog exclusion, discovery | fully functional | [stage-01](stage-01-identity-catalog-exclusion-discovery.md) |
-| 2 | Establishment and block creation | fully functional | [stage-02](stage-02-establishment-block-creation.md) |
-| 3 | Training system and crop load | partially functional (paid no-op) | [stage-03](stage-03-training-system-crop-load.md) |
-| 4 | Dormant pruning and annual work | fully functional | [stage-04](stage-04-dormant-pruning-annual-work.md) |
-| 5 | Multi-year maturation and bearing gate | partially functional (horizon) | [stage-05](stage-05-multi-year-maturation-bearing-gate.md) |
-| 6 | Yield factor mechanics | fully functional | [stage-06](stage-06-yield-factor-mechanics.md) |
-| 7 | Harvest and grade | not reachable in 365 days; mechanics source-verified | [stage-07](stage-07-harvest-and-grade.md) |
-| 8 | Sale and outlet gates | partially functional (donation disposal bypass) | [stage-08](stage-08-sale-and-outlet-gates.md) |
-| 9 | NAV, value and removal | fully functional in value flow; label drift | [stage-09](stage-09-nav-value-removal.md) |
-| 10 | Alerts and observation | partially functional (lateness / next-tool) | [stage-10](stage-10-alerts-and-observation.md) |
-| 11 | Failure modes and recovery | partially functional (lien/donation, lean rejections) | [stage-11](stage-11-failure-modes-recovery.md) |
-| 12 | Profit, invariants and repeatability | not verifiable; NAV capital path source-verified | [stage-12](stage-12-profit-invariants-repeatability.md) |
+## Fixed audit frame (recorded, not executed)
 
-[findings-and-fixes.md](findings-and-fixes.md) · [verification.md](verification.md)
+| Knob | Recorded value |
+|---|---|
+| Seed | `scenario-crops-only` (scenario `crops-only-year`) |
+| Ruleset | default realism (1 m spatial, zones/grid on), `difficulty: standard`, `perturbation: none` |
+| Opening scenario | `crops-only-year` (`src/farmbench/runner/scenario-library.ts:79`), two empty annual fields |
+| Horizon | 365 days (`yearIndex` stays 0 for the entire run); multi-year comparison horizon 1095 days (years 0–2) |
+| Grape block | established on a free field, `trainingSystem: open_center`, `cropLoadPct` default `targetCropLoadPct = 70` |
 
-## Entity anchors (source-verified)
+## Report contents
 
-- `src/farmbench/engine/perennial-blocks.ts#PERENNIAL_PROFILES.grape` —
-  chill 700, dormancy 345–60, thin 110–170, bearing 3, biennial 0.07, target
-  load 70, establishment 2,200,000¢/ac, prune 28,000¢/ac, thin 26,000¢/ac,
-  8,000 lb/ac, 80¢/lb.
-- `#perennialBlockFactor` base `0.25 + age/(bearingAgeYears×1.5)`, unpruned
-  ×0.85, overload ×(1−min(0.25,(load−target)×0.005)), biennial ×(1−0.07) on
-  non-advisory/non-skipped history, frost and health terms, noise
-  ×(0.97+noise×0.03), clamp [0.6, 1.2], rounded to 1e−3.
-- `#harvestBlock` → `NOT_BEARING` while `yearIndex − establishedYearIndex + 1 < 3`,
-  `FRUIT-<fieldId>-<year>` lot, grade 0.85/0.7 thresholds.
-- `#sellPerennialFruitLot` → `round(lot.valueCents / lot.quantity)` disclosed
-  price, `revenueCents = lot.valueCents`, `lienSaleGuard`, instant-sale basis.
-- `#removeBlock` → removes `PERENNIAL-<fieldId>`, credits worn structure resale
-  once, records `salvageBasis`, `navBasisCents`, `removalHaircutCents`.
+- [stage-01-identity-catalog-exclusion-discovery.md](stage-01-identity-catalog-exclusion-discovery.md)
+- [stage-02-establishment-block-creation.md](stage-02-establishment-block-creation.md)
+- [stage-03-training-system-crop-load.md](stage-03-training-system-crop-load.md)
+- [stage-04-dormant-pruning-annual-work.md](stage-04-dormant-pruning-annual-work.md)
+- [stage-05-multi-year-maturation-bearing-gate.md](stage-05-multi-year-maturation-bearing-gate.md)
+- [stage-06-yield-factor-mechanics.md](stage-06-yield-factor-mechanics.md)
+- [stage-07-harvest-and-grade.md](stage-07-harvest-and-grade.md)
+- [stage-08-sale-and-outlet-gates.md](stage-08-sale-and-outlet-gates.md)
+- [stage-09-nav-value-removal.md](stage-09-nav-value-removal.md)
+- [stage-10-alerts-and-observation.md](stage-10-alerts-and-observation.md)
+- [stage-11-failure-modes-recovery.md](stage-11-failure-modes-recovery.md)
+- [stage-12-profit-invariants-repeatability.md](stage-12-profit-invariants-repeatability.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [verification.md](verification.md)
+
+## Gate summary (all 12 stages)
+
+| # | Stage | Exposed | Reachable | Executed | Effective | Observable | Settled | Repeatable |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Identity / catalog exclusion | pass | pass | pass | pass | pass | n/a | pass |
+| 2 | Establishment | pass | pass | pass | pass | pass | pass | pass |
+| 3 | Training / crop load | pass | pass | pass | pass | pass | pass | pass |
+| 4 | Dormant pruning | pass | pass | pass | pass | pass | pass | pass |
+| 5 | Bearing gate | pass | **fail (in-year)** | pass | pass | pass | n/a | pass (multi-year) |
+| 6 | Yield factor | pass | pass | pass | pass | pass | pass | pass |
+| 7 | Harvest & grade | pass | **fail (in-year)** | pass | pass | pass | pass | pass (multi-year) |
+| 8 | Sale & outlet gates | partial | **fail (in-year)** | pass | pass | pass | pass | pass (multi-year) |
+| 9 | NAV, value, removal | pass | pass | pass | pass | pass | pass | pass |
+| 10 | Alerts & observation | pass | pass | pass | pass | pass | n/a | pass |
+| 11 | Failure modes | pass | pass | pass | pass | pass | n/a | pass |
+| 12 | Profit / invariants | pass | n/a | pass | **economic only beyond horizon** | pass | pass | pass (multi-year) |
+
+`fail (in-year)` is the documented design outcome for a three-year-bearing crop,
+not a defect: the run horizon is one crop year and the block is honest about it.

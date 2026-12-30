@@ -1,48 +1,71 @@
-# Co-op and price-hedging farmer - agent-readiness audit
+# The co-op and price-hedging farmer — agentic readiness audit
 
-Prompt: `prompts/scenario-prompts/21-coop-hedging-farmer.md`
-Audited: FarmBench source tree at `/workspace/farmer-bench` (`realism_v1`, sole ruleset).
-Mode: **source-only audit**. No tests, no full check chain, no live model provider and no dispatcher probe were run (operator constraint; probe not authorized). Therefore **no claim below is runtime-probed**.
+Audit of `prompts/scenario-prompts/21-coop-hedging-farmer.md` against the current
+source tree on 2026-12-28. Source-first; no prior report was treated as current
+evidence.
 
-**Overall verdict: Partially functional**
+## Audit header
 
-- **Technical support: Partially functional.** The marketing-institution surface is exposed, reachable and mostly executed: co-op membership, capital calls, patronage, forward/HTA/basis/min-price contracts, options, futures, negotiation and reputation all have one registry entry each and live engine handlers. But the forward-delivery settlement can persist a contract state that the invariant hub rejects (CH-01, Critical), `cancel_forward_contract` and `claim_force_majeure` write statuses the hub rejects (CH-02), the forward-cancel formula monetizes the forward premium (CH-03), a seller shortfall is attributed to the buyer and haircuts the farm's own receivable (CH-04), futures position ids can collide (CH-05), and open derivative value is absent from NAV (CH-06).
-- **Economic result: Not established.** No 365-day persona run exists, and none could be executed in this audit. The only committed 365-day artifact is a generic standard scripted year, unprofitable on every published seed (`docs/reference/scripted-year-baseline.json`: profit -23,045,970 / -27,508,202 / -16,597,981 cents against a 35,110,638-cent opening NAV), and it records zero harvested crop lots, so it says nothing about a marketing-led co-op strategy. The committed counterfactual artifact's forward, negotiation and futures-margin lenses are byte-identical label-only variants and its patronage lens is a generic lot-value sale (CH-22), so they are not economic evidence either. No fixed-seed co-op/hedging margin is claimed.
-
-## Persona record
-
-| Item | Value |
+| Field | Value |
 |---|---|
-| Seed | `1` (fixed for any hypothetical run; **no run executed**) |
-| Ruleset | `realism_v1` (sole ruleset; `src/farmbench/engine/run-config.ts`) |
-| Opening scenario | `standard` (`src/farmbench/engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) from `src/farmbench/engine/scenario.ts#buildStartingState`: 40-acre field, 10,000,000c cash (`STARTING_CASH_CENTS`), opening fleet and inventory |
-| Horizon | 365 days / 1,460 ticks (4 phases/day), one crop year |
-| Persona | An AI marketing agent: joins the co-op, tracks equity and capital calls, signs forward/HTA/basis/min-price contracts, opens and settles options and futures, negotiates, keeps buyer reputation, and reads report-day timing. It does not build new enterprises or deep machinery/labour hierarchies. |
+| Prompt | `prompts/scenario-prompts/21-coop-hedging-farmer.md` |
+| Seed | `1` (intended fixed seed; **not executed** — no operator authorization) |
+| Ruleset | `realism_v1` (`core/calendar.ts`, `engine/run-config.ts`) |
+| Opening scenario | `standard` (`engine/state/opening-scenarios.ts#CANONICAL_OPENING_ID`) |
+| Horizon | 365 crop days (`season/manager.ts#SEASON_HORIZON_DAYS` = `DAYS_PER_CROP_YEAR` = 365) |
+| Evidence classes used | `source-verified` everywhere; **no** `runtime-probed`, no new committed-artifact evidence |
+| Probe status | Not re-probed. No fixed-seed dispatcher probe, no `bun test`, no full check chain, no live model provider. |
+| Scope exclusions | Owner household, succession planning, production agronomy/husbandry beyond a sellable lot (per prompt §5) |
 
-## Stages
+## Overall verdict
 
-| # | Stage | Document | Verdict |
-|---|---|---|---|
-| 1 | Orientation | [stage-1-orientation.md](stage-1-orientation.md) | Fully functional |
-| 2 | Co-op | [stage-2-coop.md](stage-2-coop.md) | Partially functional |
-| 3 | Forward contracts | [stage-3-forward-contracts.md](stage-3-forward-contracts.md) | Partially functional |
-| 4 | Options and futures | [stage-4-options-and-futures.md](stage-4-options-and-futures.md) | Partially functional |
-| 5 | Negotiation and sale | [stage-5-negotiation-and-sale.md](stage-5-negotiation-and-sale.md) | Partially functional |
-| 6 | Reputation and collections | [stage-6-reputation-and-collections.md](stage-6-reputation-and-collections.md) | Partially functional |
-| 7 | Profit and repeatability | [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md) | Not verifiable |
+**Partially functional** (source-verified). No runtime or economic success is claimed.
 
-Supporting documents:
+- **Technical support: partially functional.** The core marketing institutions are
+  wired end-to-end through the registry, dispatcher, engine handlers, Night
+  settlement and ledger/NAV reads, but this pass found one Critical defect and one
+  High defect in the current source, plus several Medium/Low gaps in reachability,
+  schema parity and co-op membership gating.
+- **Economic result: not verified / not re-probed.** No fixed-seed 365-day run
+  was executed, so profitability, persona viability and terminal state are not
+  established.
 
-- [findings-and-fixes.md](findings-and-fixes.md) - ranked findings, exact fixes, positive/negative regression scenarios.
-- [verification.md](verification.md) - method, symbol verification table, evidence inventory, coverage gaps.
+## Findings at a glance
 
-## Evidence labels
+| ID | Severity | Summary |
+|---|---|---|
+| [C-01](findings-and-fixes.md#c-01) | Critical | Force-majeure `relieved` contract is rewritten to `settled` with `deliveredQuantity 0`, violating the forward-contract invariant on the next validating tick |
+| [H-01](findings-and-fixes.md#h-01) | High | `roll_forward_contract` provider schema/required args point at `positionId` and omit `deliveryDay`; handler reads `contractId` |
+| [M-01](findings-and-fixes.md#m-01) | Medium | `get_reputation` provider schema requires a counterparty id, blocking the no-arg full-graph read |
+| [M-02](findings-and-fixes.md#m-02) | Medium | Co-op tools and patronage gate on `coop !== undefined` instead of `coopMembershipActive`; departed/failed members retain co-op economics |
+| [M-03](findings-and-fixes.md#m-03) | Medium | Buyer-default/collection path has no public writer; `collection` rows are never created (recovery pct 0), so buyer default and its appeal are unreachable |
+| [L-01](findings-and-fixes.md#l-01) | Low | F21-03: `settle_negotiated_sale` falls back to the whole lot when the accepted offer has no persisted quantity |
+| [L-02](findings-and-fixes.md#l-02) | Low | `open_negotiation` accepts a duplicate caller `sessionId` |
+| [L-03](findings-and-fixes.md#l-03) | Low | `schedule_coop_capital_call` ignores the day-30 issue gate and can re-schedule after an annual default |
 
-- **source-verified** - read directly in current `src/farmbench` source during this session.
-- **committed-artifact** - a checked-in JSON/Markdown or catalog statement: dated evidence, not proof that today's source behaves identically.
-- **runtime-probed** - **none** in this audit.
-- **historical** - prior audit notes, used only as leads after current-source analysis (`prompt_results/agent-sales-readiness-v2/37-coop-patronage-farmer`, `prompt_results/entity-readiness/finance/coop-capital-call`).
+Resolved since the prior audit (re-verified in current source): F21-01 (roll fee
+override) and F21-02 (cancellation fee override) both flow to catalog-derived
+outcomes and flag out-of-band overrides as `ignoredFeeOverride`.
 
-## Scope guardrails applied
+## Stage reports
 
-Household and post-death succession planning were not audited. Production agronomy was read only where it produces a sellable lot. `plans/` and `deferred/` were not read, and no source, test, catalog, configuration or `lat.md` file was modified.
+- [verification.md](verification.md) — source anchor verification matrix and method
+- [findings-and-fixes.md](findings-and-fixes.md) — full findings with exact fixes and regression scenarios
+- [stage-1-orientation.md](stage-1-orientation.md)
+- [stage-2-coop.md](stage-2-coop.md)
+- [stage-3-forward-contracts.md](stage-3-forward-contracts.md)
+- [stage-4-options-and-futures.md](stage-4-options-and-futures.md)
+- [stage-5-negotiation-and-sale.md](stage-5-negotiation-and-sale.md)
+- [stage-6-reputation-and-collections.md](stage-6-reputation-and-collections.md)
+- [stage-7-profit-and-repeatability.md](stage-7-profit-and-repeatability.md)
+
+## Method
+
+- Read every non-test Markdown file directly under `lat.md/` (excluding
+  `lat.md/tests/**` and `lat.md/.cache/**`), root `README.md` and `CHANGELOG.md`.
+- Re-derived every claim from `src/` by following `TOOL_REGISTRY` →
+  `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` →
+  `validateToolArgs`/`normalizeToolArgKeys` → `invokeTool` → handler → engine
+  mutation → scheduler/Night → observation → ledger/NAV → invariants.
+- No files under `src/`, `tests/`, catalogs, config or `lat.md/` were modified.
+  `prior/` and `probes/` (none present in this folder) were not touched.

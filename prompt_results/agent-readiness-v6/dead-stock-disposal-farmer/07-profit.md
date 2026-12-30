@@ -1,32 +1,71 @@
-# Stage 7 — Profit: prompt vs late vs compost vs renderer vs buried vs neglected
+# 07 — Profit
 
-**Stage verdict: Partially verifiable.** Source arithmetic establishes that prompt disposal is strictly cheaper than neglect and that compost is cheaper than rendering when a fresh bedding pile exists. It cannot establish that the persona is profitable in a 365-day run: no fixed-seed dispatcher probe was run, and the cheapest method is not selectable through the primary tool's advertised schema.
+Compare prompt, late, compost, renderer, buried, and neglected disposal
+through charges, disease, standing, cash, and NAV.
 
-## Evidence matrix
+Evidence class: **source-verified** for all prices and formulas. **Not
+runtime-probed**; no fixed-seed 365-day run was executed, so no persona
+profitability claim is made. This is a source-arithmetic comparison, not a
+measured economic result.
 
-| Path | Source-derived cash/risk effect | Label |
-|---|---|---|
-| Prompt compost (`husbandry_task task=dispose`, method `compost`) | 2,500c care + 1,500c compost = **4,000c**; requires a `bedding` task within 30 days (`COMPOST_COLD` otherwise); compounding clock cleared | source-verified `animal-care.ts:586-603,715-743` |
-| Prompt render (`husbandry_task`, default) | 2,500c + 5,000c = **7,500c**; clock cleared; dead rows retired | source-verified `animal-care.ts:677-752,775-789` |
-| Late dispose | 7,500/4,000c + **15,000c** fine + **−2** health; clock cleared but fine already posted | source-verified `animal-care.ts:753-770`; `livestock-husbandry.ts#disposalClock:1492-1499` |
-| Predation `render`/`compost`/`bury` | 1,800 / 400 / 600c via `veterinary`; requires `predation` registration; disease factor 0.75/0.85/1; duty recorded; **dead rows not retired** | source-verified `predation.ts#DISPOSAL_METHODS:138-167,#chooseDisposalMethod:746-779` |
-| Neglected (outstanding past 1–3 days) | 1,500×1.5^late c/night capped 30,000c, neighbour complaint each night, outbreak roll `min(0.25,0.03×late)` seeding `enteric`, `DISPOSAL_COMPOUND` notice | source-verified `livestock-husbandry.ts#advanceDisposalCompounding:1658-1772` |
-| Waste-inspection dead-stock duty | 22,000c `dead_stock` duty charged by the finance Night path, but only when a `waste` seam exists | source-verified `waste-system.ts:114,679-755,491-492` |
-| Deadstock sale | refused with registered `DEADSTOCK_NOT_SALEABLE`, zero cash at every outlet behind `livestockSaleGate` | source-verified `livestock-sale-gate.ts:668-685` |
-| NAV/ledger | All charges are balanced postings; `finance.cashCents` re-derived from ledger; NAV reads cash | source-verified `ledger.ts#postLedgerEntry,#payOrAccrue`; `scoring.ts:839` |
+## Charge ladder (per carcass / per herd unless stated)
 
-## Complete trace
+| Path | Immediate charge | Late fine | Night charge | Standing | Disease | Source |
+|---|---|---|---|---|---|---|
+| Prompt `husbandry_task` render | 2 500 (care spec) + 5 000 (render) = **7 500** (+ crew wage) | 0 | 0 | 0 | 0 | `animal-care.ts` dispose branch; `care.ts#CARE_TASK_SPECS` |
+| Prompt `husbandry_task` compost | 2 500 + 1 500 = **4 000** (needs bedding ≤30 d) | 0 | 0 | 0 | 0 | same |
+| Prompt `manage_predation` render | **1 800** | 0 | 0 | 0 | 0 | `predation.ts#DISPOSAL_METHODS` |
+| Prompt `manage_predation` compost | **400** | 0 | 0 | 0 | 0 | same |
+| Prompt `manage_predation` bury | **600** | 0 | 0 | 0 | 0 | same |
+| Late `husbandry_task` render | 7 500 + **15 000** = 22 500, `-2` health | included | 0 (clock cleared) | 0 | 0 | `LATE_DISPOSAL_FINE_CENTS` |
+| Late `manage_predation` render | **1 800** | **none** | 0 | 0 | 0 | `chooseDisposalMethod` has no late check |
+| Neglected (1 night late) | 0 | — | 2 250 (`1 500 × 1.5`) | `-12` | 3% chance enteric | `disposalCompoundCharge` |
+| Neglected (3 nights late) | 0 | — | 5 063 | `-36` (3 × 12) | 9% | same |
+| Neglected (7 nights late) | 0 | — | 25 629 | `-84` | 21% | same |
+| Neglected (9+ nights late) | 0 | — | 30 000 (cap) / night | −12 / night | 25% cap | same |
+| Waste inspection hit (`dead_stock` sampled) | 22 000 `chargeWasteDuty` + spill liability duplication | — | — | message only (not applied) | — | `waste-system.ts` |
+| Deadstock sale refusal | **0 revenue** until dead rows cleared (`husbandry_task` only) | — | — | — | — | `livestock-sale-gate.ts` |
 
-- **Public tools.** `husbandry_task task=dispose` and `manage_predation action=dispose` are the only disposal mutators; `get_observation`/`get_herd_status` are the read side; all sale outlets are gated.
-- **Registration/availability.** `animal-care.ts#animalCareEntries` (order 90), `predation.ts#predationToolEntries` (order 95.4); `availableToolsForState` gates husbandry on livestock presence, predation on nothing.
-- **Engine mutation.** Charges, dead-row removal, disease seeding, complaints, notices, movement keys as detailed in Stages 2–6.
-- **Scheduler/Night caller.** Compounding at finance slot 14; waste duties at scheduler slot 4 and finance slot 14; predation kills at scheduler slot 4 via `runNightDomainPasses`.
-- **Persisted state/invariants.** `disposalCompoundedMovementIds`, ledger once keys, `programsState.applications` stamps, `herd.care`, `herd.individuals`, `herd.predation`; `assertLedgerBalanced`, `assertStateInvariants`, `assertPredationState`, `assertWasteState`.
-- **Observation/alert.** `disposalCompoundingPreview.wouldBeChargeCents` and `entericPressure`, `sales.disposal`, `DEAD_STOCK_OVERDUE`, `DISPOSAL_COMPOUND`, `WASTE_INSPECTION`.
-- **Ledger/NAV.** Balanced `fines`/`utilities`/`veterinary`/`losses` debits against `cash` (or `accounts_payable`); NAV reads settled cash once.
-- **Exact symbols.** `animal-care.ts:586-603,677-790`; `predation.ts:138-167,746-779`; `livestock-husbandry.ts:1515-1528,1631-1648,1658-1772`; `waste-system.ts:107-119,679-755`; `livestock-sale-gate.ts:668-685`; `ledger.ts:373-414`; `scoring.ts:839`.
+## Source-derived ordering
 
-## Economic verdict
+1. **Cheapest compliant disposal:** `manage_predation` compost (400) < bury
+   (600) < render (1 800) < `husbandry_task` compost (4 000) < `husbandry_task`
+   render (7 500). The `manage_predation` path also has weaker enforcement
+   (no late fine).
+2. **Neglect dominates by a wide margin:** the first stale night (2 250) already
+   exceeds the `manage_predation` render fee (1 800), and the standing loss
+   accumulates each night. There is no path where neglect is cheaper than
+   prompt disposal under the published table.
+3. **Un-disposed stock blocks revenue:** with `livestockDetail = individual`
+   (`realism_v1` default), dead rows block live sale until a `husbandry_task`
+   disposal is recorded; `manage_predation action=dispose` alone does not clear
+   the block (F4), so a "cheap" predation-path disposal can cost a second
+   disposal fee or a stalled sale.
+4. **The two free-risk effects distort the comparison:** setting the standing
+   method (`chooseDisposalMethod`, 0 c with no carcass) permanently lowers
+   predation probability by up to 15% and lowers the disease multiplier when
+   hygiene is above neutral (F5). That makes the "method choice" partly a
+   one-off setting rather than a per-carcass decision.
+5. **Cross-supplier fees:** an `advanceWasteNightTick` inspection can charge
+   22 000 for `dead_stock` in addition to the compounding charge, and the
+   automation inspection can charge the full spill liability again (F3).
 
-1. **Technical support:** the persona's core economic loop — pay a disposal fee, clear the clock, avoid compounding — is live and settles through the ledger. It is **not** fully supported because method choice on the primary path is hidden (DS-05), the cheapest predation methods require an opt-in seam that also leaves the sale gate blocked (DS-11), and inspection accounting is duplicated/ambiguous (DS-04).
-2. **Economic viability:** source arithmetic gives a strict ordering `compost (4,000c) < render (7,500c) < late (≥19,000c) << neglected (up to 30,000c/night + disease)`. That proves a disciplined disposer avoids avoidable charges, but **generic reference profitability and seed-1 profitability are not evidence for this persona**: no 365-day run or reference artifact specific to prompt disposal was executed or re-probed in this audit. Profitability is therefore **not verifiable** here.
+## Technical support vs economic result
+
+- **Technical support:** partially functional. The disposal loop is live in
+  source (registered, phase-gated, executed, persisted, settled, invariant-checked).
+- **Economic result:** **not verifiable** from source. The charge ladder is
+  internally consistent in sign (prompt < late < neglected), but no fixed-seed
+  365-day run was executed; persona profitability is not established.
+
+## Risks to the persona's edge
+
+- A 365-day manager will record feed/water daily; after ~20 care records the
+  `dispose` record is evicted (F1), which re-prices already-disposed stock as
+  neglected from that point on. In a season, this can dominate the disposal
+  budget.
+- Any carcass backlog is under-priced because of F2 (`Math.max`), so the
+  apparent economics of "wait" may look better than the real obligation is.
+- The `waste` seam's absence means an untouched farm gets no inspection and no
+  duty fees; a manager who never calls `collect_waste` avoids the entire waste
+  compliance cost by accident (F12).

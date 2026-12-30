@@ -1,0 +1,181 @@
+{
+  "seed": "1",
+  "dailyWeatherDay1": {
+    "tMinC": -1.8,
+    "tMaxC": 9.6,
+    "precipMm": 2.2,
+    "relativeHumidityPct": 82.7
+  },
+  "year": {
+    "rhMin": {
+      "day": 143,
+      "value": 36.8
+    },
+    "rhMax": {
+      "day": 276,
+      "value": 84.8
+    },
+    "rhMean": 63.9,
+    "rhDistinctValues": 222,
+    "rainyDays": 89,
+    "daysWhereRunDayRhDiffersFromDailyWeather": 5,
+    "meanTempC": 12.4,
+    "equilibriumMin": {
+      "day": 143,
+      "value": 10.389999999999999
+    },
+    "equilibriumMax": {
+      "day": 276,
+      "value": 19.686
+    },
+    "equilibriumMean": 15.7,
+    "wetLotAfter24h": {
+      "min": 11.3,
+      "max": 19.7,
+      "spreadPoints": 8.5
+    },
+    "dryLotAfter24h": {
+      "min": 10.5,
+      "max": 19
+    }
+  },
+  "monthly": {
+    "1": {
+      "rhMean": 67,
+      "eqMean": 16.3
+    },
+    "2": {
+      "rhMean": 67,
+      "eqMean": 16.2
+    },
+    "3": {
+      "rhMean": 64,
+      "eqMean": 15.6
+    },
+    "4": {
+      "rhMean": 60.2,
+      "eqMean": 14.8
+    },
+    "5": {
+      "rhMean": 54.8,
+      "eqMean": 13.7
+    },
+    "6": {
+      "rhMean": 58.9,
+      "eqMean": 14.5
+    },
+    "7": {
+      "rhMean": 62.2,
+      "eqMean": 15.2
+    },
+    "8": {
+      "rhMean": 64.3,
+      "eqMean": 15.7
+    },
+    "9": {
+      "rhMean": 64.7,
+      "eqMean": 15.9
+    },
+    "10": {
+      "rhMean": 67.9,
+      "eqMean": 16.6
+    },
+    "11": {
+      "rhMean": 69.4,
+      "eqMean": 17
+    },
+    "12": {
+      "rhMean": 66.8,
+      "eqMean": 16.4
+    }
+  },
+  "observation": {
+    "code": "OK",
+    "weather": {
+      "tMinC": -1.3,
+      "tMaxC": 11.6,
+      "relativeHumidityPct": 80.9
+    },
+    "topLevelKeys": [
+      "yearIndex",
+      "day",
+      "phase",
+      "tick",
+      "date",
+      "cashCents",
+      "opportunities",
+      "sales",
+      "welfareCertification",
+      "domains",
+      "capabilities",
+      "systems",
+      "capacity",
+      "allowExternalLabor",
+      "crewHired",
+      "crewHint",
+      "fieldCount",
+      "workOrderCount",
+      "noticeCount",
+      "notices",
+      "storage",
+      "workOrderIds",
+      "cashFlow",
+      "pendingInputs",
+      "finance",
+      "fields",
+      "herds",
+      "poultryNextActions",
+      "speciesChoreView",
+      "perennialPayback",
+      "reputation",
+      "regulatorStanding",
+      "marketReport",
+      "diversified",
+      "v6",
+      "catalogues",
+      "wildlife",
+      "weather",
+      "climate",
+      "infrastructure",
+      "externalities",
+      "contractor",
+      "readiness",
+      "foremanAllowlist",
+      "foremanBlockedOperations",
+      "taskKindMinSkill",
+      "owner",
+      "tax",
+      "labourComplianceView",
+      "labourReserveView",
+      "workOrders",
+      "alerts",
+      "deadlines",
+      "settlementBasis",
+      "advisoryProjection",
+      "activity",
+      "stateHash",
+      "navBasis",
+      "evidenceStatusSummary",
+      "rumours"
+    ]
+  },
+  "storageStatus": {
+    "code": "OK",
+    "airTemperatureC": 5.1499999999999995,
+    "relativeHumidityPct": 80.9,
+    "equilibriumMoisturePct": 18.859,
+    "dataKeys": [
+      "airTemperatureC",
+      "relativeHumidityPct",
+      "airSource",
+      "equilibriumMoisturePct",
+      "mycotoxinSampleGradeThreshold",
+      "provisionalGrainTemperatureC",
+      "grainTemperatureBasis",
+      "lots",
+      "intakeRules",
+      "rootLots",
+      "flowerLots"
+    ]
+  }
+}

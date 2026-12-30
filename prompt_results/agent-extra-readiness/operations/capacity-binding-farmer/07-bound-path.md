@@ -1,47 +1,65 @@
-# Stage 7 — Bound path: is seed deducted exactly once at the right moment?
+# 07 Bound path
 
-**Verdict: WORKS for "exactly once at binding"; BROKEN for cancellation (seed is stranded).**
+**Question:** does an activated order deduct seed exactly once at the right moment?
 
-## Works
+**Contracts:** `lat.md/scheduler.md#Work orders` / `#Scheduling loop`
+(`runScheduler` consumes matching seed and posts its expense exactly once when a
+queued order first binds), `lat.md/tool-domains.md#Work-order tools`.
 
-Two distinct consumers, both reachable and once-only:
+## What works
 
-1. **At tool binding.** `createPlantingWorkOrder` calls `maybeActivateCropWorkOrder(...,
-   requireRunnable: true)` and, only if `isBoundWorkOrder(result)` (`active`/`reserved`), calls
-   `consumeSeedInventoryForPlantOrder` (`registry-work-order-planting.ts:1661-1682`), posts the
-   seed expense (`:1717-1726`) and stamps `effectData.seedSettled = true` via
-   `markPlantingSeedSettled` (`:226-241`, `:1704-1716`, `:1734-1736`).
-2. **At scheduler binding.** For orders still unsettled, `runScheduler` reserves and activates the
-   order (`scheduler/index.ts:1416-1417`) **before** consuming seed (`:1441-1503`), so a capacity
-   shortfall (`:1378-1403`) or seed shortage (`:1465-1475`) leaves the order queued with no charge.
-   It stamps `seedSettled: true` on the dispatched order (`:1500-1503`).
+- Seed settlement happens at **binding**, not at creation and not at
+  completion. Two bind sites exist and both charge once:
+  1. **Immediate bind** in `createPlantingWorkOrder`
+     (`src/farmbench/tools/registry-work-order-planting.ts:1731`): after
+     `maybeActivateCropWorkOrder` returns `OK` with status `active`/`reserved`,
+     `consumeSeedInventoryForPlantOrder` removes the matching lot quantity and
+     `postPlantingSeedExpense` posts a balanced entry (debit `seed`, credit
+     `inventory` when the seed came from a lot).
+  2. **Queue promotion** in `runScheduler`
+     (`src/farmbench/engine/scheduler/index.ts:1465-1530`): after
+     `reserveWorkOrder` + `activateWorkOrder`, the
+     `seedSettlementRequired === true && seedSettled !== true` guard consumes
+     the seed, posts `Crop seed use <crop> (work order <id>)`, and stamps
+     `seedSettled: true`.
+- Idempotency: `consumeSeedInventoryForPlantOrder` refuses a second consume for
+  the same `workOrderId` via
+  `state.extendedSystems.inputMarketSeedConsumption.workOrderIds`
+  (`src/farmbench/engine/input-market.ts:1490-1530`); the observation exposes
+  `seedSettled` per work order (`observe-views.ts` ~7355).
+- A shortage at binding leaves the order queued (never partially charged) and
+  reports `order_input` recovery (`scheduler/index.ts` ~1480).
 
-`src/farmbench/engine/input-market.ts#consumeSeedInventoryForPlantOrder` (`:1489-1548`) is
-idempotent per work-order id: `inputMarketSeedConsumption.workOrderIds` (`:1495-1506`, `:1534-1536`)
-returns `ALREADY_CONSUMED` on a second call, so the two paths above cannot double-charge.
+## Evidence from the seed-1 probe
 
-## Broken / missing for an AI agent — the stranded-seed seam
+`probes/probe-binding-seed.seed1.ts`:
 
-`src/farmbench/engine/scheduler/work-orders.ts#cancelWorkOrder` (`:865-874`) only calls
-`withReleasedBindings` — it sets `status: 'cancelled'` and clears machine/operator. It does **not**:
-- restore the consumed seed lot quantity/value (no reversal of `consumeSeedInventoryForPlantOrder`);
-- post a reversing ledger entry for the `seed`/`cash` or `seed`/`inventory` pair
-  (`scheduler/index.ts:1484-1495`, `registry-work-order-planting.ts:1717-1726`);
-- remove the id from `inputMarketSeedConsumption.workOrderIds`, which the invariant hub keeps
-  append-only (`state/invariants-extra.ts:2758-2764`).
+- Scenario B: after `configure_machine`, `plant_field` bound
+  `row_crop_tractor_150` + `W-owner` (`status: active`); seed inventory went
+  3600 → 0; `seedSettled: true`; postings were
+  `["Order input seed-barley", "Crop seed expense barley (zones Z-01,Z-02)"]`.
+- Scenario C: queue promotion consumed exactly 3600 once
+  (`seedConsumedOnce: true`) and posted one `Crop seed use` entry.
 
-`ALLOWED.active` includes `'cancelled'` (`work-orders.ts:566-574`), and the public tool
-`registry/scheduler.ts#cancel_work_order` (`:500-546`) calls `cancelWorkOrder` directly, only
-restoring transplant batches (`restoreTransplantBatchAfterAbandonedPlanting`, `:534`) — never seed.
-The Night auto-cancel paths also call it (`scheduler/index.ts:2360` stale paused, `:2412` overdue;
-`carry-over.ts:757`). **Result:** a bound plant order cancelled before any field effect lands
-leaves seed gone and cash/inventory debited; replanting the field charges a second lot. This is the
-suspected seam in the audit prompt, confirmed.
+## What is broken or missing
 
-## Fix
+- **F1 — cancelling a bound order strands the seed.** Scenario B cancels the
+  freshly bound order (`progressPct: 0`, no field effect yet):
+  `cancel_work_order` returns `OK`/`cancelled`, but seed inventory stays at 0
+  and the `Crop seed expense` posting stays in the ledger
+  (`seedReversedOnCancel: false`). The cancel handler
+  (`src/farmbench/tools/registry/scheduler.ts:507`) only calls `cancelWorkOrder`
+  (`src/farmbench/engine/scheduler/work-orders.ts:901`) and
+  `restoreTransplantBatchAfterAbandonedPlanting`; neither restores the lot nor
+  reverses the ledger entry. The same is true for the auto-cancel paths
+  (`scheduler/index.ts` ~2377, ~2425; `carry-over.ts` ~777; `automation.ts`
+  ~645).
+- The ledger reversal also has to clear the `workOrderId` from
+  `inputMarketSeedConsumption.workOrderIds`, otherwise a re-plant of the same
+  order cannot re-consume.
 
-Persist the consumed lot ids/value on the order (`effectData.seedConsumption`), and on
-`cancelWorkOrder`/`failWorkOrder` (or a dedicated refund helper called by all three cancel call
-sites) restore inventory and post a keyed reversing entry
-(`postOnceKeyedLedgerEntry`, key `seed:plant:<orderId>`), removing the id from
-`inputMarketSeedConsumption.workOrderIds`. Add a create→bind→cancel→replant inventory test.
+## Verdict
+
+**Works for at-bind single deduction; fails the cancel-before-effect reversal
+seam (F1).** `source-verified`, `runtime-probed`.
+

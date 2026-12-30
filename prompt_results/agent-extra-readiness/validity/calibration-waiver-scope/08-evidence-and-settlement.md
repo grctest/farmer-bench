@@ -1,81 +1,49 @@
-# Stage 8 — Evidence and settlement (re-audit)
+# 08 — Evidence and settlement
 
-Question: does a fixed-seed 365-day year produce observable evidence that
-waivers respect scope, or is the review advisory?
-
-**Runtime not re-probed (operator constraint).** The answer is derived from a
-static import/consumer trace; no season was simulated.
-
-## What the docs promise
-
-`lat.md/validity.md` and `lat.md/validity-evidence.md` describe V8 as one of the
-publication gates fed by typed evidence, with calibration evidence assembled by
-`#parseCalibrationEvidence`. `lat.md/scripts-and-tooling.md` (line 63) says
-`--evidence-out` writes V8 metrics for the validity collector.
-
-## Static trace (current source)
-
-1. A 365-day season is driven by
-   `src/farmbench/season/orchestration.ts#orchestrateSeason` →
-   `src/farmbench/season/attempt.ts#executeAttempt` →
-   `src/farmbench/providers/session.ts#runProviderDay`, or in the CLI by
-   `src/farmbench/cli/commands/run.ts#runRunCommand` (`--years 1`,
-   `--driver scripted_farm_year`) and `smoke --seed 1`.
-2. Nothing on that path imports `src/farmbench/validity/calibration.ts`. A fresh
-   grep for `CALIBRATION_BANDS|CALIBRATION_DEVIATION_REVIEWS|deviationReviewFor`
-   over `src/` found consumers only in `validity/` (calibration.ts, gates.ts,
-   catalog-provenance.ts), `public/ops-validity.ts` (blocker re-export),
-   `runner/lifecycle-drivers.ts` (`DRIVER_CALIBRATION_BANDS`, a different
-   concept) and `api-manifest.json`. `CALIBRATION_DEVIATION_REVIEWS` is a module
-   constant, not a `FarmState` field; no tick system, tool, ledger posting or
-   settlement helper reads it.
-3. The only producer of V8 metrics is `scripts/calibration-report.ts`, which
-   evaluates static observations (stage 2) and writes
-   `dist/calibration-evidence.json` (calibration-report.ts:1387–1407).
-4. `scripts/validity-gates.ts` consumes it into V8 and the publication gate
-   (validity-gates.ts:611–624, 668–678, 684–687).
-5. `src/farmbench/validity/publish-gate.ts#evaluatePublicationGate` surfaces
-   `calibrationBlockers` on the result (publish-gate.ts:117, 140–143) but the
-   `allowed` decision (lines 98–102) does not read them (F9).
+**Loop stage:** does a fixed-seed 365-day year produce observable evidence that waivers respect scope, or is the review advisory?
 
 ## Answer
 
-**No.** A fixed-seed 365-day year produces no calibration-band evidence at all.
-The season exercises `DRIVER_BANDS` through the nightly harness
-(`src/farmbench/validity/nightly-harness.ts:326` →
-`src/farmbench/runner/lifecycle-drivers.ts#driverWithinBand`,
-lifecycle-drivers.ts:437–461) and produces NAV/score evidence for rankability,
-but no `#CALIBRATION_BANDS` result and no review consultation. Within the
-benchmark's release machinery the review is a live, scope-checked input to the
-calibration report; within the farm's 365-day loop it is entirely out of reach,
-i.e. advisory-to-invisible. The V8 seam that consumes it trusts a boolean rather
-than the review (F1).
+**No — the fixed-seed year produces no waiver-scope evidence.** The waiver decision is a release-time gate over a static operator evidence file; it is not part of the 365-day simulation, and nothing in a run's score, archive or observation records a deviation review.
 
-## What works
+## Release path (live, source-verified)
 
-- Season evidence is strong for its own purpose: sealed manifests, rankability,
-  archives, NAV bases (`lat.md/scoring.md`).
-- The calibration report is a fail-closed release gate with a real exit code.
+`scripts/release.ts#RELEASE_COMMANDS`:
 
-## What is broken or missing for an AI agent
+1. `bun run calibration:report -- --report-only --evidence-out dist/calibration-evidence.json`
+   → `scripts/calibration-report.ts:1511` writes `v8.metrics` (with `observed`, `unit`, `disposition`, `waived`, `sourceId`, `asOf`, `decision`, `expiresOn`) plus accepted/rejected lists.
+2. `bun run validity:gates -- --collect --base … --calibration-evidence dist/calibration-evidence.json …`
+   → `scripts/validity-gates.ts:627` parses the artifact; `evaluateValidityGates` runs V8.
+3. `bun run farmbench publish --evidence …`
+   → refuses unless V8 and all other gates pass.
 
-- No season-derived calibration metric exists in production (F2).
-- No review state is persisted, observed or settled anywhere in the loop (F3).
-- V8 cannot verify the review at consumption time (F1).
+So the scope check is enforced and observable at release (the artifact is produced and the gate re-derives it), but it does not settle any farm action.
 
-## How to fix
+## Fixed-seed season probe
 
-Wire the run-derived sweep into the calibration report (F2), persist/observe the
-band-review state if the loop is supposed to see it (F3), and add the V8
-calibration verifier (F1). If the review is deliberately release-only, record
-that in `lat.md/validity.md` so "advisory to the season" is an explicit design
-statement rather than an unexplained gap. See **F1, F2, F3** in
-`findings-and-fixes.md`.
+`bun run farmbench run --seed 1 --driver noop_loop --years 1 --execution-path dispatcher`:
 
-## Stage verdict
+- completed in 29m26s, 1304 steps
+- `finalHash: 3ccd631dac95a3d7ab70de36f559d852aeb12a7a1b323965fc6c840bc2130d2d`
+- `navCents: 4,249,496`
+- result contains no calibration/waiver fields.
 
-| Check | Result |
-| --- | --- |
-| Exposed | No |
-| Reachable | Only in the release pipeline, not in a season |
-| Functional | Release artifact yes; no settlement or season effect |
+Filename for the probe output: `/tmp/season-seed1b.log`.
+
+The committed reference year (`docs/reference/scripted-year-baseline.json`, `scripted_farm_year`, seed 1) records a completed 365-day dispatcher year: `terminalNavCents 12,064,668`, `profitCents −23,045,970`, `harvestedCropLots 0`. It also carries no calibration/waiver evidence.
+
+## What this means for the lens
+
+- The "review is advisory" hypothesis is **false** at the release gate: a bad waiver blocks V8 and the publication gate.
+- The "the season produces evidence that waivers respect scope" hypothesis is **false**: there is no run→calibration link at all. A full year tells you nothing about waiver scope.
+- The farmer persona cannot observe or influence this loop.
+
+## Evidence
+
+- `source-verified`: `scripts/release.ts` `RELEASE_COMMANDS`; `scripts/calibration-report.ts:1511`; `scripts/validity-gates.ts:627`; `docs/reference/scripted-year-baseline.json`.
+- `runtime-probed`: 365-day `--seed 1` CLI run; smoke run (`bun run farmbench smoke --seed 1`, 4 ticks).
+- `season-probed`: 1304 dispatcher steps, completed.
+
+## Fix
+
+If the benchmark is expected to make the link agent-visible, add run-calibration evidence collection and an observation field; otherwise document the release-only contract so this prompt's season expectation is not repeated. See `findings-and-fixes.md#F-03`.

@@ -1,0 +1,125 @@
+{
+  "seed": "1",
+  "allocation": {
+    "entryBeforeFirstTick": false,
+    "entryAfterDay": true,
+    "layerCount": 18,
+    "layerLength": 161800,
+    "gridCells": 161800,
+    "gridChunks": 52,
+    "layerBytes": 11649600
+  },
+  "tickCadence": {
+    "GRID_TICKS_PER_YEAR": 1460,
+    "TICKS_PER_CROP_YEAR": 1460,
+    "PHASES_PER_DAY": 4,
+    "DAYS_PER_CROP_YEAR": 365,
+    "constantMatches1460": true,
+    "gridTickEnabled": true,
+    "ticksAfterOneDay": 5,
+    "checksumBefore": "811c9dc5",
+    "checksumAfterDay": "c0730ab2",
+    "checksumChanged": true,
+    "checksumReplayMatches": true,
+    "tickedPhases": [
+      "morning",
+      "afternoon",
+      "night",
+      "morning"
+    ],
+    "perPhase": [
+      {
+        "step": 0,
+        "code": "OK",
+        "clockBefore": {
+          "day": 1,
+          "phase": "morning",
+          "ticks": 0
+        },
+        "clockAfter": {
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "tickedPhase": "morning",
+        "dirtyBefore": 52,
+        "dirtyClosed": 0,
+        "liveChecksum": "b657016d",
+        "entryChecksum": "6764c273",
+        "lastNightClosed": null
+      },
+      {
+        "step": 1,
+        "code": "OK",
+        "clockBefore": {
+          "day": 1,
+          "phase": "afternoon",
+          "ticks": 1
+        },
+        "clockAfter": {
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        },
+        "tickedPhase": "afternoon",
+        "dirtyBefore": 52,
+        "dirtyClosed": 0,
+        "liveChecksum": "162aaada",
+        "entryChecksum": "6764c273",
+        "lastNightClosed": null
+      },
+      {
+        "step": 2,
+        "code": "OK",
+        "clockBefore": {
+          "day": 1,
+          "phase": "evening",
+          "ticks": 2
+        },
+        "clockAfter": {
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "tickedPhase": "night",
+        "dirtyBefore": 52,
+        "dirtyClosed": 0,
+        "liveChecksum": "c0730ab2",
+        "entryChecksum": "6764c273",
+        "lastNightClosed": null
+      },
+      {
+        "step": 3,
+        "code": "OK",
+        "clockBefore": {
+          "day": 2,
+          "phase": "morning",
+          "ticks": 4
+        },
+        "clockAfter": {
+          "day": 2,
+          "phase": "afternoon",
+          "ticks": 5
+        },
+        "tickedPhase": "morning",
+        "dirtyBefore": 0,
+        "dirtyClosed": 0,
+        "liveChecksum": "c0730ab2",
+        "entryChecksum": "6764c273",
+        "lastNightClosed": null
+      }
+    ]
+  },
+  "addressing": {
+    "CHUNK_CELLS": 64,
+    "refACols": 200,
+    "refBCols": 809,
+    "cellRngIndexA": 83712,
+    "cellRngIndexB": 83712,
+    "sameCellSameIndex": true,
+    "saltDistinct": true,
+    "drawSalt0": 0.005949208611577439,
+    "drawSalt1": 0.7807809110528292,
+    "drawsDistinct": true
+  }
+}

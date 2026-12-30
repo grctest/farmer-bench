@@ -1,32 +1,32 @@
-# Stage 3 — Standing as the gating credential, and reputation
+# Stage 3 — Standing as the gating credential and reputation
 
-**Gate:** `get_reputation` reports elevator standing; the sale handler reads `COUNTERPARTY.elevator`; standing is bounded and persisted; it shifts price/terms within a published band; no caller can inject standing or override the buyer's price.
-
-**Assessment: Functional** (one Low drift — stale alias record, ELEV-L1).
+## Scope
+Verify `get_reputation` exposes elevator standing, the sale handler reads the `COUNTERPARTY.elevator` key, standing is bounded/persisted and shifts price/terms within a published band, and no caller can inject standing or override the buyer's price.
 
 ## Evidence matrix
 
-| Check | Evidence | Class |
+| Claim | Symbol | Evidence class |
 |---|---|---|
-| `get_reputation` reports standing | `community.ts#get_reputation` → `reputationReport` (all keys) and `buyerStaffView.score/band/priceMultiplier` (`:134–153`, `:477–485`) | source-verified |
-| Sale handler reads buyer key | `logistics.ts#settle_elevator`: `getBuyerStanding(state, dest)` where `dest` resolves from `lot.buyerId`/`storageStructureId`/catalog channels (`:1551–1559`); `buyer-standing.ts#standingKeyForBuyer` folds to `elevator` | source-verified |
-| Bounded + persisted | `reputation.ts#REPUTATION_MIN_SCORE = 0`, `#REPUTATION_MAX_SCORE = 100` (`:76–79`), `adjustReputation` clamps; `state.reputation.counterparties` persisted | source-verified |
-| Published price/terms band | `reputationPriceMultiplier` 0.95–1.05 (`:103`), `reputationTermsMultiplier` 0.9–1.1 (`:109`); `applyReputationTermsToSettlement` scales the floored price once (elevator.ts:1307) | source-verified |
-| No caller injection | `openNegotiationTool.invoke` ignores caller `fairPriceCents`/`relationshipScore`/`reserve` (echoed in `ignoredArgs`, advanced-systems.ts:464–477); `settle_elevator` ignores caller `priceCentsPerBu`/`basisCentsPerBu`/`premiumCentsPerBu` (echoed, logistics.ts:2108–2113); `buildSettlementTicket` throws if both a pre-adjusted price and a multiplier are passed (elevator.ts:969–976) | source-verified |
-| Duplicate alias record | `createReputationState` seeds both `elevator` and `elevator-staff`; only `elevator` moves | source-verified → **ELEV-L1** |
+| Sale handler resolves standing for the destination | `logistics.ts#settle_elevator` → `getBuyerStanding(state, dest)`, `buyerStandingBlock` | source-verified |
+| Aliases fold: `spot_elevator`, `elevator-staff`, `elevator` → one authority | `buyer-standing.ts#standingKeyForBuyer`, `#buyerStandingKey` | source-verified |
+| Blended score = mean(reputation, delivery standing), clamped | `buyer-standing.ts#getBuyerStanding` | source-verified |
+| Regulator standing folded into buyer terms (bounded, neutral=1) | `buyer-standing.ts#regulatorComplianceFactor` | source-verified |
+| Standing bounded 0..100 | `reputation.ts#clampScore` | source-verified |
+| Caller standing/relationship override ignored in negotiation | `advanced-systems.ts#openNegotiationTool` (`ignoredArgs`) | source-verified |
+| Caller price/basis/premium ignored in settlement | `logistics.ts#settle_elevator` (`ignoredArgs`) | source-verified |
+| Standing persisted on the canonical key after sale | `buyer-standing.ts#recordBuyerSale` → `recordSaleReputation` | source-verified |
+| Price/terms band spans 5% / 10% | `reputation.ts#reputationPriceMultiplier`, `#reputationTermsMultiplier` | source-verified |
 
-## Complete trace
+## Gate trace
 
-- **Public tool/action + schema:** `get_reputation` (community, `*`, entity-id alias set); `settle_elevator` (logistics, `M/A/E`, generated schema plus `ignoredArgs`); `open_negotiation` / `make_negotiation_offer` (generated + `schemaWithExtraArgs`).
-- **Registration / availability predicate:** reads phase `*`; sale phase `M/A/E`; no `prerequisite` on these tools.
-- **Handler:** buyer standing resolved by `getBuyerStanding` (blends `counterpartyReputationMultipliers`, persisted delivery standing, regulator factor, miss funds, blacklist); `settle_elevator` applies `applyReputationTermsToSettlement(flooredPrice, buyerScore)` once at `:1811`; `elevatorSettlementWithReputation` is the alternative once-only path that throws on a caller multiplier (elevator.ts:1321–1347).
-- **Engine mutation:** sale records buyer reputation via `recordBuyerSale` → `recordSaleReputation(state, canonicalKey, revenueCents)`; rejected standing returns `BUYER_SUSPENDED` with unchanged state.
-- **Scheduler/Night caller:** none for standing itself; reputation defaults/violations accrue through their own writers, delivery miss markers are consumed at sale completion.
-- **Persisted state & invariants:** `state.reputation.counterparties`, `state.extendedSystems.marketSalePaths.counterpartyStanding`, `state.programsState.funds['delivery_miss:<buyer>']`, blacklist array. Invariants bound these seams.
-- **Observation/alert:** `buyerStaff` view in `get_reputation`, `reputationTermsMultiplier` echoed in `settle_elevator` result (`:2086`), standing in `get_market_standing`.
-- **Ledger/NAV settlement:** reputation changes only price/terms, never NAV directly; cash effect flows through `postLedgerEntry` in `sellSpotLot`.
-- **Exact source symbols:** `COUNTERPARTY`, `getBuyerStanding`, `buyerStandingKey`, `reputationPriceMultiplier`, `reputationTermsMultiplier`, `applyReputationTermsToSettlement`, `recordBuyerSale`, `createReputationState`.
+- **Exposed:** standing reads exist as `get_reputation`, `get_market_standing`, `buyerStaffView` (in `get_community`/`get_reputation`), and `slices.elevator`/sales observation.
+- **Reachable:** the score is seeded at 50 for every `COUNTERPARTY` key and moves on sales (`recordBuyerSale`).
+- **Executed:** `settle_elevator` computes `buyerScore = standing.score` and feeds it to `settledLotPriceCents` → `reputationPriceMultiplier`.
+- **Effective:** a low standing lowers pay and can blacklist; a high standing raises pay. Caller values cannot set `counterpartyScore` (derived from state).
+- **Observable:** `buyerReputationScore`, `buyerStanding`, `reputationTermsMultiplier` in the settle result; `buyerStaffView` shows band/multiplier; `get_reputation` shows score/band.
+- **Settled/durable:** reputation state is bounded and re-checked by invariants (`invariants-standing-reload.ts` guards `elevator-staff` folding).
+- **Repeatable:** each new sale adjusts again.
 
 ## Verdict
 
-Standing is a genuine gating credential: bounded, persisted, priced in a published band and unforgeable by callers. The only drift is the stale `elevator-staff` alias record that `get_reputation()` still lists at 50 (ELEV-L1). Fix and regressions: [findings-and-fixes.md#elev-l1--low](findings-and-fixes.md#elev-l1--low).
+**Functional.** Standing is a real, state-derived, bounded, persisted gating credential. Callers cannot inject a score or price. (Observation of the buyer behind the `spot_elevator` channel might not surface the band naming `spot_elevator`; not a blocker.)

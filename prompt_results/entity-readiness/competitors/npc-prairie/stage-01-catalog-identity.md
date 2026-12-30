@@ -1,75 +1,88 @@
 # Stage 1 — Catalog identity
 
-**Question:** does the `npc-prairie` row load with its aggressive acreage,
-contractor share and published bands, and can no caller alter it?
+Audit date: 2026-12-28. Seed: `npc-prairie-audit-2026-12-28`. Ruleset: `realism_v1`.
+Opening: `standard`. Horizon: 365 days (1,460 ticks).
 
-**Verdict: Fully functional** (source-verified; no runtime probe).
+## Scope
 
-**Audit record:** seed `npc-prairie-audit-2026`, ruleset `realism_v1`, canonical
-`standard` opening, 365-day / 1,460-tick horizon. This stage is seed-independent.
+The `npc-prairie` row loads with its aggressive acreage, contractor share and
+published bands; no caller may alter it.
 
 ## Evidence matrix
 
-| Gate | Catalog row / input | Arena handler | Engine mutation | Observation | Ledger / NAV effect | Exact symbol | Evidence class | Verdict |
-|---|---|---|---|---|---|---|---|---|
-| Exposed — exactly one row, one registration, no shadow entity | `npc-prairie` appears once in `competitors.json` (lines 31–43); a repo-wide search finds one `src` occurrence | `createCompetitorArenaState` maps every definition to exactly one `NpcCompetitorState` | `state.competitors.competitors` gains one row per definition | `get_competitors`, `get_shared_market`, `get_elevator_slots` read the same arena | none | `src/farmbench/engine/competitor-arena.ts#createCompetitorArenaState`; `src/farmbench/catalog/competitors.ts#parseCompetitorCatalog` | committed-artifact + source-verified | Pass |
-| Reachable — the catalog is loaded and cross-checked at run open | bundle slot `competitors` from `loadCompetitorCatalog()` | arena is seeded in `createRun` whenever `catalog.competitors !== undefined` | `state.competitors = createCompetitorArenaState(catalog.competitors, options.seed)` | every run carries the arena | none | `src/farmbench/catalog/loader.ts#loadCatalogBundle`; `src/farmbench/engine/facade.ts#createRun` (lines 197–205) | source-verified | Pass |
-| Executed — the row is materialised with catalog values | acres 1,120, crew 5, machines 9, 55%, aggressive | `competitorState` copies acres/crops/crew/machines/contractor pct; `behaviour` is read from the definition on each tick | persisted `NpcCompetitorState` | `get_competitors` publishes the row via `publicCompetitorRows` | none at identity time | `src/farmbench/engine/competitor-arena.ts#competitorState` | source-verified | Pass |
-| Effective — no caller may alter the row | catalog JSON is immutable input | loader deep-freezes the bundle | no agent tool writes competitor definitions; only `withFarmSlotReservation` writes the farm side of a slot | `publicCompetitorRows` returns deep-enough copies (crop list copied) | none | `src/farmbench/catalog/loader.ts#loadCatalogBundle`; `src/farmbench/engine/competitor-arena.ts#publicCompetitorRows` | source-verified | Pass |
-| Observable — the row and its bands are disclosed | row fields | summary | none | tool publishes id, name, acres, crops, crew, machines, contractor %, standing, NAV, cash | none | `src/farmbench/tools/registry/advanced-systems.ts#competitorsTool`; `src/farmbench/tools/registry/foundation.ts#sharedMarketReport` | source-verified | Pass (caveat) |
-| Settled — catalog identity is durable | one JSON file | arena persisted inside `FarmState`, hashed canonically | snapshots carry it | replay restores it | none | `src/farmbench/engine/state/advanced-systems-state.ts#CompetitorArenaState` | source-verified | Pass |
-| Repeatable — catalog hash pins identity | bundle hash includes the table | deterministic map order | deterministic | same catalog → same rows | none | `src/farmbench/catalog/loader.ts#hashCatalogBundle` | source-verified | Pass |
+| Gate | Claim | Exact source symbol | Evidence class | Result |
+|---|---|---|---|---|
+| Exposed | Exactly one catalog row for `npc-prairie` | `src/farmbench/catalog/data/competitors/competitors.json:31-45` | source-verified | pass |
+| Exposed | Row is schema-validated and bounded | `CompetitorDefinitionSchema` `src/farmbench/catalog/schemas.ts:1118`; `CompetitorCatalogSchema` `:1138` | source-verified | pass |
+| Exposed | Loaded catalog cannot be mutated by a caller | `freezeCatalogBundle` `src/farmbench/catalog/loader.ts:201` | source-verified | pass |
+| Exposed | Exactly one arena registration, no shadow entity | `createCompetitorArenaState` `src/farmbench/engine/competitor-arena.ts:312`; catalog JSON is the only `npc-prairie` occurrence in `src/` | source-verified | pass |
+| Executed | Row is published through the live tool | `get_competitors` (`competitorsTool`) `src/farmbench/tools/registry/advanced-systems.ts:3064`; registered via `advancedSystemsToolEntries` `:3211`; documented `lat.md/tool-catalog.md:88` | source-verified | pass |
+| Observable | Rows are copied before publication | `publicCompetitorRows` `src/farmbench/engine/competitor-arena.ts:344` | source-verified | pass |
+| Observable | Aggregate (acres, crew, contractor share) is derived from the arena | `competitorArenaSummary` `src/farmbench/engine/competitor-arena.ts:359`, spread into `get_competitors` `src/farmbench/tools/registry/advanced-systems.ts:3165` | source-verified | pass |
+| Observable | Published NAV-return band is disclosed to the agent | `NPC_ANNUAL_NAV_RETURN_BAND_BPS` `src/farmbench/engine/competitor-arena.ts:118`; provisional entry `competitor-npc-annual-nav-return-bps` `src/farmbench/catalog/provisional.ts:586` | source-verified | **fail** (defined, never surfaced by any tool) |
 
-## Full trace
+## Complete trace
 
-1. **Catalog.** `loadCompetitorCatalog()` (`src/farmbench/catalog/competitors.ts`)
-   reads `data/competitors/competitors.json` and `parseCompetitorCatalog` validates
-   `CompetitorCatalogSchema` (`src/farmbench/catalog/schemas.ts`, lines 1119–1149):
-   one array, `minItems: 1`, `additionalProperties: false`, `behaviour` in
-   `conservative|balanced|aggressive`, contractor share 0–100. The parser also
-   rejects duplicate ids, so there is no shadow `npc-prairie`.
-2. **Bundle assembly.** `loadCatalogBundle` runs `loadCompetitorCatalog` inside one
-   `Promise.all`; `buildCatalogBundle` calls
-   `assertCompetitorReferences` (`src/farmbench/catalog/loader.ts`, lines 754–779),
-   which resolves `corn`/`soybean` against the crop catalog and
-   `hill_quarter_160` against the parcel catalog. A bad reference fails the run
-   before opening state exists.
-3. **Run open.** `createRun` (`src/farmbench/engine/facade.ts`, lines 146–228)
-   builds the starting state, applies run config, then seeds
-   `competitors: createCompetitorArenaState(catalog.competitors, options.seed)`
-   (lines 197–205) *unconditionally* when the catalog has the table. It then runs
-   `assertStateInvariants`, `assertNoCatalogReferences` and
-   `assertDomainCapabilities` before returning.
-4. **Arena row.** `createCompetitorArenaState` (`competitor-arena.ts`, lines
-   153–169) maps all four definitions through `competitorState` (lines 81–101),
-   copying acres, crops, crew, machines, contractor share and opening standing /
-   NAV / cash. `behaviour` is **not** persisted on the row; the tick re-reads it
-   from the catalog definition by id.
-5. **Observation.** `get_competitors` (`src/farmbench/tools/registry/advanced-systems.ts`,
-   lines 2937–3072) spreads `competitorArenaSummary(state.competitors)` and
-   `publicCompetitorRows(state.competitors)`. `get_shared_market` and
-   `get_elevator_slots` (`foundation.ts`, lines 915–1034) read the same arena.
-6. **Mutation / NAV.** No ledger entry and no farm-NAV effect comes from catalog
-   identity. The row's only identity-level consequence is the later arena tick
-   and the later NAV adjustment (stages 3–4).
-7. **Immutability.** The loader freezes the bundle; `publicCompetitorRows` copies
-   each row and its crop list. No registered tool writes
-   `state.competitors.competitors[*]`; the only arena writer besides the tick is
-   `withFarmSlotReservation` (`logistics.ts`, lines 300–321), which touches
-   `elevatorSlots[*].farmBookedUnits`.
+1. **Catalog row.** `src/farmbench/catalog/data/competitors/competitors.json`
+   lines 31-45:
 
-## Caveats recorded in this stage
+   | Field | Value |
+   |---|---|
+   | `id` | `npc-prairie` |
+   | `name` | `Prairie Grain Partners` |
+   | `acres` | `1120` |
+   | `starting_nav_cents` | `780000000` (USD 7.8M; 696,429 cents/acre) |
+   | `starting_parcel_ids` | `["hill_quarter_160"]` |
+   | `crop_ids` | `["corn", "soybean"]` |
+   | `labour_crew` | `5` |
+   | `machine_count` | `9` |
+   | `contractor_capacity_pct` | `55` |
+   | `behaviour` | `aggressive` |
+   | `provenance` | `{ source: "estimate", confidence: "low" }` |
 
-- The agent-facing tool does **not** publish the `behaviour` class or the daily
-  return band (`DAILY_RETURN_BPS`); only acres, crew, machines, contractor
-  share, standing, NAV, cash and crops reach it. "Published bands" is therefore
-  only true for the catalog-registered NAV/acre and contractor-share bands,
-  which live in validity evidence rather than in the tool output.
-- `CreateRunOptions.competitors?: boolean` (`facade.ts`, line 102) is never
-  read; the arena is always seeded when the catalog has competitors (NP-15).
+2. **Validation.** `CompetitorDefinitionSchema`
+   (`src/farmbench/catalog/schemas.ts:1118-1136`) enforces `acres > 0`,
+   `contractor_capacity_pct` in `[0, 100]`, `behaviour` in
+   `{conservative, balanced, aggressive}`, and `additionalProperties: false`.
+   `CompetitorCatalogSchema` (`:1138-1146`) requires `minItems: 1` and a shared
+   `shared_market_id` (`central-iowa-shared-arena`).
 
-## Limits
+3. **Immutability.** `loadCatalogBundle` deep-freezes the whole bundle via
+   `freezeCatalogBundle` (`src/farmbench/catalog/loader.ts:201-215`), so no
+   caller can alter the loaded row. Published rows are additionally copied by
+   `publicCompetitorRows` (`competitor-arena.ts:344-351`).
 
-No dispatcher or engine call was executed. The verdict rests on reading the
-schema, loader, facade and arena source; a runtime failure in
-`loadCompetitorCatalog` or `createRun` would not be visible here.
+4. **Arena registration.** `createCompetitorArenaState`
+   (`competitor-arena.ts:312-328`) maps every catalog definition to one
+   `NpcCompetitorState`. A repo-wide search for `npc-prairie` in `src/` finds
+   only the catalog JSON entry — there is no second implementation or shadow
+   entity.
+
+5. **Observation path.** `get_competitors` (`advanced-systems.ts:3060-3214`)
+   returns `competitorArenaSummary(state.competitors)`, the copied competitor
+   rows (with `startingParcelIds`/`startingParcelAcres` resolved from the parcel
+   catalog), `sharedCapacity`, `sharedMarketClearing`, `relativeNavRows` and
+   `contractorCapacity`. Nothing in the row path accepts caller-supplied acreage
+   or contractor share.
+
+6. **Ledger / NAV effect.** None at this stage. The catalog row is immutable
+   input; the NAV effect appears through occupancy (stage 4) and scoring
+   (stage 5).
+
+7. **Gap.** The annual NAV-return band exists as
+   `NPC_ANNUAL_NAV_RETURN_BAND_BPS` (`competitor-arena.ts:118-121`, min -5,000
+   / max 35,000 bps) and as the provisional register entry
+   `competitor-npc-annual-nav-return-bps` (`catalog/provisional.ts:586-593`),
+   and `NPC_MARKET_RETURN_BAND_BPS = 50` (`:110`). No live tool reads either
+   constant, and `LoadedCatalogBundle.provisionalRegister`
+   (`catalog/loader.ts:399`) has no tool consumer in `src/`. See FP-01.
+
+## Status
+
+- Evidence classes: `source-verified` (implementation), `committed-artifact`
+  (`tests/unit/entity-readiness/competitors-elevator-queue.test.ts`,
+  `tests/unit/tools/registry-inventory.test.ts:152`,
+  `tests/unit/tools/tool-name-surface.test.ts:141`).
+- Runtime probe: not performed.
+- Outcome: **partially functional** — everything in the "Exposed" gate passes;
+  the "published bands" leg of the observation gate does not.

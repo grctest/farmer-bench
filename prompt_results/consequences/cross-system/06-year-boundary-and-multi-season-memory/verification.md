@@ -1,67 +1,128 @@
-# Verification - year boundary and multi-season memory
+# Verification
 
-## Run identity
-Seed `1`, opening `standard`, ruleset `realism_v1`, observability `full`, livestock detail `herd` (prompt default; the single realism mode resolves `individual` unless overridden), perturbation `baseline`, difficulty `standard`, stance `pragmatist`, base horizon 365 days with a 730-day claim horizon. Repeat seeds `2`/`3` are required for gate-10 claims and were not executed.
+Source re-verification on 2026-12-28 against the current `src/farmbench/**` and `lat.md/` tree for `prompts/consequences/cross-system/06-year-boundary-and-multi-season-memory.md`.
 
-## Source-derived checks performed
-All checks are **source-verified** reads of `src/farmbench/**` in this session; none executed code.
+**Non-re-probe statement.** No fixed-seed public-dispatcher probe, test, lint, typecheck, `lat check`, full check, or live provider was executed. Every runtime claim is therefore `source-verified` or explicitly marked unverified; there is no `runtime-probed` evidence in this report.
 
-### Clock and tick
-- `src/farmbench/engine/clock.ts#advancePhase` (lines 99-131): day 365 wraps to `yearIndex + 1`, day 1, morning; `clockAtTick` (82-97) reconstructs any tick; validation rejects invalid year/day/phase.
-- `src/farmbench/engine/tick.ts#runTick` (83-120): the clock advances exactly once per tick before the systems; `CANONICAL_SYSTEM_ORDER` is fixed (26-43); invariants run after the systems.
-- `src/farmbench/engine/facade.ts#endPhase` (297-347): returns a bankrupt run unticked; validates on Night close.
-- `src/farmbench/season/manager.ts#SEASON_HORIZON_DAYS` (line 9): equals `DAYS_PER_CROP_YEAR`; a season planning constant, not an engine stop.
+## Source symbol anchors
 
-### Soil legacy
-- `src/farmbench/engine/agronomy.ts` (1481-1497, 1579-1587): seedbank growth and herbicide decay run every tick with fractional days; surface compaction decays 0.999/night (not when wet).
-- `src/farmbench/engine/soil.ts#advanceWeedSeedbank` (1263-1280), `#projectWeedSeedbank` (1287-1335), `#decayHerbicideCarryover` (1338-1354): clamped writers; the projection is pure.
-- `src/farmbench/engine/soil-grading.ts#deepCompactionCarryover` (150-207) has exactly one caller, `src/farmbench/engine/observe-alerts.ts#deepCompactionCarryoverAlerts` (2790-2824); `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (line 609) reads the raw field. **Conclusion: F-06-01 still open.**
-- `src/farmbench/engine/crop-operations.ts` (1931-1951, 1940-1981, 2025): tillage is the only deep-compaction writer; a deep rip relieves it.
+Occurrence counts are the identifier count across non-test `src/farmbench/**` for the most recent read (command: `rg -n <symbol> src/farmbench --glob '!**/*.test.ts'`).
 
-### Waste collection (prior finding re-check)
-- `src/farmbench/engine/waste-system.ts#wasteDayOrdinal` (126-132), `#collectionMissed` (163-173), `#advanceWasteNightTick` (487-539): absolute ordinals and a due-ordinal marker. Live readers in `src/farmbench/engine/automation.ts` (467) and `src/farmbench/tools/registry/operations.ts` (180). **Conclusion: prior F-06-02 resolved.**
+| Anchor | File | Symbol | Exported | Occurrences | Notes |
+|---|---|---|---|---|---|
+| `engine/tick.ts#runTick` | yes | yes | yes | 7 files | single tick choke point |
+| `engine/tick.ts#CANONICAL_SYSTEM_ORDER` | yes | yes | yes | 4 files | 16 fixed slots |
+| `engine/facade.ts#endPhase` | yes | yes | yes | 8 files | calls `runTick`, bankrupt short-circuit |
+| `engine/systems.ts#createStandardSystems` | yes | yes | yes | 4 files | no year-boundary hook |
+| `season/manager.ts#SEASON_HORIZON_DAYS` | yes | yes | yes | 4 files | equals `DAYS_PER_CROP_YEAR` |
+| `engine/state/field-state.ts#FieldState` | yes | yes | yes | 36 files | holds declared legacy fields |
+| `engine/soil.ts#advanceWeedSeedbank` | yes | yes | yes | 7 files | per-tick, clamps 0..1 |
+| `engine/soil.ts#decayHerbicideCarryover` | yes | yes | yes | 6 files | per-tick decay, clamps 0..1 |
+| `engine/soil.ts#projectWeedSeedbank` | yes | yes | yes | 5 files | advisory only |
+| `engine/soil-grading.ts#compactionUplift` | yes | yes | yes | 3 files | advisory projection + wet uplift |
+| `engine/soil-grading.ts#deepCompactionCarryover` | yes | yes | yes | 2 files | only read by alert helper |
+| `engine/soil-grading.ts#DEEP_COMPACTION_CARRYOVER_ID` | yes | yes | yes | 2 files | alert id |
+| `engine/soil-grading.ts#DEEP_COMPACTION_ENABLING_TOOL` | yes | yes | yes | 2 files | `get_soil_report` |
+| `engine/soil-grading.ts#limeStalenessYieldFactor` | yes | yes | yes | 1 file | read by `soilGradingQualityFactor` |
+| `engine/yield.ts#soilMemoryYieldFactor` | yes | yes | yes | 5 files | read by agronomy tick |
+| `engine/state/foundation-seams.ts#HealthEpisodeState` | yes | yes | yes | 3 files | persisted episode |
+| `engine/state/herd-state.ts#HerdState` | yes | yes | yes | 36 files | carries `disease` |
+| `engine/care.ts#careStatus` | yes | yes | yes | 7 files | absolute-ordinal `daysSince` |
+| `engine/livestock-sale-gate.ts#livestockSaleGate` | yes | yes | yes | 6 files | single sale authority |
+| `engine/perennial-blocks.ts#PERENNIAL_PROFILES` | yes | yes | yes | 5 files | bearing age + costs |
+| `engine/perennial-blocks.ts#establishBlock` | yes | yes | yes | 2 files | stamps `establishedYearIndex` |
+| `engine/perennial-blocks.ts#recordBlockYield` | yes | yes | yes | 2 files | appends year-tagged history |
+| `engine/perennial-blocks.ts#harvestBlock` | yes | yes | yes | 2 files | reads persisted block |
+| `engine/perennial-blocks.ts#perennialBlockFactor` | yes | yes | yes | 2 files | reads stamp + care history |
+| `engine/perennial-blocks.ts#perennialBlockAlerts` | yes | yes | yes | 3 files | overdue work |
+| `engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` | yes | yes | yes | 3 files | published intervals |
+| `engine/crop-quality.ts#refinedRotationQualityFactor` | yes | yes | yes | 3 files | 4-season history read |
+| `engine/crop-quality.ts#advanceStoredCropQuality` | yes | yes | yes | 4 files | absolute ordinals |
+| `engine/state/storage-state.ts#InventoryLotState` | yes | yes | yes | 40 files | storage quality seam |
+| `engine/finance/obligations-night.ts#postUncoveredObligation` | yes | yes | yes | 3 files | per-source, per-year marker |
+| `engine/finance/obligations-night.ts#upcomingObligationItems` | yes | yes | yes | 5 files | absolute-ordinal wall |
+| `engine/credit.ts#applyOverdraftDistress` | yes | yes | yes | 2 files | per-year fee marker |
+| `engine/finance-system.ts#createFinanceSystem` | yes | yes | yes | 6 files | Night subsystem order is fixed hash order |
+| `engine/marketing-contracts.ts#settleDueCollections` | yes | yes | yes | 1 file | evening sweep, absolute due ordinal |
+| `engine/buyer-standing.ts#buyerStandingKey` | yes | yes | yes | 3 files | canonical standing key |
+| `engine/community.ts#adjustNeighbourStanding` | yes | yes | yes | 7 files | bounded + timestamped |
+| `engine/community.ts#communityStandingMultiplier` | yes | yes | yes | 5 files | priced terms |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | 147 files | watermark + once key |
+| `engine/ledger.ts#accountBalanceCents` | yes | yes | yes | 145 files | derived from ledger |
+| `persistence/snapshot-storage.ts#writeSnapshotImpl` | yes | yes | yes | 2 files | canonical hash dedupe |
+| `persistence/snapshot-storage.ts#parseSnapshotRow` | yes | yes | yes | 2 files | hash + invariants check |
+| `engine/scoring.ts#computeNav` | yes | yes | yes | 15 files | holding mark |
+| `engine/scoring.ts#forcedLiquidationNav` | yes | yes | yes | 5 files | forced mark |
+| `engine/scoring.ts#terminalSettlementPayout` | yes | yes | yes | 3 files | forced-basis payout |
+| `engine/state/nav.ts#navFor` | yes | yes | yes | 2 files | labelled basis |
+| `engine/state/nav.ts#terminalNavCents` | yes | yes | yes | 16 files | uses `assessNavAcrossStates` |
+| `engine/state/record-state.ts#NoticeState.yearIndex` | yes | yes | yes | 73 files | required by type |
+| `engine/observe-alerts.ts#perennialPaybackAlerts` | yes | yes | yes | 3 files | advisory, `settlementInput: false` |
+| `engine/observe-alerts.ts#deepCompactionCarryoverAlerts` | yes | yes | yes | 1 file | alert only, no state write |
+| `engine/observe-alerts.ts#COMPACTION_PROJECTION_ID` | yes | yes | yes | 3 files | advisory namespace |
+| `engine/observe-alerts.ts#daysUntilYearDay` | yes | yes | yes | 2 files | absolute-ordinal deadline math |
+| `engine/observe-alerts.ts#namedDeadlines` | yes | yes | yes | 3 files | filters projection ids |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | 10 files | single agent view |
+| `engine/weather.ts#assertFrostHarvestGateParity` | yes | yes | yes | 1 file | **zero production caller (F-01)** |
+| `engine/water-operations.ts#frostHarvestGateForField` | yes | yes | yes | 2 files | delegates to `frostHarvestGate` |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | 30 files | clock + unique ids |
+| `engine/finance/lending-night.ts#settlementSweepsNight` | yes | yes | yes | 3 files | Night sweep chain |
+| `validity/gates.ts#validityReleaseReport` | yes | yes | yes | 11 files | release validity gate |
 
-### Disease, episodes and sale gate
-- `src/farmbench/engine/livestock-movements.ts#appendMaterialVectorEpisode` (607-639), `#activeMaterialVectorEpisode` (704-727), `#MATERIAL_VECTOR_MARKER_FRESH_DAYS` (730), `#migrateHerdHealthStamps` (740-785).
-- `src/farmbench/engine/livestock-sale-gate.ts#livestockSaleGate` (471-611): clinical sickness, standstill, quarantine ordinal, episode, marker, withdrawal.
-- `src/farmbench/tools/livestock/registry-livestock-sales.ts#migrateRetiredHerdStamps` (1736-1808) and the call in `#buyLivestock` (2264-2286).
-- No writer of `HealthEpisodeState.endedYearIndex`/`endedDay` exists (only the reader at `livestock-movements.ts` 718-721). **Conclusion: F-06-03 still open.**
+## Cited source files
 
-### Perennials
-- `src/farmbench/engine/perennial-blocks.ts#careSeasonStartYear` (366-374), `#lastPruneSeasonStartYear` (377-395), `#perennialBlockFactor` (1466-1515), `#perennialBlockAlerts` (1648-1739), `#recordBlockYield` (648-688), `#recordBlockWinterInjury` (696-718), `#MAX_BLOCK_YIELD_HISTORY` (261). Wrap-around care windows and yield history persist by year key.
+All 33 files cited by the prompt exist: `buyer-standing.ts`, `care.ts`, `community.ts`, `credit.ts`, `crop-quality.ts`, `facade.ts`, `finance-system.ts`, `finance/lending-night.ts`, `finance/obligations-night.ts`, `ledger.ts`, `livestock-sale-gate.ts`, `marketing-contracts.ts`, `observe-alerts.ts`, `observe.ts`, `perennial-blocks.ts`, `scoring.ts`, `soil-grading.ts`, `soil.ts`, `state/field-state.ts`, `state/foundation-seams.ts`, `state/herd-state.ts`, `state/invariants.ts`, `state/nav.ts`, `state/record-state.ts`, `state/storage-state.ts`, `systems.ts`, `tick.ts`, `water-operations.ts`, `weather.ts`, `yield.ts`, `persistence/snapshot-storage.ts`, `season/manager.ts`, `validity/gates.ts`.
 
-### Rotation, history and stored lots
-- `src/farmbench/engine/field-history.ts#withFieldHistory` (24-46), `#hasHistoryRecordForCropYear` (54-64), `#mergeFieldZoneHistoriesToField` (347-367), `#unharvestedCarryoverFitnessFactor` (745-777), `#plowObligationFromHistory` (802-820).
-- `src/farmbench/engine/crop-quality.ts#ROTATION_INTERVAL_YEARS` (1680-1696, max 3), `#refinedRotationQualityFactor` (643-678), `#advanceStoredCropQuality` (1264-1295, absolute ordinal).
-- Live callers: `plantingRotationQuality` in `src/farmbench/tools/registry-work-order-planting.ts` (1537, 2112); `withFieldHistoryOncePerCropYear` in `src/farmbench/engine/crop-completion.ts` (1616).
+## Year-boundary mechanics checked in source
 
-### Debt, receivables and standing
-- `src/farmbench/engine/finance/obligations-night.ts#upcomingObligationItems` (66-315), `#uncoveredObligationOnceKey` (333-338), `#postUncoveredObligation` (342-389), `#leaseRentNight` (393-497).
-- `src/farmbench/engine/credit.ts#applyOverdraftDistress` (706-776), called by `src/farmbench/engine/finance/lending-night.ts` (167).
-- `src/farmbench/engine/marketing-contracts.ts#settleDueCollections` (323-371), deferred payment settlement (863-935), buyer default (936-1038), forward shortfall (1340-1450); called from `#settleDueForwardContracts` (1040), itself called by `src/farmbench/engine/market-system.ts` (548).
-- `src/farmbench/engine/buyer-standing.ts#buyerStandingKey` (27-31), `#getBuyerStanding` (153-214), `#buyerStandingBlock` (222-235); `src/farmbench/engine/market-system.ts#applyDeliveryWindowMisses` (1023-1117).
-- `src/farmbench/engine/community.ts#resetFoodBankIntake` (325-341), `#deriveDonationTransferId` (265-271), `#averageCommunityStanding` (343-354).
+| Check | Result | Class |
+|---|---|---|
+| `advancePhase` rolls `day 365 night` → `yearIndex + 1`, `day 1`, `morning` without resetting state | verified at `engine/clock.ts#advancePhase` | source-verified |
+| Systems see `completedClock` = pre-advance clock, so `day === 365 && phase === 'night'` handlers fire at the closing tick | verified at `engine/tick.ts#runTick` | source-verified |
+| `runTick` runs the fixed set; no system is skipped at rollover | `CANONICAL_SYSTEM_ORDER` (16 slots) and `createStandardSystems` | source-verified |
+| `endPhase` short-circuits bankrupt runs before ticking (no phantom boundary charge) | `engine/facade.ts#endPhase` | source-verified |
+| `advanced.state` continues to a 730-day horizon when the session is created with a longer `horizonEndAbsoluteDay` (schema allows up to 3650) | `runner/dispatcher.ts#createSession`, `runner/results.ts` schema | source-verified (source path only; not run) |
+| Weed seedbank is advanced every tick for every field (`days: 1/AGRONOMY_TICKS_PER_DAY`) and never reset at year wrap | `engine/agronomy.ts` (call at ~1513), `engine/soil.ts#advanceWeedSeedbank` | source-verified |
+| Herbicide carryover decays every tick and never resets at year wrap | `engine/agronomy.ts` (~1525), `engine/soil.ts#decayHerbicideCarryover` | source-verified |
+| Surface compaction decays only from wetness physics (night `*0.999` or `*1`) and is never cleared at year wrap | `engine/agronomy.ts` (~1612) | source-verified |
+| `fieldHistory` is bounded to the last 4 seasons by year key and never cleared at day 1 | `engine/field-history.ts#withFieldHistory` | source-verified |
+| Stored lot quality/shrink uses absolute `storedYearIndex*365 + storedDay` ordinals | `engine/crop-quality.ts#advanceStoredCropQuality` | source-verified |
+| Herd quarantine uses absolute `quarantineUntilDay` ordinal and `herd.disease` persists | `tools/livestock/registry-livestock-sales.ts`, `engine/livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Perennial block age, prune season, yield history and bearing gate persist | `engine/perennial-blocks.ts#perennialBlockFactor`, `#harvestBlock`, `#perennialBlockAlerts` | source-verified |
+| Uncovered obligations/tax/rent carry per-year once keys; term loans and ledger persist | `engine/finance/obligations-night.ts#postUncoveredObligation`, `engine/finance/lending-night.ts#settlementSweepsNight` | source-verified |
+| Receivables/collections settle by absolute ordinal and are only removed when posted | `engine/marketing-contracts.ts#settleDueCollections` | source-verified |
+| Buyer standing key + blacklist persist; no automatic year reset | `engine/buyer-standing.ts#buyerStandingKey`, `#getBuyerStanding` | source-verified |
+| Neighbour standing persists and is timestamped with `yearIndex`/`day` | `engine/community.ts#adjustNeighbourStanding` | source-verified |
+| Snapshot persistence stores canonical state + hash and re-validates on parse | `persistence/snapshot-storage.ts#writeSnapshotImpl`, `#parseSnapshotRow` | source-verified |
+| Terminal score and terminal payout use documented bases (holding vs forced) and cannot be silently mixed | `engine/scoring.ts#scoreFarmRun`, `#terminalSettlementPayout`, `engine/state/nav.ts#terminalNavCents` | source-verified |
 
-### Observation and persistence
-- `src/farmbench/engine/observe.ts#v6ObservationViews` (221, 568-570): unwrapped `clock.day + offset` -> `dailyWeather` throws at day >= 360 (`src/farmbench/engine/weather.ts`, 419-426). **Conclusion: F-06-04.**
-- `src/farmbench/engine/observe-views.ts` (5184-5234): notice projection uses `state.clock.yearIndex` for `date` (F-06-06); `MAX_OBSERVED_NOTICES` = 100.
-- `src/farmbench/engine/observe-alerts.ts#resolveDate` (317-338), `#daysUntilYearDay` (575-582), `#namedDeadlines` (590-611), `#perennialPaybackAlerts` (1112-1143), `#weedManagementAlerts` (2510-2588), `#deepCompactionCarryoverAlerts` (2790-2824).
-- `src/farmbench/engine/state/record-state.ts#NoticeState` (33-45): `yearIndex` required.
-- `src/farmbench/persistence/snapshot-storage.ts#writeSnapshotImpl` (62-107), `#persistLedgerAndEvents` (142-230), `#parseSnapshotRow` (331-360): whole state, hash on write, recompute on read, invariants on read.
-- `src/farmbench/engine/scoring.ts#scoreFarmRun` (1291-1367), `#terminalSettlementPayout` (1694-1759), `#bankruptcyReason` (1788-1806); `src/farmbench/engine/state/nav.ts#navFor` (33-41), `#terminalNavCents` (71-76).
+## Boundary reset scan
 
-## Authorized probe evidence
-None. No probe was authorized for this audit, so no dispatcher calls, hashes or per-tick digests were recorded. `src/farmbench/engine/authorized-probe.ts#assertProbeAuthorized` gates recording on explicit operator authorization and was not exercised.
+Command shape: `rg -n "day === 1|day === 365|yearIndex" src/farmbench --glob '!**/*.test.ts'` plus review of each `day === 1` assignment. Every explicit `day === 1` mutation found is listed below.
 
-## Replay / year-boundary assertions
-- The clock wrap is a single monotonic transition; there is no state reset at day 365 in the tick path (source-verified).
-- Snapshots serialize the whole state and verify the canonical hash on read; a persisted legacy cannot be dropped by reload (source-verified).
-- Ledger once keys are scoped by source and crop year; replay of the same Night cannot double-post; a new year can post a new obligation (source-verified).
-- Buyer standing, contract receivables, field history, perennial blocks, weed seedbank and herbicide carryover are persisted fields with live post-boundary readers (source-verified).
-- **Counterexamples found:** observation faults at day 360-365 (F-06-04); material-vector episode orphaned by herd replacement and never ended (F-06-03); deep-compaction carry not applied (F-06-01); honey storage age reset at day 1 (F-06-05); prior-year notice dated into the current year (F-06-06).
+| Location | Mutation | Verdict |
+|---|---|---|
+| `engine/property-tax.ts#applyPropertyTax` | re-accrues annual land tax, resets installments paid for the new year, guarded by `propertyTaxAccrualYearIndex` | intentional annual cycle; not a forgotten legacy |
+| `engine/automation.ts` drainage night pass | annual maintenance charge and condition upkeep at day 1 | intentional annual cycle; condition rises, never erases history |
+| `engine/finance/lending-night.ts#covenantsNight` | clears one-year `lender_consent:new_debt` and capex-funds flag at day 1 | documented LEND-09 one-year consent reset; debt itself is not reset |
+| `engine/apiary-quality.ts#advanceHoneyStorage` | `days = input.day === 1 ? 1 : ...` | **silent reset of carried honey storage age (F-02)** |
+| `engine/crop-completion.ts#advanceFieldCrop` | only regenerates flower cut cycle at day 365 night | intentional annual cut-cycle renewal |
+| `engine/perennial-blocks.ts` / `engine/crop-completion.ts` | perennial expiry at day 365 night when stand life elapsed | documented lifecycle removal |
+| `engine/finance-system.ts` | patronage settles at day 365 night | intentional one-shot year-end settlement |
 
-## Explicit non-re-probed statements
-- No tests, lint, typecheck, `lat check`, full check, dispatcher probe or live model provider was run.
-- No 365-day or 730-day execution was performed; every carryover and terminal-state claim is source-derived.
-- Seeds 2 and 3 were not executed; determinism is argued from `src/farmbench/core/rng.ts#uniform` (stateless, seed/stream/day/phase/index addressed) and canonical hashing, not measured.
-- Weather day draws are year-agnostic except for the year-selected climate regime, so a second year re-uses day-of-year draws; this is a coverage caveat for any 730-day economic claim.
+No other code path was found that clears `weedSeedbank`, `herbicideCarryover`, `compaction`, `deepCompaction`, `rootingDepthCm`, `residueKgHa`, `fieldHistory`, `perennialBlock`, `herd.disease`, `quarantineUntilDay`, `field.lime`, `plantBack*`, or buyer/neighbourstanding at the year wrap.
+
+## Replay / snapshot assertions (source-derived)
+
+1. `writeSnapshotImpl` serializes canonical state and stores its raw SHA-256; an identical tick+hash reuses the existing row instead of appending a duplicate (`persistence/snapshot-storage.ts`).
+2. `parseSnapshotRow` recomputes the hash, rejects a missing/mismatched hash, and re-runs `assertStateInvariants` (including `assertClock`, which requires `clockAtTick(ticks)` to equal `{yearIndex, day, phase}`).
+3. Replayed ledger/event rows are content-addressed; re-committing a run converges rather than duplicating (`persistence/run-store.ts` + `lat.md/persistence.md`).
+4. Idempotent settlement keys: `postLedgerEntry` rejects closed-period posting and returns the ledger unchanged when a `onceKey` already exists; `postOnceKeyedLedgerEntry` reports `posted: false` on retry.
+5. `scoreFarmRun` uses a single NAV fold per basis and resolves bankruptcy authoritatively; `navFor` labels basis; `terminalNavCents` uses `assessNavAcrossStates`; `terminalSettlementPayout` is explicitly the forced-liquidation basis. This is a deliberate basis difference (`completed` → holding vs liquidation → forced), not a mismatch bug.
+
+## Explicit statements about what was not verified
+
+- No 730-day run at seed 1 (or seeds 2/3) was executed, so runtime determinism over two crop years is **unverified**.
+- No dispatcher probe invoked `end_phase`, `advance_one_day`, `sell_spot`, `settle_elevator`, `sell_direct`, `manage_livestock`, `prune_perennial_block`, `harvest_perennial_block`, `start_work_order`, `repay_term_loan`, `close_period`, or `get_observation`.
+- No numeric next-year yield loss, grade loss, buyer-term delta, payable wall delta, NAV delta, or terminal payout was measured.
+- The 365-day default horizon is the scored default (`SEASON_HORIZON_DAYS = DAYS_PER_CROP_YEAR`); multi-year continuation is supported by the runner (`horizonEndAbsoluteDay` and result schema max 3650) but was not exercised here.

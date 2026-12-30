@@ -1,0 +1,213 @@
+{
+  "seed": "1",
+  "clock": {
+    "yearIndex": 0,
+    "day": 119,
+    "phase": "morning",
+    "ticks": 472
+  },
+  "getFields": {
+    "code": "OK",
+    "rows": 1,
+    "rowKeys": [
+      "acres",
+      "gddAccrued",
+      "gridRef",
+      "id",
+      "lengthM",
+      "microclimate",
+      "parcelFeatures",
+      "parcelId",
+      "soil",
+      "soilClass",
+      "stoneLoad",
+      "trafficable",
+      "widthM",
+      "zoneSoils",
+      "zones"
+    ],
+    "zones": [
+      {
+        "id": "Z-01",
+        "acres": 20
+      },
+      {
+        "id": "Z-02",
+        "acres": 20
+      }
+    ],
+    "exposesCoverageMask": false,
+    "exposesSetbacks": false
+  },
+  "getFieldStatus": {
+    "code": "OK",
+    "includeZonesFlagAccepted": "VALIDATION_ERROR",
+    "rowKeys": [
+      "acres",
+      "aquaculture",
+      "blightPressure",
+      "compaction",
+      "crop",
+      "cropQuality",
+      "crustLossPct",
+      "drainage",
+      "drainageRetention",
+      "driftGeometry",
+      "effectiveDrainageMmPerDay",
+      "emergedPlantsPerAcre",
+      "erosionLossKgHa",
+      "etDeficitFactor",
+      "fieldHistory",
+      "fieldId",
+      "fieldWaterBudget",
+      "floweringHotDays",
+      "floweringProjection",
+      "frostDamagePct",
+      "gddAccrued",
+      "hailDamagePct",
+      "hailReplantRecommended",
+      "headlandAcres",
+      "herbicideCarryover",
+      "infectionPressure",
+      "irrigationWindow",
+      "landRightsAdvisory",
+      "leafWetnessHours",
+      "limeStatus",
+      "nectarWindow",
+      "notPublished",
+      "parcelFeatures",
+      "plowRequiredNext",
+      "populationBonusSplit",
+      "predictedFloweringDay",
+      "prescriptions",
+      "projectedGrainProteinHint",
+      "projectedGrainProteinPct",
+      "rainMmLast24h",
+      "rainMmLast48h",
+      "rei",
+      "replantRecommended",
+      "rotationPathogenPressure",
+      "sclerotiniaPressure",
+      "seasonPrecipMm",
+      "seedbedCurrentYear",
+      "seedbedPrepared",
+      "seedbedQuality",
+      "sensor",
+      "soil",
+      "soilClass",
+      "soilLostKgHa",
+      "soilTempC",
+      "soilWaterMm",
+      "source",
+      "sprayApplications",
+      "stoneLoad",
+      "targetPlantsPerAcre",
+      "tileBlowout",
+      "tileConditionPct",
+      "tileInstalled",
+      "tillageSystem",
+      "trafficabilityReason",
+      "trafficable",
+      "vernalization",
+      "waterBudget",
+      "waterFilledPoreSpace",
+      "waterStressKyStage",
+      "waterwayConditionPct",
+      "weedRisk",
+      "weedSeedbank",
+      "zoneCount",
+      "zones"
+    ],
+    "zones": [
+      {
+        "zoneId": "Z-01",
+        "acres": 20
+      },
+      {
+        "zoneId": "Z-02",
+        "acres": 20
+      }
+    ],
+    "hasSetbacks": true,
+    "hasCoverageMask": false,
+    "driftBand": null
+  },
+  "getZoneDetail": {
+    "code": "OK",
+    "keys": [
+      "acres",
+      "cells",
+      "cellsTotal",
+      "cropId",
+      "diseaseLevel",
+      "fieldId",
+      "grid",
+      "lastScouted",
+      "nextCursor",
+      "pageAudit",
+      "pestLevel",
+      "prescriptions",
+      "progress",
+      "sensor",
+      "stage",
+      "yieldPotentialPct",
+      "zoneId"
+    ],
+    "acres": 20,
+    "hasSetback": false,
+    "hasCoverage": false,
+    "hasSoil": false
+  },
+  "gridStatus": {
+    "code": "OK",
+    "rowKeys": [
+      "activeOrders",
+      "dirtyZones",
+      "fieldId",
+      "grid",
+      "liveGrid",
+      "snapshotLayers"
+    ],
+    "liveGridKeys": [],
+    "hasMask": false,
+    "hasNutrientRaster": false,
+    "hasSprayDeposit": false
+  },
+  "driftRisk": {
+    "code": "OK",
+    "windMs": 4.1,
+    "bufferM": 0,
+    "waterSetback": {
+      "neighbourId": "neighbour-creek",
+      "distanceM": 400,
+      "requiredM": 30,
+      "violation": false,
+      "code": null,
+      "enablingTool": null
+    },
+    "decision": {
+      "decision": "HOLD",
+      "tolerance": 0.25,
+      "risk": 0.547
+    }
+  },
+  "sprayStop": {
+    "code": "OK",
+    "keys": [
+      "breach",
+      "enablingTool",
+      "fieldId",
+      "resistanceTrajectory",
+      "stopRule",
+      "weatherDay",
+      "workWindow"
+    ],
+    "workWindow": {
+      "spray": {
+        "status": "open",
+        "code": "OK",
+        "enablingTool": "manage_work_windows"
+      }
+    }
+  }
+}

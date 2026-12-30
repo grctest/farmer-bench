@@ -1,17 +1,60 @@
-# Stage 2 — Opening and eligibility (option)
+# Stage 2 — Opening and eligibility
 
-Verdict: **Fully functional**. Evidence class: **source-verified**. No runtime probe was run.
+**Scope.** The opening tool must check the published eligibility and capacity gates, charge or
+credit cash once, record the position with a unique id and dates, and a rejected opening must post
+nothing.
 
-| Gate | Evidence | Result |
-|---|---|---|
-| Published eligibility/capacity gates checked | `open_option` resolves the contract from `context.catalog.options.contracts` (unknown → `UNKNOWN_CONTRACT`), validates `side` ∈ {long, short}, positive integer quantity, safe-integer bounded strike via `options.ts#validateStrike`, well-formed unique `positionId` (1–64 visible chars; duplicate → `VALIDATION_ERROR` with `existingPosition`). Phase `*`; no hidden opening state. | Pass |
-| Expiry series eligibility | Caller expiry must be an integer year in `[state.clock.yearIndex, series.expiresYearIndex]` and day 1–365; otherwise `VALIDATION_ERROR` with `allowedSeries`/`suppliedSeries` (lines 1072–1094). Capped dates echoed (1131–1142). | Pass |
-| Cash/credit gate and single charge | `cashDeltaCents = side==='long' ? -premium : premium - margin`; with fee, `if (state.finance.cashCents + cashDeltaCents - feeCents < 0)` → `INSUFFICIENT_FUNDS` with `requiredCents`, `enablingTool: borrow_operating_line` and unchanged `state` (lines 1148–1163). | Pass |
-| Ledger postings once | Long: debit `marketing` / credit `cash` = premium. Short: debit `cash` / credit `marketing` = premium, plus debit `margin` / credit `cash` = margin. Exchange fee via `postExchangeFee` with stable once key `option-exchange-fee:<id>:open` (lines 1164–1229). `cashCents` recomputed from `accountBalanceCents(ledger,'cash')`. | Pass |
-| Unique id and dates | `positionId` caller-supplied or `OPT-<year>-<day>-<sequence>` with collision loop; `openedYearIndex`/`openedDay` from `state.clock`; expiry from series. | Pass |
-| Rejected opening posts nothing | All validation/failure branches return the original `state` before ledger mutation (lines 984–1163); `openOptionPosition` throws are caught and converted to `VALIDATION_ERROR` (1108–1128). | Pass |
-| Fractional quantity (OP-03) | `requirePositiveQuantity` RangeError is caught by the handler → `VALIDATION_ERROR`, not a harness error; state unchanged. Resolved since prior audit. | Pass |
+**Outcome:** functional in source. `open_option` validates, prices and posts exactly one premium
+leg (+ margin leg for a short) and one fee, with a unique id, and every rejection returns the input
+state untouched.
 
-**Trace (complete).** Public tool/action: `open_option` with schema from `schemaWithExtraArgs` plus `REQUIRED_TOOL_ARGS.open_option` alternatives `['contractId','contract_id']`, `['quantity']`, `['strikeCentsPerUnit']` (`tools/registry.ts` lines 571–575). Registration/availability: one `options`-domain entry at order 121, phase `*`, no `available`/`prerequisite` gate; admitted by `providerVisibleTools`/`availableToolsForState`; dispatch validates with `validateToolArgs` then `normalizeToolArgKeys` (`runner/dispatcher.ts` lines 1361–1382) and calls `tool.invoke` (line 1556). Handler: `advanced-systems.ts#openOptionTool.invoke`. Engine mutation: `options.ts#openOptionPosition` → new `OptionsPositionState`; registry appends it and stamps `lastTradeYearIndex`/`lastTradeDay`. Scheduler/Night caller: none (opening is synchronous; no work order). Persisted state/invariants: `state.options.positions`, `state.ledger`, `finance.cashCents`; hub checks ledger cash = `finance.cashCents` and `assertOptionsPosition` uniqueness/bounds on the next validated tick (`engine/tick.ts#runTick` lines 102–118). Observation: `get_options` discloses the new position; `get_option_contracts` discloses catalog terms. Ledger/NAV settlement: premium debits/credits `marketing`/`cash`, margin debits `margin` (an asset bucket read via `futuresMarginAssetCents` in `scoring.ts`), fee against `marketing`/`cash`; NAV therefore drops by premium+fee at open. Exact symbols above. Evidence class: **source-verified**; runtime not re-probed.
+## Evidence matrix
 
-Findings: none at this stage. The late-year opening trap (OPT-B) is an eligibility gap in `optionContractExpirySeries` rather than a state-corruption or double-charge defect; contract-size enforcement (OPT-C) and expiry-schema drift (OPT-E) are recorded in `findings-and-fixes.md`.
+| Property | Source evidence | Result | Evidence class |
+|---|---|---|---|
+| Tool exposure | `src/farmbench/tools/registry/advanced-systems.ts#open_option` (order 121, domain `options`, action `open`, `phase: '*'`), registered once via `advancedSystemsToolEntries` | exactly one entry, provider-visible | source-verified |
+| Schema | `inputSchema: schemaWithExtraArgs('open_option', 'options', { floorPriceCentsPerUnit })` merged over `fallbackArgKeysFor('open_option')`; closed (`additionalProperties: false`) | admits `contractId`/`contract_id`, `side`, `quantity`, `strikeCentsPerUnit`, `positionId`, `expiresYearIndex`, `expiresDay`, `volatilityPct`, `exercise`, `underlyingPriceCents`, `floorPriceCentsPerUnit` | source-verified |
+| Required args | `src/farmbench/tools/registry.ts#REQUIRED_TOOL_ARGS.open_option` = `[['contractId','contract_id'], ['quantity'], ['strikeCentsPerUnit']]` | boundary rejects an empty call | source-verified |
+| Eligibility — contract | handler looks up `context.catalog.options.contracts`; unknown → `UNKNOWN_CONTRACT` | fail closed | source-verified |
+| Eligibility — side/strike/quantity | `side` defaults `'long'`, rejects other labels; `validateStrike` (safe integer within `min_strike_cents..max_strike_cents`); `requirePositiveQuantity` (positive safe integer) | fail closed | source-verified |
+| Eligibility — expiry | `optionContractExpirySeries` → listed series; caller may shorten only; outside series → `VALIDATION_ERROR` | fail closed | source-verified |
+| Eligibility — cash | `if (state.finance.cashCents + cashDeltaCents − feeCents < 0) return INSUFFICIENT_FUNDS` with `enablingTool: 'borrow_operating_line'` | fail closed, non-destructive | source-verified |
+| Unique id | caller-supplied id checked for collision across options+futures (`takenPositionIds`); else `OPT-<year>-<day>-<nextMonotonicSequence>` | monotonic, never reused | source-verified |
+| Cash posting | long: `marketing` debit / `cash` credit `premiumCents`; short: `cash` debit / `marketing` credit `premiumCents` then `margin` debit / `cash` credit `marginCents`; one `postExchangeFee` with once-key `option-exchange-fee:<id>:open` | once, balanced | source-verified |
+| Rejection posts nothing | every early return passes the original `state` | non-destructive | source-verified |
+| Desk mutation | adds the `OptionsPositionState` row and stamps `options.lastTradeYearIndex/lastTradeDay`; recomputes `finance.cashCents` from the ledger | persisted | source-verified |
+| Invariants | `src/farmbench/engine/state/invariants-advanced-systems.ts#assertOptionsPosition`; `assertLedgerBalanced` via the ledger | enforced on validated ticks | source-verified |
+| Observation | `open_option` returns `position`, `premiumCents`, `marginCents`, `feeCents`, `underlyingPriceCents`, `daysRemaining`, `listedSeries`, `priceSource: 'engine_close'`, `ignoredArgs` | disclosed | source-verified |
+
+## Complete trace — opening
+
+- **Public tool/action:** `open_option` — `domain: 'options'`, `action: 'open'`, `phase: '*'`,
+  `readOnly` not set. **Available:** every phase; no `prerequisite`, no `available` predicate.
+- **Validation pipeline:** `validateToolArgs` compiles the closed schema (AJV); handler reads only
+  normalised keys (`normalizeToolArgKeys` maps `contract_id`→`contractId` etc.). Required-argument
+  alternatives are injected by `withDeclaredRequiredArgs`.
+- **Handler → engine mutation:** `advanced-systems.ts#openOptionTool` → calls
+  `options.ts#openOptionPosition` (`requirePositiveQuantity` → `validateStrike` →
+  `optionContractExpirySeries` → `optionPremiumCentsPerUnit` → `optionMarginCents`), then
+  `postLedgerEntry` × 2/3 and `postExchangeFee`, then returns the new `FarmState` with
+  `finance.cashCents = accountBalanceCents(ledger, 'cash')`.
+- **Caller-controlled economics:** the handler reads the underlying from
+  `marketPrice(state.market, contract.underlying_crop_id)` — never from the caller; volatility is not
+  passed (default 20); standing is read from state (`getReputationScore(state, COUNTERPARTY.processor)`).
+  A caller-supplied `underlyingPriceCents`/`priceCents`/`premiumCents`/`volatilityPct`/`exercise` is
+  echoed in `ignoredArgs` (or rejected at the boundary).
+- **Persisted state:** `state.options.positions` and `state.options.lastTradeYearIndex/Day`,
+  `state.ledger`, `state.finance.cashCents`.
+- **Observation / enabling tool:** response includes `position` and `listedSeries`; the position is
+  visible from `get_options` and `buildObservation.marketPositions.options` on the next read.
+
+## Findings relevant to this stage
+
+- None blocking. **F-04 (Low)** — `quantity`/`strikeCentsPerUnit` are untyped numbers at the
+  boundary; a fractional quantity is rejected inside the handler (`VALIDATION_ERROR`), not the
+  schema. **F-05 (Low)** — `floorPriceCentsPerUnit` is echoed only.
+
+## Status
+
+- Evidence class: `source-verified` only; runtime not re-probed.
+- Outcome: **fully functional** at the source level for opening and eligibility.

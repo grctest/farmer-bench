@@ -1,30 +1,93 @@
-# Verification — crop protection SKUs
+# Verification
 
-## Configuration
-
-- Persona: seed `1` (declared), ruleset `realism_v1`, canonical `standard` opening, 365-day horizon (four phases/day, 1,460 ticks).
-- Evidence classes used: **source-verified** (derived from current `src/` and non-test `lat.md/`), **committed-artifact** (dated files, not re-run), **runtime-probed** (none), **historical** (prior report in the same folder, leads only).
-- Runtime behavior was **not re-probed**. No fixed-seed dispatcher probe was run (no explicit operator authorization). No `bun test`, check chain, CI, or live model provider was invoked.
-
-## Read (design docs first)
-
-All non-test Markdown directly under `lat.md/` was scoped; the current implementation map (`tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `tool-domains.md`) was read in full, along with `crops.md`, `catalog-domains.md`, `enterprise-economics.md`, `land-water.md`, `nutrient-herd-detail.md`, `finance-night.md`, `scoring.md`, `simulation.md`, `invariants.md`, `compliance-trade.md`, `scheduler.md`, `catalog.md`, `state-model.md`, `core-primitives.md`, `lat.md`, and root `README.md` / `CHANGELOG.md`. `lat.md/tests/**` and `lat.md/.cache/**` were excluded; `plans/` and `deferred/` were not used to establish status.
-
-## Read (source anchors)
-
-Product-catalog files: `catalog/data/products/crop_protection.json`, `catalog/products.ts`, `catalog/schemas.ts`, `catalog/seed-populations.ts`; `engine/application-constraints.ts`, `engine/crop-operations.ts`, `engine/crop-completion.ts`, `engine/agronomy.ts`, `engine/pests.ts`, `engine/sprayer-hygiene.ts`, `engine/community.ts`, `engine/certifications.ts`, `engine/input-market.ts`, `engine/fertilizer.ts`, `engine/soil.ts`, `engine/soil-amendments.ts`, `engine/varieties.ts`, `engine/tick.ts`, `engine/ledger.ts`, `engine/scoring.ts`, `engine/state/invariants.ts`, `engine/state/invariants-extra.ts`, `engine/observe.ts`, `engine/observe-alerts.ts`, `engine/observe-views.ts`; `tools/registry/field-work.ts`, `tools/registry-work-orders.ts`, `tools/work-order-planning.ts`, `tools/work-order-label-checks.ts`, `tools/registry/inputs.ts`, `tools/registry/w3-read-tools.ts`, `tools/registry/observability.ts`, `tools/registry/community.ts`, `tools/registry/types.ts`, `tools/registry-types.ts`, `tools/registry.ts`, `tools/input-schema-fallbacks.ts`, `tools/tool-codes.ts`; `runner/personas.ts`, `runner/lifecycle-drivers-environmental.ts`.
+Re-verification on 2026-12-29 against the current `src/` and `lat.md/` tree. No `bun test`, no full check chain and no dispatcher probe were run.
 
 ## Method
 
-Started at `TOOL_REGISTRY`, followed `providerVisibleTools`/`exportToolSchemas`, `availableToolsForState`, `normalizeToolArgKeys`/`validateToolArgs` and `invokeTool`, then handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants. Searched for callers of each named helper and for duplicate registrations, caller-controlled economics, alias/units/integer handling, phase/horizon boundaries and persistence. Prior findings were used only as leads and re-derived from current source.
+- Evidence classes: `source-verified` for every check; `runtime-probed` not claimed.
+- Each `src/...ts#symbol` cited by the prompt was checked for file presence, declaration, export and identifier occurrences across `src/`.
+- Every `lat.md/...` document and every line referenced during the trace was read in the current tree.
+- Findings were re-derived from current code, not from prior reports; preceding report content was replaced.
 
-## Not done
+## Prompt-cited source symbol anchors
 
-No tests, test harness, check chain, live provider, or fixed-seed dispatcher probe. Committed artifacts were not treated as proof of today's runtime behavior. The economics gate (stage 8) is therefore **not verifiable** here; only source-derived cost bounds are reported.
+| Anchor | File present | Symbol present | Occurrences in `src/` |
+|---|---|---|---|
+| `src/farmbench/catalog/products.ts#ProductCatalogSchema` | yes | yes | 5 |
+| `src/farmbench/catalog/products.ts#loadProductCatalog` | yes | yes | 5 |
+| `src/farmbench/catalog/schemas.ts#CROP_IDS` | yes | yes | 22 |
+| `src/farmbench/engine/fertilizer.ts#isFertilizerProductId` | yes | yes | 6 |
+| `src/farmbench/engine/fertilizer.ts#fertilizerNutrientApplication` | yes | yes | 5 |
+| `src/farmbench/engine/soil.ts#applyNutrients` | yes | yes | 19 |
+| `src/farmbench/engine/soil.ts#applyLime` | yes | yes | 9 |
+| `src/farmbench/engine/soil-amendments.ts#AMENDMENT_PROFILES` | yes | yes | 13 |
+| `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` | yes | yes | 5 |
+| `src/farmbench/engine/varieties.ts#varietiesForCrop` | yes | yes | 13 |
+| `src/farmbench/engine/varieties.ts#rankVarieties` | yes | yes | 2 |
+| `src/farmbench/catalog/seed-populations.ts#seedRateSeedsPerAcre` | yes | yes | 9 |
+| `src/farmbench/catalog/seed-populations.ts#seedPopulationForCrop` | yes | yes | 11 |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | 9 |
+| `src/farmbench/engine/ledger.ts#postLedgerEntry` | yes | yes | 517 |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | 27 |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | 32 |
+| `src/farmbench/engine/application-constraints.ts#carryoverPlantBackDays` | yes | yes | 6 |
+| `src/farmbench/engine/application-constraints.ts#carryoverPlantBackMet` | yes | yes | 3 |
+| `src/farmbench/engine/community.ts#SPRAY_DRIFT_RISK_TOLERANCE` | yes | yes | 2 |
 
-## Result
+All 20 anchors resolve and are referenced beyond their own declaration.
 
-- Overall: **Partially functional**.
-- Technical support: fully functional stages 1, 2, 4, 5, 6; partially functional stages 3 and 7; stage 8 not verifiable.
-- Economics: **not established** (no positive-profit delta evidenced for crop protection SKUs on the declared seed).
-- Findings: 0 Critical, 0 High, 3 Medium (CP-1, CP-2, CP-3), 1 Low (CP-4).
+## Crop-protection trace symbols checked
+
+| Symbol / file | Resolves | Used by live path |
+|---|---|---|
+| `src/farmbench/tools/registry/field-work.ts:348` (`spray_field`) | yes | `availableToolsForState` (phase M/A/E) |
+| `src/farmbench/tools/registry/inputs.ts:158` (`order_input`) | yes | catalog purchase/delivery |
+| `src/farmbench/tools/registry-work-orders.ts:2001` (`createSprayWorkOrder`) | yes | `spray_field` handler |
+| `src/farmbench/engine/crop-operations.ts:866` (`applySprayWorkOrderCore`) | yes | completion seam |
+| `src/farmbench/engine/crop-operations.ts:1384` (`applySprayWorkOrder`) | yes | `applyCropWorkOrderCompletion` |
+| `src/farmbench/engine/crop-completion.ts:1772` | yes | scheduler completion |
+| `src/farmbench/engine/scheduler/index.ts:2706` | yes | tick `scheduler` system |
+| `src/farmbench/tools/work-order-label-checks.ts:100` (`applySprayLabelChecks`) | yes | `createSprayWorkOrder` |
+| `src/farmbench/tools/work-order-label-checks.ts:365` (`checkZoneSprayBlocks`) | yes | zoned booking |
+| `src/farmbench/tools/work-order-label-checks.ts:525` (`checkStandardSprayBlocks`) | yes | whole-field booking |
+| `src/farmbench/tools/work-order-planning.ts:451` (`sprayLegalContextWithBuffer`) | yes | label gates |
+| `src/farmbench/engine/application-constraints.ts:714` (`CROP_PROTECTION_LABELS`) | yes | labels/booking/completion |
+| `src/farmbench/engine/application-constraints.ts:1162` (`labelRateExceeded`) | yes | `spray_field` pre-check |
+| `src/farmbench/engine/application-constraints.ts:1181` (`duplicateSprayForField`) | yes | `spray_field` gate |
+| `src/farmbench/engine/application-constraints.ts:1814` (`resistanceFactorAfterSpray`) | yes | agronomy resistance |
+| `src/farmbench/engine/input-market.ts:595` (`placeInputOrder`) | yes | `order_input` |
+| `src/farmbench/engine/input-market.ts:1049` (`deliverDueInputOrders`) | yes | `market-system.ts:1008` |
+| `src/farmbench/tools/registry/w3-read-tools.ts:223` (`get_crop_protection_label`) | yes | provider-visible |
+| `src/farmbench/tools/registry/observe.ts:478` (`get_inventory`) | yes | provider-visible |
+| `src/farmbench/engine/observe.ts:5509` (`buildObservation`) | yes | field/observation read |
+| `src/farmbench/engine/agronomy-spray-efficacy.ts` (`sprayEfficacyForField`) | yes | agronomy |
+| `src/farmbench/engine/agronomy.ts:1047` (`fieldPestQuality`) | yes | agronomy |
+| `src/farmbench/engine/state/invariants.ts:750` (`assertFieldChemicalState`) | yes | invariant hub |
+
+## Prompt-referenced docs (read in this pass)
+
+- `lat.md/tool-catalog.md` — resolved
+- `lat.md/tool-plumbing.md` — resolved
+- `lat.md/tools.md` — resolved
+- `lat.md/crops.md` — resolved
+- `lat.md/catalog-domains.md` — resolved
+- `lat.md/enterprise-economics.md` — resolved
+- `lat.md/land-water.md` — resolved
+- `lat.md/nutrient-herd-detail.md` — resolved
+- `lat.md/finance-night.md` — resolved
+- `lat.md/scoring.md` — resolved
+- `lat.md/tool-domains.md` — resolved
+- `lat.md/crop-operations.md` — resolved (spray efficacy, over-application, REI, label windows)
+- `lat.md/invariants.md` — resolved (field chemical invariants)
+- `lat.md/precision-agronomy.md` — resolved (spray thresholds, resistance, scouting)
+- `lat.md/compliance-trade.md` — resolved (label checks)
+- `lat.md/state-seams.md` — resolved (field/spray seams)
+- `README.md`, `CHANGELOG.md` — resolved
+
+## Summary
+
+- Prompt anchors checked: 20
+- Missing anchors: 0
+- Zero-caller anchors: 0
+- Runtime probes: none executed (no operator authorisation)
+- Findings re-derived: F-CP1..F-CP6 (see [findings-and-fixes.md](findings-and-fixes.md))

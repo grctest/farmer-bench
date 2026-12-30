@@ -1,46 +1,53 @@
-# Verification and limits — river surface right
+# Verification
 
-## Persona and scope
+## Method
 
-Seed `7`, ruleset `standard`, base opening farm with an `irrigation_pivot` parcel and `home_yard` farmstead, 365-day horizon. The audit covers only `river_surface_right` and the water state it controls; crop/pivot/tile/power interactions are traced only where a water action depends on them.
+- **Evidence class:** `source-verified` for every finding in this pass. No `runtime-probed` claims.
+- **Reading set:** root `README.md`, `CHANGELOG.md`, all non-test `lat.md/*.md` (except
+  `lat.md/tests/**` and `lat.md/.cache/**`), then current `src/` files cited per stage.
+- **Not used to establish status:** `plans/`, `deferred/`, the earlier audit folders, committed
+  reference artifacts, or the prior `river-surface-right` report.
+- **Not run:** `bun test`, the full check chain, any live model provider, any fixed-seed dispatcher
+  probe (not authorised for this pass).
 
-## What was checked (source-first)
+## What was actually executed (read-only, no state mutation)
 
-Read first: all emphasized non-test `lat.md/` docs (`land-water`, `catalog-domains`, `weather`, `crops`, `information-programs`, `scoring`, `finance-night`, `tool-catalog`, `tool-domains`, `tool-plumbing`, `tools`), plus root `README.md`/`CHANGELOG.md`; other `lat.md/` files were scanned for water claims. No `plans/`, `deferred/`, or `lat.md/tests/**` were used to establish current status.
+| Command | Purpose | Result |
+|---|---|---|
+| `cat src/farmbench/catalog/data/water/water.json` | confirm catalog row | `river_surface_right` matches prompt |
+| `sed`/`rg` on `catalog/water.ts`, `engine/water-rights.ts`, `engine/water-operations.ts`, `tools/registry/water.ts`, `tools/registry/water-operations.ts`, `tools/registry/field-work-irrigation-gates.ts`, `engine/observe-alerts.ts`, `engine/observe.ts`, `engine/tile-drainage.ts`, `engine/agronomy*.ts`, `engine/scoring.ts`, `engine/state/invariants-*.ts` | trace symbols and callers | all cited symbols resolve and appear beyond their declaration |
+| `bun -e "import {exportToolSchemas} …"` (pure schema projection) | verify registry construction has no duplicate tool names and inspect the closed schemas for `buy_water_right` / `get_water_status` | registry built cleanly; `get_water_status` schema excludes `plannedMm`/`plannedAcres` (RS-07); `buy_water_right` schema admits `years`, `acres`, `source_id`, `field_id`, `allow_capacity_regression` |
 
-Then traced from `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` → `invokeToolCore` → handler → engine mutation → scheduler/Night → observation → ledger/scoring → invariants, with symbol-level greps for every helper named in the prompt.
+## Symbol-to-caller verification
 
-Files/symbols read in current source include: `catalog/data/water/water.json`; `catalog/water.ts` (`loadWaterCatalog`, `parseWaterCatalog` + duplicate-id guard, `waterSourceById`, `waterSourceReliableFlowLpm`, `waterSourceDroughtAvailability`, `waterSourceCostCents`, `waterSourceDailyCapacityLpm`, `selectWaterSource`); `catalog/schemas.ts#WaterSourceDefinitionSchema`; `engine/water-rights.ts` (constants, `parcelSupportsIrrigation`, `ensureFieldWater`, `acquireWaterRight`, `wellCapacityMm`, `droughtSeverityForState`, `checkIrrigationFeasibility`, `irrigationVolumeLitres`, `irrigationEnergyKwh`, `irrigationEnergyCostCents`, `irrigationStageWeight`, `irrigationWindowAdvice`, `pivotUniformityFactor`, `walkPivotInspection`, winterisation/burst/frost helpers, `fieldWaterSetbackCheck`, `fieldSetbackDistancesFromFeatures`, `resolveWaterCallerInput`, `applyIrrigateCompletion`, `frostGuardActiveOn`, `fieldWaterBudgetView`, `waterPriorityAdvisory`); `engine/water-operations.ts` (`armFrostProtection`, `advanceWaterOpsNight`, `servicePivot`, `setDrainageBlocked`, `frostHarvestGateForField`); `engine/agronomy-field-weather.ts` (`blowoutProbabilityForField`, `settleFieldWeatherAndSoil`); `engine/agronomy.ts` (burst stamping, `drainedWaterloggingFactor`); `engine/community.ts#waterSetbackGate`; `engine/tile-drainage.ts`; `engine/soil.ts#waterStress`; `engine/yield.ts`; `engine/variable-irrigation.ts`; `engine/sensor-irrigation.ts`; `engine/tick.ts`; `engine/observe.ts` / `observe-alerts.ts` (`fieldDecisionProjection`, `WATER_REJECTION_SENTENCES`); `engine/ledger.ts`; `engine/scoring.ts#waterRightCapitalCents`; `engine/state/invariants*.ts#assertWater`; `tools/registry/water.ts#waterToolEntries`; `tools/registry/water-operations.ts`; `tools/registry/infrastructure.ts#repair_burst_pipe`; `tools/registry/field-work-irrigation-gates.ts#assertIrrigationOrderGates`; `tools/registry/crop-animal-expansion.ts#schedule_irrigation`; `tools/registry.ts`; `tools/registry-types.ts`; `runner/dispatcher.ts`.
-
-## Not run
-
-- No `bun test`, check chain, CI, or other test command (operator prohibition).
-- No model provider or live LLM call.
-- No fixed-seed dispatcher probe (no explicit operator authorization): **runtime behavior was not re-probed.** All positive/negative regression scenarios in `findings-and-fixes.md` are proposals, not executed results.
-- No source file, test, catalog, config, or `lat.md/` document was modified. Only the 15 report markdown files in `prompt_results/entity-readiness/water/river-surface-right/` were written.
-
-## Evidence classes
-
-| Class | Used |
+| Claim | Grep result |
 |---|---|
-| source-verified | Every current stage claim and every finding |
-| committed-artifact | none |
-| runtime-probed | none |
-| historical | Prior report in the target folder (lead only), prompt notes RS-01/RS-02, WF-02, RESOLVED-1/2/4, WATER-A..F |
+| `checkIrrigationFeasibility` live | `field-work-irrigation-gates.ts:64`, `observe-alerts.ts:4256` |
+| `fieldWaterSetbackCheck` live at settlement | `water-rights.ts:1876`, `field-work-irrigation-gates.ts:79/97` |
+| `fieldWaterBudgetView` live reader | `tools/registry/observability.ts:162/668` |
+| `frostGuardActiveOn` live | `water-operations.ts:501`, `tools/registry/water-operations.ts:364`, `observe-views.ts:5014` |
+| `applyWinteriseCompletion` live | `crop-completion.ts:1778`, `registry-work-orders.ts:2756` |
+| `winterisationStatus` live | `observe-alerts.ts:1516`, `water-operations.ts`, `infrastructure.ts:648`, `field-work`/`water` tools |
+| `burstPipeOutcome` live | `agronomy-field-weather.ts:259`, `agronomy-charges.ts:49`, `infrastructure.ts:708` |
+| `applyBurstToField` / `clearBurstFromField` live | `agronomy.ts:2391`, `water-operations.ts:1028/1081`, `infrastructure.ts:761` |
+| `pipeBurstIrrigationGate` / `applyBurstFromField` live | `water-rights.ts:732`, `applyIrrigateCompletion` |
+| `repair_burst_pipe` live | `tools/registry/infrastructure.ts:684` |
+| `advanceWaterOpsNight` live | `engine/labor-system.ts:578`, `engine/agronomy.ts:1294` |
+| `waterOpsAlerts` live | `observe-views.ts:7632`, `tools/registry/water-operations.ts:389` |
+| `tileDrainageForSoilWater` live | `agronomy-field-weather.ts:306` |
+| `drainedWaterloggingFactor` live | `agronomy.ts:1858`, `spatial-nutrients-spray-health.ts:466` |
+| `drainageTrafficabilityGain` live | `tile-drainage.ts:922` |
+| `effectiveDrainageCoefficientMmPerDay` live | `agronomy-field-weather.ts:198/200/306`, `scoring.ts:833`, `observe.ts:6108`, `observe-views.ts:5661` |
+| `irrigationStageWeight` live | `water-rights.ts` (`applyIrrigateCompletion`), `irrigationWindowAdvice` |
+| `pivotUniformityFactor` / `walkPivotInspection` live | `water-rights.ts:1885`, `field-work.ts` (`inspect_pivot`), `observe-alerts.ts:4277` |
+| `sensorIrrigationAdvice` live | `tools/registry/crop-animal-expansion.ts:345` (`schedule_irrigation`) |
+| `setVariableIrrigation` live | `tools/registry/crop-animal-expansion.ts:305`, `engine/imagery.ts` |
+| `yield.ts#waterStressFactor` advisory-only | no production settlement caller found; referenced only through diagnostics/labels |
 
-Prior committed artifacts (golden hashes, reference-year JSON) are dated evidence, not proof that today's source behaves identically; none was consulted to establish current behavior.
+## Limits
 
-## Confidence
-
-- High on catalog identity, purchase price/expiry/usage preservation, all feasibility codes, drought cutoff at feasibility and settlement, tariff, hazard/setback/drainage wiring, ledger and NAV.
-- High on RS-02 and RS-03 (direct call-site evidence with exact arithmetic).
-- Medium on RS-04 (economic arithmetic is source-derived; yield payback cannot be established without a run).
-- Low on economic profitability of the entity; a source-only audit cannot claim it.
-
-## Source-derived arithmetic (no runtime claim)
-
-- Design capacity: `420 LPM × 0.75 reliability = 315 LPM`; cutoff `0.35 + (1 − 0.75) × 0.5 = 0.475`.
-- At severity `0.30`: surface availability `1 − 0.30/0.475 ≈ 0.368` → `≈116 LPM`; well-curve availability `1 − 0.25×0.30 = 0.925` → `≈291 LPM` (basis of RS-03).
-- Purchase (1 yr, 40 acres): `80×2,500 + 420×100 + 40×1,000 = 282,000¢`; NAV residual `40×1,000 = 40,000¢` (basis of RS-04).
-- Settled surface energy: `(0.9 / 0.65) × 11 ≈ 15.2¢/ML`; 80 ML ≈ 1,218¢ (excludes labour and any energy-site modifiers).
-- Well capacity invariant floor: `water-rights.ts#assertWater` rejects zero/NaN `capacityLpm`, so the drought cut is a transient multiplier, never a zero-capacity well state.
+- Source-only: an impossibility or mis-wiring can be proven from source, but runtime success,
+  seeded behaviour and economic outcomes cannot be.
+- The `bun -e` schema projection imported the registry in a read-only process; it did not mutate
+  state, run a tick, or contact a provider.
+- All counts and citations reflect the working tree on 2026-12-29.

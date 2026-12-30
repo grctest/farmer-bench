@@ -1,37 +1,53 @@
 # Gate 7 — Recoverable at real cost
 
-**Gate verdict: Partial.** Replant and terminate-and-rotate are reachable and paid; re-cut and bale re-conditioning are not, and recovery never restores the lost stand age or the zoned stand itself.
+**Verdict: Partially functional.**
+
+Termination-and-rotate, re-seeding, re-cutting on the harvest path and selling
+down a lot are all reachable and priced. Re-conditioning a wet bale does not
+exist. The establishment penalty is persisted, so re-seeding does not restore
+free full value.
 
 ## Trace tuple
 
-| Element | Trace |
+| Slot | Evidence |
 |---|---|
-| Public tool/action and schema | `plant_field` with `replant: true`; `terminate_work_order`/`terminate_cover`; `manage_forage action: test|budget`; `manage_storage` (grain aeration/drying); `sell_forage`; `manage_livestock` feed |
-| Registration/availability predicate | phase-gated M/A/E; replant requires `field.cropStand.stage === 'failed'` or `replantRecommended` (`registry-work-order-planting.ts:845-885`) |
-| Handler | `createPlantingWorkOrder`; `createTerminateWorkOrder`; `forageToolEntries` |
-| Engine mutation | Replant replaces the stand with a fresh `createCropStand` (`plantingYear` = now); termination removes `cropStand` and banks N through `applyCoverTermination` (`crop-operations.ts:1446-1574`); forage test adds a bounded lab record |
-| Scheduler/Night caller | Seed expense on dispatch (`runScheduler`); termination and mowing fuel/wear; Night resolves tests |
-| Persisted state | New `cropStand`, `fieldHistory` row, `forage.tests`, soil N after termination |
-| Observation/alert | `REPLANT_REQUIRED` result with `replantEconomics` (whole-field only); termination `NOT_A_COVER` guard; test turnaround in `manage_forage status` |
-| Recovery action | Re-seed, terminate-and-rotate, sell/dry hay, lab test |
-| Buyer/disposal gate | see gate 8 |
-| Ledger/NAV settlement | Seed purchase debit; fuel/wear; no restoration of perennial NAV beyond the fresh stand's establishment basis |
-| Exact source symbols | `src/farmbench/tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `src/farmbench/engine/crop-operations.ts#applyCoverTermination`; `src/farmbench/tools/registry-work-orders.ts#COVER_TERMINATION_CROP_IDS`, `#terminationAllowedForStand`; `src/farmbench/engine/forage.ts#testForageLot` |
+| Public tool / action and schema | `terminate_crop`; `plant_field`; `harvest_field`; `manage_forage` (`rake_forage`/`bale_forage`); `sell_forage` |
+| Registration / availability predicate | `terminate_crop` / `plant_field` / `manage_forage` / `sell_forage` phase `M/A/E`; `harvest_field` phase `*` |
+| Handler | `createTerminateWorkOrder` → `applyCoverTermination`; `applyBrake`; `applyHarvestFieldChanges`; `applyForageWorkOrderCompletion` |
+| Engine mutation | `cropStand` removed and N credit banked on termination; new stand with fresh `alfalfaEstablishmentFactor` at replant; `cutIndex+1` and GDD reset on harvest; windrow→lot on bale |
+| Scheduler / Night caller | work-order completion; `advanceForageNight` |
+| Persisted state | `fields[].cropStand`, `fields[].soil`, `fields[].residueKgHa`, `extendedSystems.forage`, `inventory`, `ledger` |
+| Observation / alert | `forageAlerts`; notice wall; `get_field_status` |
+| Recovery action | re-seed (terminate + plant), re-cut (harvest path), sell/divert, terminate-and-rotate |
+| Buyer / disposal gate | `sell_forage`; `chargeUnsafeForageDisposalOnce` (shared waste duty); lot refusal |
+| Ledger / NAV settlement | seed cost, fuel/labour via work-order settlement, storage fee `pay`, spoilage/combustion `losses`/`inventory`, sale `crop_sales`/`cash`, N-credit is soil only (no cash) |
+| Exact source symbol | `applyCoverTermination` (`crop-operations.ts:1496`), `coverTerminationEligible` (`registry-work-orders.ts:218`), `replantEconomics` (`timing-curves.ts:891`), `alfalfaEstablishmentFactor` (`crop-quality.ts:611`) |
 | Evidence class | source-verified |
 
-## Recovery options compared
+## Recovery comparison (source-derived)
 
-| Option | Reachable | Cost | Once-only | Residual damage |
+| Recovery | Reachable | Real cost | Bounded / once | Residual damage |
 |---|---|---|---|---|
-| Re-seed (replant) | Yes after a **failed** stand (frost/drown/hail/drought/heat). For **alfalfa** no `REPLANT_TRIGGERS` entry exists, so crusting never sets `replantRecommended` (`timing-curves.ts:484-542`). | Seed 9,100¢/ac at 17.5 lb/ac × 520¢/lb, plus fuel/operator | Yes, a new stand replaces the failed one | Stand age restarts at year 1; prior history stays; no insurance of the lost stand |
-| Re-cut | Whole-field: yes, the stand resets and can be cut again after 1,000 GDD. Zoned: **no** — the stand is removed at cut 1. | Fuel/wear per cut | Per cut | Zoned stand unrecoverable |
-| Re-condition bales | **No dedicated hay re-conditioning tool.** Aeration/drying (`withAerationMetadata`, `dryGrainLot`) is the grain-lot path; hay lots carry `nightlySpoilageOwned` and simply spoil. | n/a | n/a | Combustion risk persists |
-| Divert to feed | Hay is a ration product; feeding consumes the lot at nominal feed value | Feed value | Yes | Wet/heat-damaged lot is not restored |
-| Terminate and rotate | Yes; `COVER_TERMINATION_CROP_IDS` includes alfalfa so termination banks residue N | Machine/fuel | Yes per field-year | Perennial stand and its NAV are removed |
-| Lab test | Yes, 4,500¢ and a seeded turnaround | 4,500¢ | Capped 24 pending | RFV revalues but cannot lower moisture or combustion risk |
+| **Re-seed** | `terminate_crop` → `plant_field` (needs seed delivery; `NEEDS_INPUT_DELIVERY` if not) | seed + fuel/labour; `alfalfaEstablishmentFactor` re-applied from the new planting day, population and seedbed water | one stand per planting; seeding terminates prior stand | the late/seedbed penalty is re-applied; no free reset of cumulative quality |
+| **Re-cut (harvest path)** | `harvest_field` again after another 1,000 GDD | fuel + labour + machinery wear on the work order | `cutIndex` increments; `withHarvestHistoryOncePerCropYear` dedupes history | the previous cut's delay/rain quality loss is banked in the lot; stand age still decays |
+| **Re-cut (`manage_forage`)** | refused in same crop-year (`forageCutBlockReason` → `NO_FORAGE_STAND`) | n/a | one cut per field per crop-year | only next-season mow |
+| **Rake** | `manage_forage operation=rake_forage` adds +2 `qualityPct` | work-order fuel/labour | one rake per windrow | does not remove `rainHits` or restore rain grade |
+| **Re-condition bales** | **no tool exists** | n/a | n/a | a wet bale stays wet; only sale or disposal |
+| **Divert / sell down** | `sell_forage`; unsafe lots via shared waste duty | 0 (sale) or published duty (`UNSAFE_FORAGE_DISPOSAL_DUTY`) | one disposal charge per lot per crop-year (`chargeUnsafeForageDisposalOnce`) | sold at the degraded grade/RFV; no recovery of full value |
+| **Terminate and rotate** | `terminate_crop` then `plant_field` follower | work-order fuel/labour, foregone stand value | N credit banked once per termination; `coverTerminationEligible` true for alfalfa | stand value lost; the follower gets the +2% legume quality credit |
 
-## Notes
+## Cost and ledger reconciliation
 
-- Termination of a healthy alfalfa stand is deliberately allowed (it is on the cover-eligible list), so the agent can always exit the perennial at a real machine cost rather than being trapped.
-- No recovery path restores `standAgeFactor`; the only "reset" is replanting, which loses all accumulated stand value and age.
-- Because the default zoned stand vanishes at cut 1, there is nothing left to recover after harvest; the loss is silent.
+- `applyCoverTermination` banks N (`coverCropNitrogenCredit`) into `soil`, not cash;
+  the 5,000¢/ac ecological service credit is **cover_mix only** (`isCoverMix`),
+  so alfalfa termination does not mint a per-acre cash credit.
+- Every work-order completion posts fuel/labour through the scheduler's
+  machine-physics settlement (`machinePhysicsForOrder`) once per order id.
+- Bale storage cost is charged once by `pay(..., 'storage')` on the lot.
+- Replay safety: `postLedgerEntry` and the order-id-keyed effect data prevent a
+  duplicate completion from re-charging a re-seed, re-cut or bale.
+
+## Gaps
+
+- No bale re-conditioning (drying/aeration) tool exists (F-20).
+- No winterkill recovery path because no winterkill exists (F-01).

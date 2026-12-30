@@ -1,97 +1,82 @@
-# Stage 13 - Profit, invariants and repeatability
+# Stage 13 — Profit, invariants and repeatability
 
-**Stage verdict: Partially functional technically; economically not viable as a
-paid specialist.** No fixed-seed run was executed (no probe authorized), so this
-document reconciles the fee and the structural cash flows from source. Neither
-the 15,000c fee nor generic reference profitability is used to claim this
-specialist is profitable.
+**Stage verdict:** Not probed for economics; technical support Partially
+functional (source-verified; no fixed-seed 365-day run executed).
 
-Fixed context: seed `agronomist-audit-2026` (reasoning only), ruleset
-`realism_v1`, opening `buildStartingState(loadCatalogBundle())` (10,000,000c
-cash, 5,000,000c operating line, no crop stand on day 1), horizon 365 days /
-1,460 ticks.
+## Source-derived season reconciliation
 
-## Technical support (source-verified)
+| Item | Value | Authority | Evidence |
+|---|---|---|---|
+| Agronomist fee per consult | 15,000¢ | `SPECIALISTS.agronomist.costCents` | source-verified |
+| Per-year agronomist cap | 6 | `MAX_CONSULTS_PER_SPECIALIST` | source-verified |
+| Max agronomist spend / year | 90,000¢ | 6 × 15,000 | source-verified (arithmetic) |
+| Shared annual cap | 24 | `MAX_CONSULTATIONS` | source-verified |
+| Starting farm | 40 acres (`home_place_40`) | `catalog/data/parcels.json` | source-verified |
+| Fee per starting acre | 375¢/acre | 15,000 / 40 | source-verified (arithmetic) |
+| Scouting visit on 40 ac | 2,500¢ | 1,500 + 25 × 40 | source-verified (arithmetic) |
+| Advice lifetime | 90 days from arrival | `STALE_ADVICE_DAYS` | source-verified |
+| Reply lag | 3 days | `SPECIALISTS.agronomist.lagDays` | source-verified |
 
-| Requirement | Evidence | Status |
-| --- | --- | --- |
-| One bounded consult cycle completes: request -> fee -> Night reply -> record -> observation | stages 1-11 traces; `finance-system.ts` 184 | Supported |
-| Guard paths fail safely | out-of-scope, short brief, budget cap, insufficient funds all return before mutation (`consultation.ts` 383-415, 451-477); conflict without second opinion holds spray (`field-work-resistance.ts` 239-255); PHI/REI remain blocking (`registry-work-orders.ts` 2204-2252) | Supported |
-| State invariants | `assertConsultationState` runs from the hub (`invariants.ts` 198) and bounds count, ids, fee, quality, conflict, dates, suggestion, per-specialist year caps | Supported with gaps (AGR-AUD-12) |
-| Second cycle / repeatability | annual budget resets on `requestedYearIndex`; records persist; 24/6 caps repeat each year; a second opinion can be booked as a second paid consult (500c-30000c depending on specialist) | Supported |
-| Year-boundary durability | expiry and budget use absolute/`yearIndex*365+day` arithmetic (`info-state.ts` 319-345; `consultationIsFresh` 1207-1224) | Supported |
-| Terminal 365-day state without harness fault | not demonstrated at runtime; source has no throw in the normal agronomist path | Not verified (no probe) |
+The fee is a real cash expense: `professional_fees` debit / `cash` credit
+lowers `computeNav`'s cash asset by 15,000¢. Advice itself changes no crop state,
+so the only way the fee can pay for itself is through the decision it changes
+(`scout_field`, `spray_field`, `record_crop_plan`) or by avoiding a wrong one.
+No source-derived calculation can establish a positive expected return; that
+requires a fixed-seed 365-day run. Neither the 15,000¢ fee nor a generic
+reference profitability proves this specialist profitable.
 
-**Technical result: partially supported.** The machinery is complete enough to
-run and fail safely; the content defects (AGR-AUD-01/02) keep it from being a
-meaningful specialist.
+## Guard paths (source-verified failure modes)
 
-## Economic reconciliation (source-derived bounds)
+| Guard | Input | Outcome | Exact source |
+|---|---|---|---|
+| Out-of-scope topic | `specialistId:'agronomist', topic:'finance'` | `VALIDATION_ERROR` `{field:'topic', reason:'topic outside specialist scope'}`, no charge | `consultation.ts#requestConsultation` |
+| Unknown topic | `topic:'pest'` | `VALIDATION_ERROR`, no charge | `consultation.ts#requestConsultation` |
+| Short brief | 12-char trimmed limit; e.g. `'spray'` | `VALIDATION_ERROR`, no charge | `consultation.ts#MIN_BRIEF_CHARS` |
+| Oversized brief | > 4,000 chars | `VALIDATION_ERROR` with `length`/`maxLength`, no charge | `consultation.ts#MAX_BRIEF_CHARS` |
+| Exhausted per-specialist budget | 7th current-year agronomist request | `RECORD_CAP_EXCEEDED`, no charge | `consultation.ts#MAX_CONSULTS_PER_SPECIALIST` |
+| Exhausted shared budget | 25th current-year request | `RECORD_CAP_EXCEEDED`, no charge | `consultation.ts#MAX_CONSULTATIONS` |
+| Insufficient cash | cash < 15,000 | `INSUFFICIENT_FUNDS`, no record | `consultation.ts#requestConsultation` |
+| Horizon overflow | booking day 363+ | `VALIDATION_ERROR` `{field:'arrivalYearIndex', reason:'reply would fall outside the 365-day run horizon'}` | `consultation.ts#requestConsultation` |
+| Conflict without second opinion | confident `seek_second_opinion` + scouting present | `spray_field` → `BELOW_ACTION_THRESHOLD` with `manage_consultation action=resolve_second_opinion` | `field-work-resistance.ts#sprayThresholdBlock` |
+| PHI block | spraying with active PHI | `ZONE_PHI_BLOCKED` / label gate | `crop-zones.ts`, `field-work.ts#spray_field` |
+| Cancellation after reply | `cancel` on a resolved consult | `PRECONDITION_FAILED`, fee not refunded | `consultation.ts#cancelConsultation` |
+| Cancellation before reply | `cancel` while pending | refund equals fee, record removed | `consultation.ts#cancelConsultation` |
+| Zero cash | farm with 0¢ cash | `INSUFFICIENT_FUNDS`, no ledger post | `consultation.ts#requestConsultation` |
 
-The opening farm has 10,000,000c cash. One agronomist consult costs exactly
-15,000c. The per-year agronomist cap is 6, so the maximum specialist spend in
-the fixed 365-day run is 90,000c (0.9% of opening cash), plus a free second
-opinion per reply.
+## Invariants
 
-Cash-flow terms of one consult:
+`assertStateInvariants` includes the consultation domain check
+(`engine/state/invariants.ts` line 203), which validates, for every request:
+record count ≤ 24, unique ids, per-`(year, specialist)` count ≤ 6, fee equals
+the catalog fee for non-standing-priced specialists (`agronomist` = 15,000),
+`briefQuality` in [0.5, 1], `conflictOfInterest` equals
+`SPECIALISTS[id].conflict`, topic in `CONSULT_TOPICS`, specialist valid, dates in
+range and ordered, `confidence` in [0,1], suggestion in `CONSULT_SUGGESTIONS`,
+deliverable shape, contract verdict shape, expiry ordering, boolean
+`adviceApplied`/`conflictNoted`, and `isValidSecondOpinion`. `runTick` runs
+`assertStateInvariants` after each tick (summary invariants always; full hub at
+Night close).
 
-| Term | Amount | Evidence |
-| --- | --- | --- |
-| Fee at booking | -15,000c | `consultation.ts` 523-539 |
-| Reply settlement | 0c | `advanceConsultationNight` has no ledger call |
-| Second opinion | 0c | `resolveSecondOpinion` data `costCents: 0` (1175) |
-| Downstream spay/plan/scout | tool-owned, unchanged by the consult | stages 8-9 |
-| Revenue channel | none exists | whole-tree `.suggestion` search |
+## Repeatability (source argument)
 
-Because the only decision edge is a hold, booking can never increase the set of
-feasible actions. It can only:
+- **Annual reset.** Budgets are keyed on `requestedYearIndex`; a second year
+  starts with 0 used for both caps while old records stay retained (up to 24).
+- **Retention.** `pruneResolvedForRetention` only retires resolved requests and
+  preserves unresolved ones, so a pending consult cannot be silently dropped by
+  retention pressure.
+- **Determinism.** Reply confidence/suggestion and the second-opinion draw are
+  seeded (`consult.reliability`, record id, day), and step order in
+  `advanceConsultationNight` is deterministic.
+- **Conflict/standing durability.** `conflictOfInterest`, `conflictNoted`,
+  `secondOpinion` and reputation scores are persisted on the record and
+  `state.reputation`, surviving subsequent ticks and year rollover.
+- **What remains unproven.** No fixed-seed 365-day run was executed to show:
+  (a) the season can be played to a terminal state with consults; (b) the 3-day
+  lag is observed through the public dispatcher; (c) the same seed repeats; or
+  (d) any economic benefit. Those remain **not probed**.
 
-1. cost 15,000c and change nothing (suggestion `investigate`/`no_action`), or
-2. cost 15,000c and impose a hold that is cleared for free, or left to block a
-   spray for up to the 90-day advice life.
+## Defects touching this stage
 
-A hold is information-free: the draw does not read the farm, so in expectation
-it cannot improve a spray decision, and it can delay a beneficial spray. The
-rational 365-day policy is therefore not to book the specialist. The
-information source is a separate surface: 15,000c per read (or 42,000c/year
-subscription) buys a grounded but biased observation whose sale use is capped
-at ±1%; whether that is worth it depends on the price signal, and this audit
-does not establish it.
-
-**Economic result: not viable as a specialist; the information source's
-expected value is unproven.** Neither result depends on a seed draw.
-
-## Full trace of the profit/invariant path
-
-| Layer | Detail | Class |
-| --- | --- | --- |
-| Public tool/action | `manage_consultation action=request/status/resolve_second_opinion/cancel`; `spray_field` as the only downstream consumer | SV |
-| Exact schema | consult 67-163; spray 377-381; no money or standing argument exists | SV |
-| Registration/availability | consult and spray both `M/A/E`; consult has no predicate/prerequisite | SV |
-| Handler | consultation registry 166-355; spray 382-464 | SV |
-| Engine mutation | fee/record (consultation.ts 523-547); reply (593-788); spray work order (`createSprayWorkOrder`) | SV |
-| Scheduler/Night caller | `finance-system.ts` 184 (reply); scheduler completes the spray order | SV |
-| Persisted state and invariants | `ConsultationRecord[]` bounded at 24, `assertConsultationState` from `invariants.ts` 198; ledger/cash equality 247-251 | SV |
-| Observation/alert | `consultationAlerts` -> `observe-views.ts` 5061; `CONSULT_REPLY_READY` notice | SV |
-| Ledger/NAV settlement | professional_fees 15,000c debit / cash credit; NAV cash at `scoring.ts` 839, `scoreFarmRun` 1291 | SV |
-
-## Repeatability and persistence
-
-- Budget caps reset by year; retained records persist until pruned. A second
-  year (if the run continues) can book another 6 agronomist consults.
-- The conflict flag is stored per record, not per agent, and is re-derived from
-  `SPECIALISTS` at booking - a caller cannot set it.
-- Standing persists across years but is not consumed by any agronomist decision
-  (AGR-AUD-06).
-- No state-corrupting or money-minting path was found in the agronomist loop.
-
-## Findings touching this stage
-
-- **AGR-AUD-01 (High)**, **AGR-AUD-02 (High)** - the economic and content core.
-- **AGR-AUD-12 (Low)** - invariant coverage gaps.
-- **AGR-AUD-13 (Low)** - multi-year horizon rejection.
-
-## Not re-probed
-
-No 365-day run, no second cycle, no terminal-state check. The reconciliation
-above is arithmetic over published constants and source-read cash flows.
+- AGRO-01, AGRO-02 (Medium) and AGRO-03..07 (Low) — see
+  [findings-and-fixes.md](findings-and-fixes.md). None is an invariant
+  violation or crash in source; all are recovery-path, readout or scope issues.

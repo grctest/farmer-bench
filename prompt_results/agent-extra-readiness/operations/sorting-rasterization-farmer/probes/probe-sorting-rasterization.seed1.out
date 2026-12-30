@@ -1,0 +1,185 @@
+{
+  "sort": {
+    "inputIds": [
+      "WO-2",
+      "WO-1",
+      "WO-3",
+      "WO-4",
+      "WO-5"
+    ],
+    "resultIds": [
+      "WO-3",
+      "WO-1",
+      "WO-2",
+      "WO-4",
+      "WO-5"
+    ],
+    "stableAcrossReversedInput": true,
+    "priorityDescending": true,
+    "expected": [
+      "WO-3",
+      "WO-1",
+      "WO-2",
+      "WO-4",
+      "WO-5"
+    ]
+  },
+  "sortTieBreaks": {
+    "resultIds": [
+      "WO-13",
+      "WO-11",
+      "WO-10",
+      "WO-12"
+    ],
+    "expected": [
+      "WO-13",
+      "WO-11",
+      "WO-10",
+      "WO-12"
+    ]
+  },
+  "selectNext": {
+    "atTick0": "WO-2",
+    "atStarvedTick": "WO-1",
+    "starvationWaitTicks": 40
+  },
+  "preempt": {
+    "preemptedIds": [
+      "WO-LOW"
+    ],
+    "displacedStatus": "queued",
+    "displacedMachineId": null,
+    "displacedOperatorId": null,
+    "displacedStale": true,
+    "displacedDoneAcres": 20,
+    "displacedDoneRuns": 1,
+    "coverageSurvived": true,
+    "samePriorityUntouched": true,
+    "higherPriorityUntouched": true,
+    "invariantsAfter": "ok",
+    "requeuedWithoutMachine": true
+  },
+  "raster": {
+    "cellM1": {
+      "cols": 285,
+      "rows": 285,
+      "cells": 81225,
+      "doneAcres": 5,
+      "impliedAcres": 5.0526,
+      "outsidePrefixCells": 0,
+      "runCount": 1,
+      "recomputeMatchesStored": true,
+      "maskDetail": "full",
+      "secondAdvanceMaskRecomputed": true,
+      "invariants": "ok"
+    },
+    "cellM5": {
+      "cols": 57,
+      "rows": 57,
+      "cells": 3249,
+      "doneAcres": 5,
+      "impliedAcres": 5.2632,
+      "outsidePrefixCells": 0,
+      "runCount": 1,
+      "recomputeMatchesStored": true,
+      "maskDetail": "full",
+      "secondAdvanceMaskRecomputed": true,
+      "invariants": "ok"
+    },
+    "cellM10": {
+      "cols": 29,
+      "rows": 29,
+      "cells": 841,
+      "doneAcres": 5,
+      "impliedAcres": 5.5172,
+      "outsidePrefixCells": 0,
+      "runCount": 1,
+      "recomputeMatchesStored": true,
+      "maskDetail": "full",
+      "secondAdvanceMaskRecomputed": true,
+      "invariants": "ok"
+    }
+  },
+  "runCap": {
+    "gridCells": 40000,
+    "encodedRuns": 7919,
+    "cap": 512,
+    "noteEmitted": true,
+    "noteSample": "[work-orders] mask cap exceeded; falling back to permille bands: WO-RUNCAP (7919 runs over cap)",
+    "maskDetail": "run-cap",
+    "coverageNote": {
+      "mapState": "simplified",
+      "reason": "run-cap",
+      "capValue": 512
+    },
+    "doneRunsEqualsPermille": true,
+    "doneAcres": 4.99162870563674,
+    "progressPct": 50.50101171410587,
+    "invariants": "ok"
+  },
+  "runCapResolutionControl": {
+    "gridCells": 1600,
+    "encodedRuns": 389,
+    "cap": 512,
+    "noteEmitted": true,
+    "noteSample": "[work-orders] mask cap exceeded; falling back to permille bands: WO-RUNCAP-C5 (mask 5.189 acres disagrees with 4.992 worked acres)",
+    "maskDetail": "full"
+  },
+  "cellCapBoundary": {
+    "acres_24.5": 99225,
+    "acres_24.6": 99856,
+    "acres_24.67": 99856,
+    "acres_24.68": null,
+    "acres_24.8": null,
+    "acres_40": null,
+    "exactMaxCellsAcres": 24.675,
+    "nextSquareCells": 100489,
+    "cap": 100000
+  },
+  "cellCap": {
+    "gridNull": true,
+    "noteEmitted": true,
+    "noteSample": "[work-orders] mask cap exceeded; falling back to permille bands: WO-CELLCAP (161874 cells over cap)",
+    "maskDetail": "cell-cap",
+    "coverageNote": {
+      "mapState": "unavailable",
+      "reason": "cell-cap",
+      "capValue": 100000
+    },
+    "doneRunsCount": 1,
+    "doneAcres": 20,
+    "progressPct": 50,
+    "invariants": "ok"
+  },
+  "cellCapResolutionControl": {
+    "gridCells": 6561,
+    "maskDetail": "full"
+  },
+  "unsupportedResolution": {
+    "gridNull": true,
+    "noteSample": "[work-orders] mask cap exceeded; falling back to permille bands: WO-RES7 (unsupported cellM 7)",
+    "maskDetail": "unsupported-resolution",
+    "coverageNote": {
+      "mapState": "unavailable",
+      "reason": "unsupported-resolution"
+    }
+  },
+  "invariants": {
+    "sortedDisjoint": "accepted",
+    "permilleBands": "accepted",
+    "unsorted": "coverage runs must be sorted and non-overlapping",
+    "overlapSameRow": "coverage runs must be sorted and non-overlapping",
+    "negativeRow": "coverage runs must be valid non-empty rectangles",
+    "emptyRun": "coverage runs must be valid non-empty rectangles",
+    "overCellCap": "coverage runs must be valid non-empty rectangles",
+    "overRunCap": "coverage runs exceed the run cap",
+    "doneAcresOverAcres": "coverage doneAcres must be within [0, orderAcres]",
+    "progressPctMismatch": "progressPct must equal doneAcres/orderAcres*100"
+  },
+  "queueRelease": {
+    "status": "queued",
+    "machineId": null,
+    "operatorId": null,
+    "doneAcresKept": true
+  }
+}

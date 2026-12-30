@@ -1,70 +1,52 @@
-# Stage 7 — Repeatable and economical
+# Stage 7 — Failure modes and recovery
 
-**Gate:** a second cycle or equivalent season path works, guard paths fail safely, and a fixed-seed
-365-day run can reach terminal state without harness faults. Report technical support and economic
-viability separately; neither generic reference profitability nor one seed establishes entity
-profitability.
+## Scope
 
-## Evidence matrix
+Enumerate the regulator-specific failure modes: a missing counterparty key, an out-of-range
+standing, a blocked sale on low standing, a missed lease notice, and a caller-forged band. Each
+rejection must be specific, non-destructive and recoverable.
 
-| Check | Evidence | Class |
-|---|---|---|
-| Repeat cycle: filing markers year-scoped | `compliance.ts#complianceFiledDay` (201–268) scopes acreage to `yearIndex`; `complianceMissingKey`/`compliancePenalizedKey` (185–198) include year | source-verified |
-| Repeat cycle: reputation persists across years | `state.reputation` survives tick/year (`tick.ts:98–119`); `adjustReputation` stamps `lastUpdateYearIndex` (236) | source-verified |
-| Repeat cycle: inspection lottery per-year/day keyed | `compliance-night.ts:43–55` draws by `clock.day`, `yearIndex`, `entry.id`; inspected violations skipped at 36–37 | source-verified |
-| Guard: unknown buyer/counterparty | `getCounterpartyReputation` returns neutral default (reputation.ts 136–147); `get_reputation` returns `OK` with neutral record | source-verified |
-| Guard: out-of-range standing | `clampScore` (reputation.ts 529–535); `assertReputation` rejects out-of-range (invariants-community.ts 215–217) | source-verified |
-| Guard: insufficient cash | `file_report` legacy branch returns `INSUFFICIENT_FUNDS` (compliance.ts 655–664); Night uses `payOrAccrue` so a cash-poor farm still books the fine (compliance-night.ts 63–77) | source-verified |
-| Guard: blacklisted buyer | `buyerStandingBlock` (buyer-standing.ts 222–235) returns `BUYER_SUSPENDED` with a concrete enabling tool | source-verified |
-| Harness fault separation | `runner/rankability.ts#isRankable`, `season/attempt.ts#seasonFailureClass` (documented in `lat.md/scoring.md:53–71`); no regulator-specific harness path | source-verified (docs) |
-| Committed reference profitability | `docs/reference/scripted-year-baseline.json` holds 120 lens counterfactuals on seed 3, all attempts `profitable: false` per `lat.md/scoring.md:97–101` | committed-artifact |
-| Regulator price channel magnitude | `REGULATOR_COMPLIANCE_WEIGHT = 0.25` (buyer-standing.ts:115), price band ±5% (reputation.ts:103–106) ⇒ factor in [0.9875, 1.0125] | source-verified (arithmetic) |
-| No runtime probe | No dispatcher probe authorized; no `bun test` run | source-verified (audit method) |
+## Failure-mode matrix
 
-## Complete trace
+| Scenario | Current behaviour | Specific? | Non-destructive? | Recoverable? | Evidence class | Result |
+|---|---|---|---|---|---|---|
+| Missing `regulator` record in state | `getCounterpartyReputation` falls back to `defaultCounterpartyReputation()` (score 50) (`reputation.ts:136–147`); `get_reputation` returns `OK` with a neutral record, no `UNKNOWN_COUNTERPARTY` | no | yes | yes (re-seeded by `createReputationState`) | source-verified | **finding REG-14 (Low)** |
+| Unknown counterparty id (`regulatorx`) | same neutral fallback returns `OK`; no rejection | no | yes | n/a | source-verified | **REG-14** |
+| Out-of-range standing | `clampScore` clamps to 0..100 (`reputation.ts:527–534`); a non-finite score returns 50; an ask for >100 returns 100 | n/a (silent clamp) | yes | yes | source-verified | pass |
+| Blocked sale on low regulator standing | `getBuyerStanding` derives only a ±1.25% factor from the regulator score; `buyerStandingBlock` checks the buyer's own band and `blacklistedBuyers` list, not the regulator | n/a | yes | n/a | source-verified | pass (no block by design) |
+| Caller-forged band/score | `getBuyerStanding(state, buyerId)` takes no score/band; `get_reputation` takes only `counterpartyId`; no tool calls `adjustReputation` with a caller number | yes (impossible) | n/a | n/a | source-verified | pass |
+| Unknown `report_type` on `file_report` | returns `VALIDATION_ERROR` with `knownReportTypes` and no state change (`compliance.ts:633–644`) | yes | yes | yes (retry with a known type) | source-verified | **pass (REG-04 resolved)** |
+| Missed lease notice | requirement due 185, `dailyPenaltyCents = 0`; the sweep hits `evaluation.penaltyCents <= 0` and `continue`s before `recordViolationReputation` (`compliance.ts:402–414`), so the published `reputationHit: -1` is never applied | n/a (no event at all) | yes | n/a | source-verified | **finding REG-05 (Medium)** |
+| Missing/late filing penalty | fine posts through `postLedgerEntry`; once-keyed per requirement/year; a later filing stops the accumulation and closes the marker (delta ≤ 0 branch) | yes | yes | yes | source-verified | pass |
+| Open violation clearing | no public tool sets `inspected: true`; only the Night lottery does. The hint `file_report` is a dead end | no | yes | only by waiting for the Night lottery | source-verified | **finding REG-01** |
+| Duplicate `file_report` | second call appends another `filed:<id>:<day>` marker and returns `OK`; for non-acreage fixed-deadline requirements `complianceFiledDay` takes the **latest** day, so a late re-file can flip an on-time filing to late (currently masked by the zero-penalty path) | no | yes | yes | source-verified | **finding REG-09 (Low)** |
+| Overdue `NOTICE_TO_COMPLY` fine | the reader exists (`waste-system.ts:619–682`) but nothing produces a `NOTICE_TO_COMPLY` notice; its fine notice points `enablingTool: 'file_report'`, which has no waste-report branch | no | yes | no | source-verified | **finding REG-12 (Low)** |
+| Emergency “Notify the regulator” | `INCIDENT_PLAYBOOKS.chemical_spill` action `notify` charges 600c `repairs`; no compliance record, no regulator score effect | n/a | yes | n/a | source-verified | **finding REG-11 (Low)** |
 
-- **Public tool/action + schema:** `file_report`, `get_reputation`, `get_nmp_status`, sale tools
-  whose quotes embed `getBuyerStanding`. Schemas as in 02.
-- **Registration and availability predicate:** unchanged across season; no regulator-gated phase
-  lock beyond general `M/A/E`/`'*'` declarations.
-- **Handler:** filing handler writes once-keyed markers; Night writers post fines and reputation
-  hits once per year/day/kind.
-- **Engine mutation:** second-season path is the same code path with new `yearIndex`; score is not
-  reset between years (no writer sets regulator score back to 50), confirming persistence and the
-  one-way ratchet (REG-02).
-- **Scheduler/Night caller:** `finance-system.ts#createFinanceSystem`, `lending-night.ts#settlementSweepsNight`.
-- **Persisted state and invariants:** `assertStateInvariants` each tick; `assertReputation` bounds
-  scores across years.
-- **Observation/alert:** standing view and notices rebuild from persisted state each round.
-- **Ledger/NAV settlement:** each miss/fine posts once per year via markers; cash feeds NAV; no
-  regulator asset/liability bucket in `scoreFarmRun`.
-- **Exact source symbols:** `complianceFiledDay`, `complianceMissingKey`, `assertReputation`,
-  `REGULATOR_COMPLIANCE_WEIGHT`, `reputationPriceMultiplier`, `seasonFailureClass`.
+## Complete trace (recoverable filing path)
 
-## Assessment
+1. Agent misses `acreage_report` (due 137). Each Night after 137, `sweepComplianceFilings`
+   posts `deltaCents = targetPenalty − alreadyCharged` to `fines`, marks
+   `missing:acreage_report:<year>:<charged>`, and on the first charged night calls
+   `recordViolationReputation`.
+2. Agent calls `file_report(report_type: 'acreage_report')` on day D: the handler appends
+   `filed:acreage_report:D` and returns `filingId`, `filedDay`, `dueDay`, `evaluation`.
+3. The next Night: `filedDay = D` (or the earliest existing day for acreage); the delta is 0, so
+   the once-keyed penalty stops accruing and the `compliance_penalized` marker closes the record;
+   `complianceRequirements` no longer lists the filing and the deadline disappears.
+4. The `file_report` return includes `evaluation.daysLate` and `penaltyCents` so the agent can see
+   what was owed.
 
-**Technical support — Partially functional / source-supported.** The loop is structurally
-repeatable: year-scoped markers, persistent `state.reputation`, keyed inspection draws, and
-fail-safe guards (neutral default, clamped score, `BUYER_SUSPENDED`, `INSUFFICIENT_FUNDS`,
-`payOrAccrue`) are all live in source. However, **runtime behavior was not re-probed**; source-only
-audit cannot claim a fixed-seed 365-day run reaches terminal state without harness faults, and
-REG-01/02/03/04/05 remain open in the current source.
+## Recovery assessment
 
-**Economic — Not established.** Two separately reported facts:
-1. **Compliance fines are real and bounded** — `filingPenaltyCents = min(cap, daysLate × daily)`,
-   caps 75,000/100,000/150,000 cents for acreage/application/movement records
-   (`lat.md/compliance-trade.md:15`; `compliance-system.ts`), plus inspection fines
-   (`INSPECTION_FINE_CENTS`, compliance.ts 812–838) and the MMP/construction-review charges.
-   These debit `cash` once per year and therefore lower NAV.
-2. **The standing→price channel is narrow** — maximum regulator-driven multiplier deviation is
-   ±1.25% (`(1 ± 0.05 × 0.25)`), applied to price and terms in `getBuyerStanding`. It is live and
-   universal across sale outlets, but a single seeded reference year (`docs/reference/...`,
-   all attempts `profitable: false`) cannot establish entity-level profitability for regulator
-   interactions. No paired regulator counterfactual exists in the committed lens set, and no
-   runtime probe was run.
+- The economic penalty path is specific, once-keyed and recoverable.
+- The compliance-reputation path is not recoverable upward: once a −4/−12 hit is written, no tool
+  or season event restores the score (REG-06).
+- The unknown-type and duplicate-filing paths are non-destructive.
+- Two "named regulator" surfaces (waste notice, emergency notify) are inert or misdirected.
 
-## Resolved since prior audit
+## Status
 
-- "Spring driver / reference-year baseline" items are historical only: the committed artifact
-  records seed-3 profitability flags that are all `false`; this audit does not re-probe them or
-  treat them as proof of current runtime behavior.
+**Partial.** Rejections that exist are specific and non-destructive; the missing-counterparty and
+duplicate-filing paths are silently permissive, and standing has no recovery path.
+Evidence class: `source-verified` only.

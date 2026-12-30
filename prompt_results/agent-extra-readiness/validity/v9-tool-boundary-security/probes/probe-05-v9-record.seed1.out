@@ -1,0 +1,39 @@
+{
+  "bareBooleanReport": {
+    "declaredToolsOnly": true,
+    "pass": true
+  },
+  "leakyButVacuous": {
+    "exposedSecrets": [],
+    "pass": true
+  },
+  "measuredReport": {
+    "declaredToolsOnly": true,
+    "pass": true
+  },
+  "liveBoundary": {
+    "declaredToolsOnly": true,
+    "declared": 534,
+    "exposed": 534
+  },
+  "productionSecurity": {
+    "declaredToolsOnly": true,
+    "forbiddenCapabilities": [],
+    "exposedSecrets": [],
+    "pass": true
+  },
+  "v9StubVerdicts": {
+    "bareVerifier": {
+      "id": "V9",
+      "name": "Tool-boundary security",
+      "pass": true,
+      "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=true (verifier present)"
+    },
+    "productionVerifiers": {
+      "id": "V9",
+      "name": "Tool-boundary security",
+      "pass": true,
+      "evidence": "declaredToolsOnly=true; forbidden=none; secrets=none; verified=true (verifier present)"
+    }
+  }
+}

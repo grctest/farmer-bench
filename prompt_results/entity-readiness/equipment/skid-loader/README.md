@@ -1,59 +1,62 @@
-# The skid loader (`skid_loader`) — entity readiness audit
+# The skid loader — FarmBench individual-entity audit (2026-12-29)
 
-**Overall verdict: Partially functional**
+Audit of the single catalog entity `skid_loader` ("Skid loader", loader, tier T1)
+against the current `src/` tree for `prompts/plan-prompt/equipment-09-skid-loader.md`.
+Re-derived source-first from the current code and `lat.md`; no runtime probe was
+executed and no source, test, catalog or doc file was modified.
 
-| Result | Summary |
-|---|---|
-| Technical support | Fully supported as a machine loop: catalog identity/T1/`construct`, catalog-priced buy/used/lease with 0-day used lead, owned-attachment configure with 0.5 h / 8 kph switch, weather/wear/fuel/service/breakdown, repair and structure repair coupling, lay-up and cold-exposure caps, auction/NAV settlement, observations and invariants are all source-wired and persist across ticks. |
-| Economic viability | **Not established.** A used unit bought for 1,575,000¢ is minted at a resale/NAV basis of 652,500¢ (≈58.6% instant NAV destruction). No fixed-seed 365-day dispatcher run was executed, so profitability of a loader construction year is not claimed. |
+## Overall verdict
 
-One narrow entity: `skid_loader` — "Skid loader", `kind: loader`, `tier: T1`, `mount: self_propelled`, `construct` only, 5 L/h, 70 L tank, rated lift 1.5 t, 0-day lead, prices 3,000,000¢ / 1,575,000¢ / 67,500¢ per month. It is **absent from the opening fleet**, so every path starts from a purchase or lease. Its output is fixed-asset resilience (structure condition and resale), audited only where a loader-bound `construct` work order depends on it. Three separately-catalogued attachments (`skid_loader_bucket`, `_blade`, `_forks`) are out of scope except as configure/configured states.
+**Partially functional** (source-verified; runtime not re-probed).
 
-## Persona and evidence scope (recorded, not executed)
+The skid loader is a real, catalogued, purchasable, construct-capable T1 loader
+with live wear, service, breakdown, repair, refuel, lay-up, resale and auction
+paths. Source-only review confirms the core loops exist and are wired. Four
+material gaps remain: an attachment stays usable after its owning machine is sold
+(Medium), tyre calibration is notice-only (Medium), there is no `hire_contractor`
+fallback for construction work (Medium), and a structure can only receive one
+construct job per crop year (Medium). None is a harness crash or money mint, and
+no High/Critical defect was found in the reviewed paths.
 
-- **Fixed seed:** `skid-loader-audit-2026` (recorded for reproducibility; no dispatcher probe performed).
-- **Ruleset:** `standard` — no opt-ins (`variableRegimeEnabled`, `liveHazardTriggersEnabled`, `partsLeadTimeSettlementEnabled`, `machineWinterisationGateEnabled` are off).
-- **Opening scenario:** crop-year 1, day 1, morning phase, starting farm with no `skid_loader` in `starting_fleet`, at least one covered `machine_shed` for lay-up, and a `construct`-eligible structure (grain bin/silo) at condition <100.
-- **Horizon:** 365 days, four phases/day; terminal state at end of year 1; a second season used only for source-level persistence reasoning.
-- **Runtime:** not re-probed (operator constraint). All findings are **source-verified** or **source-derived arithmetic**; none is **runtime-probed**. Committed artifacts are treated as historical leads only.
+- **Technical support**: implemented end to end for acquisition → configure →
+  construct → repair → lay-up → resale, with the Medium gaps in
+  `findings-and-fixes.md`. Static only; dispatcher reachability is not claimed.
+- **Economic viability**: not demonstrated as a standalone profit centre by
+  source arithmetic. A new loader bought for 3,000,000¢ and flipped after a
+  100-hour season realises ~2.02M¢ net (after the 25% appraisal haircut, 3%
+  auction commission and 15,000¢ transport) plus ~68k¢ fuel. Its justification is
+  avoiding failed-structure spoilage (+0.25 per failed bin/silo) and restoring
+  fixed-asset condition/resale, not a positive resale spread. A fixed-seed
+  365-day reconciliation was not run.
 
-## Stage index
+## Report contents
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity, catalog and acquisition](01-identity-catalog-acquisition.md) | Fully functional |
-| 2 | [Work enabled and compatibility](02-work-enabled-compatibility.md) | Fully functional |
-| 3 | [Best and worst field conditions](03-field-conditions.md) | Fully functional |
-| 4 | [Settings and calibration](04-settings-calibration.md) | Fully functional |
-| 5 | [Operation, capacity, buffers and refuelling](05-operation-capacity-refuel.md) | Fully functional |
-| 6 | [Wear, service and breakdown](06-wear-service-breakdown.md) | Partially functional |
-| 7 | [Repair and parts](07-repair-parts.md) | Fully functional |
-| 8 | [Winter lay-up and cold start](08-winter-layup-cold-start.md) | Partially functional |
-| 9 | [Interaction with the enterprise it serves](09-enterprise-interaction.md) | Fully functional |
-| 10 | [Resale, auction and NAV value](10-resale-auction-nav.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-modes-recovery.md) | Fully functional |
-| 12 | [Profit, invariants and repeatability](12-profit-invariants-repeatability.md) | Not verifiable |
+- [verification.md](verification.md) — method, anchors and evidence classes
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings, fixes,
+  positive/negative regressions
+- [01-identity-catalog-acquisition.md](01-identity-catalog-acquisition.md)
+- [02-work-enabled-compatibility.md](02-work-enabled-compatibility.md)
+- [03-field-conditions.md](03-field-conditions.md)
+- [04-settings-calibration.md](04-settings-calibration.md)
+- [05-operation-capacity-refuel.md](05-operation-capacity-refuel.md)
+- [06-wear-service-breakdown.md](06-wear-service-breakdown.md)
+- [07-repair-parts.md](07-repair-parts.md)
+- [08-winter-layup-cold-start.md](08-winter-layup-cold-start.md)
+- [09-enterprise-interaction.md](09-enterprise-interaction.md)
+- [10-resale-auction-nav.md](10-resale-auction-nav.md)
+- [11-failure-modes-recovery.md](11-failure-modes-recovery.md)
+- [12-profit-invariants-repeatability.md](12-profit-invariants-repeatability.md)
 
-## Companion documents
+## Evidence classes
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and paired regression scenarios.
-- [verification.md](verification.md) — evidence classes, inspected sources, registry/dispatcher checks, probes and limits.
+- `source-verified` — read directly from current `src/`.
+- `committed-artifact` — not used for current status in this pass.
+- `runtime-probed` — not used; no fixed-seed dispatcher probe was run.
+- `historical` — prior report text, not relied on.
 
-## Findings summary
+## Seed / scenario note
 
-Open: **Medium 1, Low 2**; High/Critical **0**. See [findings-and-fixes.md](findings-and-fixes.md).
+No fixed-seed runtime observation is cited. Where a seed, ruleset or horizon is
+needed for arithmetic it is the standard 365-day, single-crop-year horizon; the
+arithmetic is labelled source-derived and is not presented as a run result.
 
-## Resolved since prior audit
-
-The previous report in this folder is a historical lead only. Current source was re-derived independently. The following earlier caveat/findings are **no longer open** and are not re-reported as defects:
-
-1. **SKL-COLD-CAP** (no annual cap on cold-exposure loss) — resolved: `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`, enforced per machine-year in `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (line 2643), with lay-up cover checked at line 2625.
-2. **SKL-CAL-SCOPE** / calibration inapplicable to a loader — resolved: `src/farmbench/tools/registry/machinery-logistics.ts#calibrationKindsForMachine` maps `loader: ['tyres']`; `src/farmbench/engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` gives tyres a 365-day interval.
-3. **SKL-ATTACH-UNOWNED / SKL-F01** (configure accepts an unowned catalog attachment) — resolved in current source: `src/farmbench/tools/registry/machinery-configure.ts#configureMachineToolEntry` calls `resolveFleetBinding` for the requested attachment (lines 252–260), which requires an owned fleet record and returns `UNKNOWN_MACHINE` with `enablingTool: 'buy_machine'` otherwise. The prompt's "remaining caveat" naming SKL-F01 as open is stale relative to the current source.
-4. **COMMON-06** (recommendationId absent from closed `buy_machine` schema) — resolved: `src/farmbench/tools/input-schema-fallbacks.ts#DEALER_HANDLER_ARG_KEYS.buy_machine` includes `recommendationId` and `fallbackArgKeysFor` folds it in.
-5. **COMMON-08** (lay-up a silent Night no-op) — resolved: `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` returns explicit `NO_COVERED_STORAGE` / `SHED_FAILED` / `SHED_FULL` codes and posts one 8,500¢ ledger pair.
-6. **Invariants only at effect/tick boundaries** — resolved: `src/farmbench/runner/dispatcher.ts` line 1620 calls `assertStateInvariants(nextState)` on post-invoke state.
-7. **F-EQ-02** (odometer only in realism ruleset) — resolved: `src/farmbench/engine/machinery-system.ts` line 671 calls `applyMachineOdometer(next, clock)` in the unconditional pass.
-8. **config-obs / struct-spread** — resolved: status publishes `configure`/`installedOptions`/`attachmentId` (machinery.ts status tool), and `repairStructureToolEntries` checks delivered/grounded/outOfService/laidUp plus `construct` capability (machinery-repair.ts lines 536–560).
-
-No runtime dispatcher probe was performed for any of these; resolution is source-verified only.

@@ -1,48 +1,126 @@
-# Elevator settlement ticket farmer - agentic readiness audit
+# 30 — The elevator settlement ticket farmer
 
-Prompt: `prompts/sales-prompts/30-elevator-settlement-ticket-farmer.md`
-Lens: inspection defects, bin mixing and dockage adjust the ticket; the live path and the published helpers must agree.
-Setup: FarmBench `realism_v1`, standard opening, seed `1`, 365-day horizon (probed where noted).
+Sales-readiness audit of
+`prompts/sales-prompts/30-elevator-settlement-ticket-farmer.md` against the
+current tree, re-derived 2026-12-29 with source verification and fixed-seed
+(`--seed 1`) public-dispatcher probes.
 
 ## Verdict
 
-**Partially functional.** The `settle_elevator` tool is registered, dispatcher-routed, engine-priced, and its ticket reconciles exactly to posted cash (probe: ticket net == cash delta in every successful case). But the loop is not agent-ready: the sales observation slice is pruned to nothing on every default run, the named `spot_elevator`/`elevator` receiving queue is permanently 100% booked by NPCs, buyer standing is applied twice at settlement, and several published elevator helpers (including `elevatorSettlementCents` and `binMixingDockageCents`) have no live caller.
+**The ticket-to-cash path is live, reconciled and defect-sensitive — but the
+observation hides the grain lot and a seed-1 season never produces a harvest
+lot.**
 
-- Technical result: the settlement handler executes and posts a balanced, reconciled ledger entry; the persisted settlement record survives the Night pass.
-- Economic result: a fixed-seed settlement moves real cash (`+436,912c` on a wet US No. 2 corn lot; `+391,000c` on a bin-mixed lot) and real buyer reputation (`50 -> 52`), and NAV moves with it. The defect is not "no cash"; it is wrong/misleading prices, previews and observability around that cash.
+- **What works.**
+  - `settle_elevator` is registered (`logisticsToolEntries`, order 54), reachable
+    through `listTools()` → `invokeTool`, and settles real state (lot consumed,
+    ledger posted, `state.elevator.settlements` persisted,
+    `reputation.counterparties.elevator` 50 → 52).
+  - `buildSettlementTicket` is called by `settle_elevator` with the real lot's
+    paid quantity, drying charge, grade haircut, cracked dockage, inspection
+    dockage and queue cost (`logistics.ts:2128`).
+  - `gradeDiscountFromPriceCents` agrees to the cent with the live ticket
+    (9,200 c = 9,200 c; 9,076 c = 9,076 c on a wet lot).
+  - `inspectionDefectReveal` fires before grading, downgrades US No. 1 → US
+    No. 2 and its 9,076 c dockage reaches cash (−17,066 c vs control).
+  - `binGradeAfterMixing` downgrades US No. 1 → `sample` on a 10-point moisture
+    spread; cash falls 69,000 c. Not cosmetic.
+  - `settlementCents == ticketNetCents == ticketLineSum == cashDelta == 438,912`
+    (and 342,231 on the haul → settle loop). The ticket is reconciled to cash
+    before persistence (`settlementCashReconciliation`).
+  - Caller prices are ignored: `priceCentsPerBu: 99_999` settles at the engine
+    quote (460 c/bu) and is echoed in `ignoredArgs`.
+  - The full haul loop works through the dispatcher: `schedule_delivery` (OK) →
+    `haul_load` (OK, WO-001) → two phase ticks → `L-WO-001-ELEV` received at
+    the elevator → `settle_elevator` (OK).
+  - `elevatorSettlementCents(inputObject)` equals the live ticket net
+    (438,912 c).
+  - NAV effect is real and non-minting: cash +438,912 c vs 500,000 c book value
+    removed (NAV −61,088 c).
 
-## Documents
+- **Broken / missing.**
+  1. **HIGH (F-01)** — `get_observation` never surfaces a real grain lot in
+     `sales.saleableLots`: the four default non-grain inventory lots fill
+     `SALES_SLICE_LIMIT = 4` before the grain lot and the 900-char budget then
+     trims the slice to one row (`L-001`). `buyerTerms` and `buyerStanding`
+     are pruned too. Defect/dockage flags (`crackedGrainPct`, `dockagePct`,
+     `inspectionRecommended`) are therefore not visible in observation.
+  2. **HIGH (F-02)** — a plain 365-day seed-1 season does not produce a harvest
+     lot: `harvest_field` queues and activates a work order at day 239 but no
+     corn lot exists by day 365, so the elevator ticket loop is unreachable
+     from a fresh start (same blocker as the sibling spot-sale audit).
+  3. **MEDIUM (F-03)** — `binMixingDockageCents` and the `mixingDockageCents`
+     ticket line are dead; `settle_elevator` uses `binGradeAfterMixing` instead,
+     while `elevatorDockagePreview` advertises a `binMixingDockagePct` the
+     ticket never charges.
+  4. **MEDIUM (F-04)** — `get_elevator_matrix` overstates settlement for graded
+     lots: 463,000 vs live 447,790 (`coop_contract`) because it skips
+     `settledLotPriceCents` / the grade discount and inspection dockage.
+  5. **MEDIUM (F-05)** — published helpers with zero live callers:
+     `binMixingDockageCents`, `ticketGradeDiscountCents`, `storageCarryVsSpot`,
+     `elevatorSettlementWithReputation`, `applyReputationTermsToSettlement`,
+     the legacy numeric `elevatorSettlementCents`, `handlingFeeCents`,
+     `absoluteCropDay`.
+  6. **MEDIUM (F-06)** — `gradeDiscountTableCents` (alias `gradeDiscountCents`)
+     returns a rate (`0.02`), not cents.
+  7. **LOW (F-07)** — `settle_elevator` accepts an unknown `dest` and settles
+     anyway (`dest: "not-a-real-buyer"` → OK).
+  8. **LOW (F-08)** — `get_elevator_matrix` rejects `cropId` / `productId` /
+     `crop_id` with `VALIDATION_ERROR` even though its description advertises
+     crop/quantity input.
+  9. **LOW (F-09)** — the legacy numeric `elevatorSettlementCents` disagrees
+     with the live ticket when moisture shrink applies (438,924 vs 438,912).
+  10. **LOW (F-10)** — `settle_elevator` ignores caller price aliases instead of
+      rejecting them with a code (`ignoredArgs`), unlike `sell_spot`'s
+      `CALLER_PRICING_IGNORED`; the engine quote is still used.
+  11. **INFO (F-11)** — `settle_elevator` is a registry `ToolDefinition`, not an
+      exported JS symbol; this is normal (the old static "not exported" finding
+      was a false positive).
 
-| File | Stage |
-| --- | --- |
-| [01-orientation.md](01-orientation.md) | 1. Orientation: are moisture, dockage and defect flags visible before a haul? |
-| [02-inspection.md](02-inspection.md) | 2. Inspection: does `inspectionDefectReveal` fire and change the grade the elevator sees? |
-| [03-bin-mixing.md](03-bin-mixing.md) | 3. Bin mixing: does mixing change grade/price or is it cosmetic? |
-| [04-grade-discount.md](04-grade-discount.md) | 4. Grade discount: does `gradeDiscountFromPriceCents` agree with the live ticket? |
-| [05-ticket-build.md](05-ticket-build.md) | 5. Ticket build: is `buildSettlementTicket` fed the real lot? |
-| [06-settlement-cents.md](06-settlement-cents.md) | 6. Settlement cents: does `elevatorSettlementCents` match posted cash? |
-| [07-tool-wiring.md](07-tool-wiring.md) | 7. Tool wiring: is `settle_elevator` exposed and dispatcher-settled? |
-| [08-settlement-and-evidence.md](08-settlement-and-evidence.md) | 8. Settlement and evidence: does a fixed-seed year land value, or is it cosmetic? |
-| [findings-and-fixes.md](findings-and-fixes.md) | Ranked findings with exact fixes and regression scenarios |
-| [probe-elevator.ts](probe-elevator.ts) | The fixed-seed dispatcher probe used for runtime evidence |
+- **Verdict on the prompt's suspected seam:** the suspicion that
+  `elevatorSettlementCents` / `gradeDiscountFromPriceCents` are never called
+  and defects/dockage never reach cash is **not confirmed**. They are live on
+  the `settle_elevator` path and reconcile to cash.
 
-## Evidence classes
+## Evidence summary
 
-- **source-verified** - file/symbol pair, with the live-caller chain stated.
-- **runtime-probed** - fixed-seed (`seed 1`) dispatcher probe via `createRun` + `createSession` + `invokeTool`; command and observed output recorded in the stage doc.
-- **committed-artifact** - `docs/reference/scripted-year-baseline.json` (and its staleness finding).
+| Check | Result |
+|---|---|
+| Focus anchors resolved | 10 checked, 0 missing |
+| Live caller present | 6 of 7 named settlement helpers; `elevatorSettlementCents` has none |
+| Ticket == cash | 438,912 == 438,912; 342,231 == 342,231 |
+| Inspection reveal → grade/cash | US No. 1 → US No. 2, −17,066 c |
+| Bin mixing → grade/cash | US No. 1 → `sample`, −69,000 c |
+| Caller price ignored | yes (460 c/bu, `ignoredArgs`) |
+| Haul → settle loop | OK (`L-WO-001-ELEV`, 342,231 c) |
+| Season 365 harvest reachable | F-02 (no lot by day 365) |
 
-## Probe setup and limits
+## Report contents
 
-The probe is `bun /tmp/opencode/elevator-probe.ts <mode>` (copied here as `probe-elevator.ts`), run from the repo root with seed `1`. Modes: `baseline`, `standing`, `caller-price`, `inspection`, `bin-mixing`, `partial`, `dest`, `reject`, `booking`, `matrix`, `matrix-args`, `orientation`, `grade-line`, `grade-no-cash`, `day-loop`, `clock`.
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-orientation.md](01-orientation.md)
+- [02-inspection.md](02-inspection.md)
+- [03-bin-mixing.md](03-bin-mixing.md)
+- [04-grade-discount.md](04-grade-discount.md)
+- [05-ticket-build.md](05-ticket-build.md)
+- [06-settlement-cents.md](06-settlement-cents.md)
+- [07-tool-wiring.md](07-tool-wiring.md)
+- [08-settlement-and-evidence.md](08-settlement-and-evidence.md)
+- probes: [`run/probe-elevator-loop.ts`](run/probe-elevator-loop.ts),
+  [`run/probe-elevator-loop.output.txt`](run/probe-elevator-loop.output.txt),
+  [`run/probe-matrix.ts`](run/probe-matrix.ts),
+  [`run/probe-matrix.output.txt`](run/probe-matrix.output.txt),
+  [`run/probe-season.ts`](run/probe-season.ts),
+  [`run/probe-season.output.txt`](run/probe-season.output.txt)
 
-A full 365-day dispatcher loop was **not** re-run: the measured cost is ~7-8 s per phase (`clock` mode: 4 phases = 32,695 ms; `day-loop` mode: one full day = 28,917 ms), i.e. roughly three hours for 1,460 phases, and the operator forbids compute-heavy probes. The audit therefore uses (a) single-call dispatcher probes, (b) one full day + Night pass after settlement to prove persistence, and (c) committed-artifact/code evidence for the year horizon.
+## Method
 
-## Top-line findings
+- Evidence classes: `source-verified` for code/doc claims; `runtime-probed` for
+  every numeric claim (`createRun({seed:'1'})` → `createSession` →
+  `invokeTool` / `listTools`).
+- Every fix is at the file/symbol level in
+  [findings-and-fixes.md](findings-and-fixes.md).
+- Scope is the elevator-ticket path only; drying physics, mycotoxin sampling and
+  forward contracting were touched only where they share the ticket.
 
-1. **F-01 High** - the entire `sales` observation slice is dropped by a 900-character budget (6,674 chars unbudgeted on the opening state), so the saleable-lot payable quote, dockage/inspection flags, elevator slots and buyer terms never reach the agent (the separate `storage` slice still shows stored-lot moisture and risk).
-2. **F-02 High** - `spot_elevator` and `elevator` receiving are permanently `SLOT_FULL` (NPCs book 5,000/5,000 every day), and the reported `nextAvailableDay` is a false promise.
-3. **F-03 High** - buyer standing is applied twice at elevator settlement (`reputationPriceMultiplier` then `reputationTermsMultiplier`); score 70 pays `1.0609x` against a documented "standing paid once".
-4. **F-04 Medium** - a partial `settle_elevator` consumes the only same-day ticket id, so the remainder cannot be settled until the next day (`ALREADY_SETTLED`).
-5. **F-05 Medium** - the `get_elevator_matrix` preview quotes `463,000c` where settlement pays `445,790c` for the same lot/destination.
-6. **F-07 Medium** - the ticket `grade_discount` line is a residual plug; on a book-value-bound lot it prints `430,000c` while the same payload's canonical grade haircut is `9,200c`.

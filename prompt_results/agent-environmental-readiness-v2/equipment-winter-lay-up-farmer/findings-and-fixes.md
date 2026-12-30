@@ -1,375 +1,277 @@
-# Findings and fixes — equipment winter lay-up (re-audit)
+# Findings and fixes
 
-Re-audit of prompt 46 after remediation. This is a **static audit**: the design docs
-(`lat.md`), `README.md` and `src/` were read and searched with grep. **No runtime probe was
-run** — no tests, no check chain and no 365-day simulation, per the operator compute limit.
+Re-derived on 2026-12-28 from the current tree for `prompts/environmental-prompts/46-equipment-winter-lay-up-farmer.md`.
 
-**Verdict: NOT READY.** The storage mechanic itself settles (a real 8,500-cent posting, real
-shed cover, real cold-soak protection), but the agent does not control it: the Night pass is
-hard-coded to store the whole fleet from the first Night of the run, `layUpRequested` is never
-set by any code path, and the advertised reversal tool is the paid one while a free duplicate
-exists.
+## Working baseline
 
-## Evidence labels
+Before the findings, the following parts of the loop are live and should be preserved:
 
-- **source-verified** = read in this checkout (`src/`, `lat.md`, tests as text).
-- **committed-artifact** = committed document or artifact (e.g. `docs/reference/scripted-year-baseline.json`).
-- **runtime-probed** = executed here. **None.**
-- **historical** = CHANGELOG or lat.md past-change statement.
+- `lay_up_machine` is a registered public tool and performs a real state mutation.
+- `MACHINE_LAY_UP_COST_CENTS` is 8,500 cents and the ledger posting is balanced (`repairs` debit / `cash` credit).
+- Covered storage requires an intact `machine_shed` with free floor area.
+- `lay_up_machine` states are persistent and block the scheduler via `machineLaidUpForYear`.
+- `applyMachineColdExposure` settles real condition and resale loss for uncovered machines.
+- The `MACHINE_LAID_UP` and `MACHINE_COLD_EXPOSURE` notices exist and are mapped to enabling tools.
+- `unlay_machine` and `draw_machine_from_layup` can return a stored machine to service.
+- For a valid shed, a laid-up machine takes zero cold-exposure loss.
 
-## Resolved since previous audit
+## Ranked findings
 
-No previous finding is fully resolved. Two were partially addressed by code that exists now:
+### F-01 — High: Automatic lay-up runs on day 1 using the calendar-only freeze branch
 
-- **F2 partially** — a named published lens now exists (`equipment-winter-lay-up-farmer`,
-  `src/farmbench/runner/lifecycle-drivers-environmental.ts:1035-1041`) and the committed baseline
-  records it passing (+349,952 cents on seed 3,
-  `docs/reference/scripted-year-baseline.json` `lensCounterfactuals[40]`). It is a machine
-  **condition proxy**, not a lay-up measurement (see H3).
-- **F4 partially** — `machineColdExposureComparator` now publishes an avoided-loss figure as an
-  advisory notice (`src/farmbench/engine/machinery.ts:1660-1698`). It is per machine-night,
-  cap-unaware and not attached to the lay-up result.
+**Evidence:** `source-verified` + `runtime-probed` (seed `1`).
 
-F5 is still open in behaviour: the six-night cap is now a named, exported constant
-(`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`, `src/farmbench/engine/machinery.ts:1609`) instead
-of an inline number, but the cap is still enforced.
+**Where:**
 
-Confirmed still live: `lay_up_machine` registration, the balanced 8,500-cent `repairs`/`cash`
-posting on both paths, and shed-based cover protection.
+- `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` calls `isFreezingSeason(clock.day)` with no temperature.
+- `src/farmbench/engine/machinery.ts#isFreezingSeason` falls back to `day <= 45 || day >= 330`.
+- `src/farmbench/engine/machinery-system.ts#createMachinerySystem` invokes `applyMachineLayUp` on every Night tick.
+- `src/farmbench/engine/machinery.ts#daysUntilFreezingSeason` also reports `0` for day 1.
 
-## Previous findings disposition
+**Probe:** Seed 1 day 1 `get_machinery_status` reported `freezing: false`, `freezingBasis: "temperature"`. After one public `advance_one_day`, all 10 starting machines were `laidUp: true` with `layUpDay: 1`, 10 `MACHINE_LAID_UP` notices existed, and 85,000 cents had been charged to the fleet.
 
-| # | Previous finding | Status | Current evidence |
-|---|---|---|---|
-| F1 | Night lay-up ignores `layUpRequested` (hard-coded automatic) | **Still present** | `src/farmbench/engine/machinery-system.ts:2442-2445` still begins `function applyMachineLayUp(...) { const automatic = true; ... }`; no writer ever sets `layUpRequested: true` (only `false` in `machinery-logistics.ts:1666`, `machinery-system.ts:2520`). |
-| F2 | No paired lay-up profitability lens | **Partially resolved** | The `equipment-winter-lay-up-farmer` lens exists and is published, but it patches machine condition 95/25 and resale 500k/150k (`lifecycle-drivers-environmental.ts:545-559, 772-773`), never invokes `lay_up_machine`, and never charges the 8,500-cent fee. |
-| F3 | Lay-up protection lapses but `laidUp` persists | **Still present** | `layUpProtectionActive` is year/through-year scoped (`machinery-system.ts:2389-2399`); `laidUp` is only cleared by `unlay_machine`/`draw_machine_from_layup` (`machinery-logistics.ts:1751-1966`) and never at spring. No `LAY_UP_EXPIRED` notice exists. |
-| F4 | Flat fee, no fogging, no avoided-loss readout | **Partially resolved** | `MACHINE_LAY_UP_COST_CENTS` is still a flat 8,500 (`machinery-system.ts:2356`); no fog step exists (grep for `fog` finds only the tool description, `machinery-logistics.ts:1525`); the advisory comparator exists but the lay-up result carries no `avoidedColdLossCents`. |
-| F5 | Six-night cold-loss cap | **Still present** | `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (`machinery.ts:1609`) is enforced at `machinery-system.ts:2643`; after six charged nights a machine takes no more cold loss that year. |
-| F6 | No pre-freeze lay-up deadline signal | **Still present** | `daysUntilFreezingSeason` has only two consumers, both inside `lay_up_machine` result data (`machinery-logistics.ts:1637, 1740`); `namedDeadlines` (`observe-alerts.ts:590`) has no lay-up entry and no `WINTER_LAYUP_DUE` alert exists. |
+**Impact:** The fleet is forced into storage and blocked from spring work even when the actual temperature is above freezing. The agent must discover a reversal tool before planting or other spring operations. The automatic charge is not a decision the agent made.
 
-## Open findings
+**Fix:**
 
-### Critical
+1. In `src/farmbench/engine/machinery-system.ts`, change `applyMachineLayUp` to resolve the same daily weather as `applyMachineColdExposure` and call `isFreezingSeason(clock.day, temperatureC)`.
+2. If automatic lay-up is retained, require `freezing === true` from the temperature-aware result; do not treat the calendar prior as a settlement gate.
+3. Add a regression test in `tests/unit/engine/chunk-t8-upkeep.test.ts` using a warm day-1 temperature that must leave the fleet in service, plus a cold night that must store it.
+4. Make the public `get_machinery_status` / dry-run countdown use the same weather-aware helper so the displayed basis cannot disagree with the Night pass.
 
-#### C1 (was F1) — Hard-coded automatic Night lay-up stores the fleet from day 1, spends without consent or a cash check, and re-charges after every draw-out
+### F-02 — High: `applyMachineLayUp` is private and duplicated by the tool, with divergent rules
 
-- **Where:** `src/farmbench/engine/machinery-system.ts:2442-2565` (`applyMachineLayUp`), called
-  unconditionally from `createMachinerySystem` at `machinery-system.ts:675-678`;
-  `src/farmbench/engine/machinery.ts:1520-1525` (`isFreezingSeason`);
-  `src/farmbench/tools/registry/machinery-logistics.ts:1660-1680` (`lay_up_machine` stamps
-  `layUpRequested: false`).
-- **Why:** `const automatic = true` makes the `NOT_REQUESTED` branch unreachable and ignores
-  `layUpRequested` completely. `layUpRequested` is never set to `true` anywhere in `src/`
-  (grep finds only `false` writes and destructuring removals), so even flipping the constant
-  would leave the agent with no way to make a request through the public tool surface.
-  The pass gates on `isFreezingSeason(clock.day)` **without a temperature**, and the calendar
-  branch is `day <= 45 || day >= 330` (`machinery.ts:1524`). Day 1 is March 1 in this
-  March-to-February crop year (`core/calendar.ts:15-17`), so **day 1 is inside the freezing
-  band**: on the first Night of every run the pass stores every idle machine. The opening state
-  has no work orders (`scenario.ts:800`), ten starting machines (`catalog/data/equipment.json`)
-  and a 3,000 sq ft shed with 200 sq ft per implement (`infrastructure-assets.ts:149`,
-  `scenario.ts:113-129`), i.e. 15 slots, so all ten fit. The pass posts 8,500 cents per machine
-  through `applyEffects` with **no cash check** (`machinery-system.ts:2495-2512`), unlike the
-  tool path (`machinery-logistics.ts:1611-1620`); `assertStateInvariants` does not forbid
-  negative cash (`state/invariants.ts:247-251`), and `finance.negativeCashDays` exists
-  (`invariants.ts:1551-1552`). Because a draw-out clears `laidUp` and the year stamps
-  (`machinery-logistics.ts:1918-1936`), the next idle Night lays the machine up **and charges
-  8,500 again**; so any draw-out/use/idle cycle bleeds cash. `capacityResourcesForState`
-  excludes laid-up machines (`scheduler/capacity.ts:372-379`), so the opening fleet is
-  unavailable for work until the agent discovers this.
-- **Why the docs disagree:** `lat.md/machinery-labor.md:75` states the tool "now sets
-  `layUpRequested` and lays machines up in `standard` runs via the shared night pass" — false
-  against current code. The T8 test still expects no lay-up in a state without a realism
-  `runConfig` (`tests/unit/engine/chunk-t8-upkeep.test.ts:369-386`), but the live pass has no
-  ruleset check at all (`machinery-system.ts:2442-2465`), so that expectation and the code
-  cannot both hold.
-- **Fix:** in `machinery-system.ts#applyMachineLayUp`, replace `const automatic = true` with a
-  run-config flag (default `false`) or require `layUpRequested === true`; make
-  `lay_up_machine` set `layUpRequested: true` and let the Night pass be the single settlement
-  path (or delete the request branch and keep the synchronous tool, but then remove
-  `layUpRequested` from `MachineState`); pass the live temperature to `isFreezingSeason`; add
-  the same `state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS` guard the tool uses; skip
-  machines whose `layUpThroughYearIndex` already covers the current year; and clear `laidUp`
-  at the spring boundary.
-- **Evidence:** source-verified.
+**Evidence:** `source-verified`.
 
-### High
+**Where:**
 
-#### H1 (new) — Two reversal tools with contradictory settlement: `unlay_machine` charges 8,500 cents while `draw_machine_from_layup` is free, and every hint points at the paid one
+- private engine implementation: `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`
+- inline tool implementation: `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry`
+- Night hard-coded shed lookup: `src/farmbench/engine/machinery-system.ts#coveredShedForNightLayUp`
+- tool shed lookup: `src/farmbench/tools/registry/machinery-logistics.ts#coveredShedForLayUp`
 
-- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:1751-1875`
-  (`unLayUpToolEntry`, posts another 8,500-cent `repairs`/`cash` entry) versus
-  `machinery-logistics.ts:1884-1966` (`drawMachineFromLayupToolEntry`, no posting); both are
-  registered in `tools/registry/machinery.ts:2039-2041`.
-- **Why:** the two tools clear exactly the same fields (`laidUp`, `layUpRequested`,
-  `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex`, `layUpDay`, `sprayerLayUp`) but
-  one debits 8,500 cents and the other nothing. Every recovery hint names the paid one:
-  `observe-alerts.ts:1684` and `observe-alerts.ts:4427` (`MACHINE_LAID_UP`),
-  `scheduler/machine-capability.ts:181` and `:630`, `tools/registry/machinery-configure.ts:99`,
-  `tools/registry-work-order-activation.ts:1339`. The free tool is only named by the
-  structure-sale gate (`tools/registry/structures.ts:131`). An agent that follows the hints pays
-  8,500 cents per machine for a no-op that the free tool performs.
-- **Fix:** keep one reversal authority. Either delete `unlay_machine` and point every hint at
-  `draw_machine_from_layup`, or make `unlay_machine` do distinct paid work (de-winterise, fuel
-  service, inspection) and publish that difference; update the hint constants in
-  `observe-alerts.ts`, `machine-capability.ts`, `machinery-configure.ts` and
-  `registry-work-order-activation.ts` to the surviving tool.
-- **Evidence:** source-verified.
+**Divergences found:**
 
-#### H2 (was F3) — `laidUp` never clears at spring, and three divergent predicates decide what "laid up" means
+- the tool checks `state.finance.cashCents < MACHINE_LAY_UP_COST_CENTS` and returns `INSUFFICIENT_FUNDS`; the Night pass has no equivalent check before posting;
+- the tool supports `dry_run`; the Night pass does not;
+- the tool accepts `structureId`/`structure_id`; the Night pass only searches id `'machine_shed'`;
+- the tool does not check `outOfService`; the Night pass skips out-of-service machines;
+- the private function cannot be called by tests or by a future consumer as one engine authority.
 
-- **Where:** `machinery-system.ts:2389-2399` (`layUpProtectionActive`),
-  `machinery-system.ts:2408-2419` (`layUpCoverActive`),
-  `machinery.ts:733-738` (`machineLaidUpForYear`),
-  `infrastructure-assets.ts:1453-1469` (`machineStormSheltered`), plus plain
-  `machine.laidUp === true` reads at `machinery-system.ts:1691` (fire exemption),
-  `machinery-system.ts:2435-2439` (shed occupancy), `observe-alerts.ts:1678` and
-  `tools/livestock/registry-livestock.ts:1435-1450` (milking parlor refuses on bare `laidUp`
-  with an enabling hint of `repair_machine`).
-- **Why:** a machine laid up in year 0 carries `layUpThroughYearIndex: 1`, so in year 1 it is
-  cold- and storm-protected, occupies a shed slot and is exempt from the Night fire roll, while
-  `machineLaidUpForYear(machine, 1)` is false, so the work gate and the scheduler treat it as
-  fully available. In year 2 cover lapses but `laidUp` is still true: it keeps fire immunity and
-  shed occupancy, the alert still says "laid up for winter", and cold soak resumes. A machine
-  with `laidUp: true` but no `layUpYearIndex` is storm-sheltered (`machineStormSheltered`
-  treats an undefined year as current) yet cold-exposed (`layUpProtectionActive` does not).
-  Concretely, a milking parlor laid up in year 0 is refused by the dairy collect path in year 1
-  (`registry-livestock.ts:1435-1450`) even though `machineLaidUpForYear(parlor, 1)` is false and
-  the scheduler treats it as available. Nothing publishes a `LAY_UP_EXPIRED` notice, and a
-  failed shed silently ends cover (`layUpCoverActive`) while the machine stays "stored"
-  everywhere else.
-- **Fix:** define one exported predicate (for example `machineStoredForYear(machine, year)`
-  returning protection, cover and gate state together) and use it for cold soak, storm
-  shelter, fire exemption, shed occupancy, alerts and work gating; count only currently
-  protected machines against shed capacity; clear `laidUp` (or re-stamp it) at the spring
-  boundary with a once-keyed `LAY_UP_EXPIRED` notice; and emit a `LAY_UP_COVER_LOST` notice
-  when the referenced shed falls to `STRUCTURE_FAILED_CONDITION_PCT` or below.
-- **Evidence:** source-verified.
+**Impact:** The same winter-storage action has two authorities that can diverge. This is the main reason the day-1 automatic path can disagree with the explicit tool.
 
-#### H3 (was F2) — The only lay-up lens is a condition proxy that cannot test the 8,500-cent fee against avoided cold loss
+**Fix:**
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1035-1041`
-  (`equipment-winter-lay-up-farmer`), `:545-559` (`machineLens`), `:324-334`
-  (`machineTransform` patches only the first machine) and `:772-773`
-  (`SOUND = {condition: 95, resaleValueCents: 500_000}`, `WORN = {condition: 25, resaleValueCents: 150_000}`).
-- **Why:** the lens is named for lay-up and its arms are `['stored', 'exposed']`, but the
-  transform only overwrites condition and resale on one machine. It never calls
-  `lay_up_machine`, never pays `MACHINE_LAY_UP_COST_CENTS`, never enters
-  `applyMachineColdExposure` and never reads `layUpProtectionActive`. The committed baseline
-  shows it passing with a +349,952-cent NAV delta
-  (`docs/reference/scripted-year-baseline.json` `lensCounterfactuals[40]`) — a result that is
-  guaranteed by patching condition 95 vs 25 and says nothing about whether storage pays. The
-  spec is also not marked `proxy: true` even though `proxyLens`
-  (`lifecycle-drivers-environmental.ts:1542-1544`) exists for exactly this case.
-- **Fix:** replace the transform with one that invokes the real lay-up path (tool or Night
-  pass) and charges the fee in the careful arm, while the control arm leaves the same
-  machines exposed; keep a multi-day freezing horizon and publish NAV, condition, resale,
-  fee and avoided-loss deltas. Until then, wrap the existing spec in `proxyLens` and rename it
-  to a condition lens.
-- **Evidence:** source-verified + committed-artifact (baseline row).
+1. Export a single engine command from `src/farmbench/engine/machinery-system.ts`, for example:
+   `export function applyMachineLayUp(state, clock, options?: { machineId?: string; structureId?: string; reason?: 'manual' | 'automatic' }): { state: FarmState; code: string; data: ... }`
+2. Move the shed selection, cash check, busy/out-of-service gate, sprayer drain, ledger posting, notice emission, and dry-run preview into that command.
+3. Have `layUpToolEntry` only parse/validate arguments, call the engine command, and map its result into the wire envelope.
+4. Have the Night pass call the same command with `reason: 'automatic'` and no `machineId`, so one policy applies to both.
+5. Add unit tests that call the exported command directly and compare its result with the public tool result for the same state.
 
-### Medium
+### F-03 — High: Cold-exposure damage stops after six charged nights per machine-year
 
-#### M1 (was F4) — Flat, uncalibrated 8,500-cent fee; no fogging; no avoided-loss readout on the lay-up result
+**Evidence:** `source-verified` + `runtime-probed` + `unit-tested`.
 
-- **Where:** `machinery-system.ts:2356` (`MACHINE_LAY_UP_COST_CENTS = 8_500`),
-  `machinery-logistics.ts:1635-1650` and `:1699-1701`, `machinery-system.ts:2495-2549`.
-- **Why:** the fee is the same for a 18,000-cent hand tool and a 7,000,000-cent tractor; there
-  is no provenance or calibration note, and 8,500 is reused verbatim by unrelated constants
-  (`shop.ts:569` replacement cover per day, `crop-completion-harvest.ts:513` stone repair,
-  `scripted-day-loop.ts:18` off-farm income), which suggests a magic number rather than a
-  priced storage cost. "Fog" appears only in the tool description; no state field or
-  settlement models it. The advisory comparator is not part of the tool result, so the agent
-  cannot see the avoided loss at the moment it decides to pay.
-- **Fix:** scale the fee by `fullConditionValueCents` within a published band (or publish a
-  cost table), add a modelled fog/winterisation step with its own cost, and return
-  `avoidedColdLossCents` (cap-aware) from `lay_up_machine` and the Night notice.
-- **Evidence:** source-verified.
+**Where:**
 
-#### M2 (was F5) — Six-night annual cold-loss cap: neglect is free after about a week
+- `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` = `6`.
+- `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` returns early when `exposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`.
+- `tests/unit/equipfixes-machinery.test.ts` explicitly pins the cap.
 
-- **Where:** `src/farmbench/engine/machinery.ts:1609`
-  (`MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6`), enforced at
-  `machinery-system.ts:2639-2648`.
-- **Why:** per-night loss decays as `1/(1 + 0.25 * exposureCount)` and stops entirely at six
-  charged nights, while the freezing season can span ~80 calendar days plus temperature-driven
-  nights outside it. After six nights an unstored machine takes no further condition loss for
-  the rest of the crop year, so the marginal incentive to lay up disappears. There is no
-  calibration comment for the value six.
-- **Fix:** replace the hard cap with a cumulative exposure budget (for example loss proportional
-  to accumulated freezing-degree-nights with a diminishing but non-zero tail), or justify and
-  calibrate the cap against repair/resale data. Publish remaining exposure in the status readout.
-- **Evidence:** source-verified.
+**Probe:** In the seed-1 no-shed arm over 37 nights, all 10 machines produced exactly 60 cold-exposure notices (6 each) and then stopped losing condition. The total condition loss was capped at 15.87 per machine despite the continued freeze.
 
-#### M3 (was F6) — No pre-freeze lay-up deadline signal, and the freeze calendar is misaligned with the season
+**Impact:** A 90+ day winter is economically equivalent to a six-night exposure. This undercuts the intended difference between careful storage and neglect.
 
-- **Where:** `machinery.ts:1520-1531` (`isFreezingSeason`, `daysUntilFreezingSeason`);
-  `observe-alerts.ts:590` (`namedDeadlines`) and `:1168` (`environmentalReadinessAlerts`);
-  `machinery-logistics.ts:1637, 1740` (only consumers of the countdown).
-- **Why:** the agent gets `daysUntilFreeze` only after it already calls `lay_up_machine`. There
-  is no `WINTER_LAYUP_DUE` alert in the 60-day named-deadline horizon
-  (`NAMED_DEADLINE_HORIZON_DAYS`). The calendar branch `day <= 45 || day >= 330` maps to
-  Jan 24–Apr 14, which excludes November–December entirely and overlaps the spring planting
-  window; `seasonForRunDay` (`core/calendar.ts:136-149`) calls Dec–Feb winter, so the two
-  authorities disagree. On day 1 `daysUntilFreezingSeason` returns 0 ("freeze now") in March.
-- **Fix:** add a `WINTER_LAYUP_DUE` named deadline and observation alert within the 60-day
-  horizon, naming `lay_up_machine` and the exposed machine count; align the calendar band with
-  the Dec–Feb season (or derive it from the weather normal); and make the countdown negative/zero
-  only inside the real freeze window.
-- **Evidence:** source-verified.
+**Fix:**
 
-#### M4 (new) — `daysUntilFreeze` and `fuelLitres` are declared on `lay_up_machine` but silently ignored, and the ignored-argument policy reports them as honoured
+1. Remove the hard cap or raise it to cover the full reachable freeze window (for example 120+ nights), then calibrate `machineColdExposureLossPct` and its decay so a full winter produces a sensible bounded loss rather than an early absolute stop.
+2. If a cap is required for numerical safety, expose it in the published contract and make it much larger than six; document the rationale.
+3. Add a test that runs at least 30 freezing nights without cover and asserts continuing condition loss after night six.
+4. Add `coldExposureCount` and remaining exposure budget to `get_machinery_status` and `get_observation`.
 
-- **Where:** `src/farmbench/tools/registry/machinery-logistics.ts:1526-1538` (schema) and
-  `:1539-1743` (handler reads only `machineId`, `structureId`, `dry_run`);
-  `src/farmbench/tools/input-schema-fallbacks.json` (`lay_up_machine` key list includes
-  `daysUntilFreeze` and `fuelLitres`); `src/farmbench/runner/tool-validation.ts:134-160`.
-- **Why:** `unsupportedToolArgs` accepts a declared key when it is in
-  `handlerArgSurfaceFor`, and that surface is the generated JSON table, not the handler. Because
-  the table lists both keys, a caller can send them and they are neither read nor echoed in
-  `ignoredArgs`; `ignoredArgPolicyReport` classifies them as honoured. This is exactly the
-  silent-ignore the `lat.md/tool-domains.md` policy forbids, and `fuelLitres` implies a fuel
-  top-up/winter-grade step that the handler does not perform.
-- **Fix:** either implement the arguments (fuel top-up and a freeze-countdown echo) or remove
-  them from the hand-written schema and from the generated `lay_up_machine` entry; if they stay
-  as advisory echoes, return them in `ignoredArgs`.
-- **Evidence:** source-verified.
+### F-04 — Medium-High: Ordinary orientation does not expose idle state, storage cover, or the freeze deadline
 
-#### M5 (new) — Lay-up observability gaps: protection horizon, exposure count, shed slots and eligibility are invisible
+**Evidence:** `source-verified` + `runtime-probed` (seed `1`).
 
-- **Where:** `tools/registry/machinery.ts:774-777` (`get_machinery_status` publishes only
-  `laidUp`, `layUpYearIndex`, `layUpDay`, `sprayerLayUp`);
-  `observe-views.ts:2802-2821` (observation publishes only `laidUp`, `layUpStructureId`);
-  `machinery.ts:82` (`coldExposureCount` is persisted but never surfaced).
-- **Why:** `layUpThroughYearIndex` is the field that actually decides protection
-  (`machinery-system.ts:2396-2398`), and `coldExposureCount` decides when the six-night cap is
-  reached, yet neither appears in any tool or observation (grep finds only internal reads and
-  writes). Shed occupancy (`coveredShedForNightLayUp` logic) is never published; the agent has
-  to infer free slots from a structure capacity it cannot see in use terms. There is no
-  `layUpEligible` flag, so an idle-but-protected machine and an idle-and-exposed machine look
-  the same.
-- **Fix:** add `layUpThroughYearIndex`, `coldExposureCount`, `coldExposureNightsRemaining`,
-  `layUpEligible`, `shedFreeSqFt`/`shedFreeSlots` and `coverActive` to `get_machinery_status`
-  and the infrastructure observation.
-- **Evidence:** source-verified.
+**Where:**
 
-#### M6 (new) — Winter storage capacity is fixed and single-shed: extra machines are left exposed with only a generic notice
+- `src/farmbench/tools/registry/machinery.ts#get_machinery_status`
+- `src/farmbench/engine/observe-views.ts` infrastructure machine projection
+- `src/farmbench/engine/observe.ts` observation contract
+- `src/farmbench/engine/machinery.ts#daysUntilFreezingSeason`
 
-- **Where:** `infrastructure-assets.ts:149` (`SHED_SQ_FT_PER_IMPLEMENT = 200`),
-  `machinery-system.ts:2427-2440` (hard-coded `structure.id === 'machine_shed'`),
-  `machinery-logistics.ts:1488-1514` (same hard-coded id),
-  `tools/registry/structures.ts:518-523` (`build_structure` refuses a duplicate `machine_shed`).
-- **Why:** the starting shed is 3,000 sq ft = 15 implement slots, and no tool can build or expand a second machine shed (the id is fixed and duplicates are refused). Once the fleet exceeds 15, the Night pass emits a generic `NO_COVERED_SHED` and leaves the rest exposed, and the agent cannot remedy it. `structureId` on `lay_up_machine` accepts any string but only `machine_shed` resolves.
-- **Fix:** resolve sheds by `capacityUnit: 'sq_ft'` and a serviceable-cover predicate rather than a literal id, allow building additional or larger sheds, and publish remaining capacity.
-- **Evidence:** source-verified.
+**Observed gaps:**
 
-#### M7 (new) — Three freezing authorities disagree (calendar band, 2 °C daily mean, 0 °C daily minimum)
+- no `idle` / `busy` classification or active work-order list in `get_machinery_status`;
+- no `layUpStructureId`, `layUpThroughYearIndex`, `coldExposureCount`, or last exposure date;
+- no `daysUntilFreeze`, freeze window start, or consistent `freezeBasis` in the status;
+- the only public countdown observed was the `daysUntilFreeze` field returned by `lay_up_machine` dry-run, which used the calendar predicate and returned `0` on day 1 while `get_machinery_status` reported `freezing: false`.
 
-- **Where:** `machinery.ts:1520-1525` (`isFreezingSeason`: mean `< 2` °C or day band);
-  `machinery-system.ts:2445` (lay-up pass: calendar only);
-  `observe-views.ts:2806-2808` (observation: `todayWeather.tMinC < 0`);
-  `machinery-system.ts:2590` (cold soak: temperature).
-- **Why:** an agent can read `freezing: false` (min above 0) on a day when cold soak settles
-  (mean below 2), or read `freezing: true` on a day when no loss applies; and the automatic
-  lay-up runs on warm days inside the calendar band while missing cold November–December days
-  outside it. The `get_machinery_status` `freezingBasis` ("calendar" vs "temperature") does not
-  reconcile them.
-- **Fix:** one exported freeze predicate with one threshold, used by lay-up, cold soak,
-  observation, status and work-window gates; source the temperature from the same
-  `weatherForRunDay` read and expose the basis.
-- **Evidence:** source-verified.
+**Impact:** The agent cannot plan an explicit winter lay-up from the normal status surface. It must guess or discover a hidden dry-run surface, and that surface can disagree with the status.
 
-#### M8 (new) — The 365-day cold-start driver is test-only and absent from the committed baseline
+**Fix:**
 
-- **Where:** `src/farmbench/runner/lifecycle-drivers-environmental.ts:1943-2094`
-  (`COLD_START_DRIVER_ID`, `COLD_START_DRIVER_SPEC`, `COLD_START_LENSES`, `evaluateColdStartDrivers`).
-- **Why:** `COUNTERFACTUAL_LENS_IDS` does not include `cold_start`
-  (`lifecycle-drivers-environmental.ts:1935-1936`; pinned by
-  `tests/unit/runner/drivers-scenarios-competitors.test.ts:306`), no script or CLI calls
-  `evaluateColdStartDrivers` (grep finds only the definition and the test), and
-  `docs/reference/scripted-year-baseline.json` has 120 lens rows with no `cold_start`. It is
-  also a condition override (95 vs 35, `outOfService`, forced downtime) rather than a lay-up
-  test, and it never charges the fee.
-- **Fix:** either publish it in `COUNTERFACTUAL_LENSES` and the baseline (after making the arms
-  differ only in storage), or delete it so the test suite does not pin an unreachable seam.
-- **Evidence:** source-verified + committed-artifact (baseline).
+1. Add to `get_machinery_status` machine rows:
+   - `idle: boolean` and `activeWorkOrderIds: string[]`,
+   - `layUpStructureId`, `layUpThroughYearIndex`,
+   - `coldExposureCount`, `coldExposureCap`, last exposure date,
+   - `freezeBasis`, `daysUntilFreeze`, `freezeWindowStartDay`.
+2. Compute these from shared engine helpers (`machineLaidUpForYear`, `layUpCoverActive`, `isFreezingSeason`, `daysUntilFreezingSeason`) instead of copying formulas.
+3. Add the same freeze-window fields to `get_observation`'s infrastructure summary, and emit a pre-freeze notice that names `lay_up_machine`.
 
-### Low
+### F-05 — Medium: The lay-up schema advertises `daysUntilFreeze` and `fuelLitres` but the handler ignores them
 
-#### L1 (new) — The cold-exposure comparator notice disagrees with settlement
+**Evidence:** `source-verified` + `runtime-probed` (seed `1`).
 
-- **Where:** `machinery.ts:1660-1698` (`machineColdExposureComparator`),
-  `observe-views.ts:5151-5183`, versus `machinery-system.ts:2615-2659`.
-- **Why:** the comparator fires for laid-up, out-of-service and cap-reached machines, always
-  reports `laidUpLossPct: 0` (even when the machine is already laid up), and ignores
-  `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` and the decay. Its "exposed loss" can therefore
-  differ from what the Night pass would charge, while the message reads like a settlement
-  preview ("Advisory only" is appended, but the numbers are not the settlement numbers).
-- **Fix:** build the comparator from the same exposure helper the Night pass uses (including
-  cap and decay), skip laid-up/out-of-service machines, and label it explicitly counterfactual.
-- **Evidence:** source-verified.
+**Where:**
 
-#### L2 (new) — `sprayerLayUp` is write-only state
+- `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` `inputSchema` declares `daysUntilFreeze` and `fuelLitres`.
+- The handler only reads `machineId`/`machine_id`, `structureId`/`structure_id`, and `dry_run`; it never reads the two other keys or returns `ignoredArgs`.
+- `src/farmbench/runner/tool-validation.ts#unsupportedToolArgs` and `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` do not surface these keys as an echo contract for this tool.
 
-- **Where:** written at `machinery-logistics.ts:1671-1679` and `machinery-system.ts:2525-2533`,
-  read only by `tools/registry/machinery.ts:777` for display; cleared at
-  `machinery-logistics.ts:1834, 1925`.
-- **Why:** no gate or settlement path reads `tankDrained` or `chemicalSegregated`; sprayer
-  protection runs entirely off `laidUp`. The record implies a winterisation consequence that
-  does not exist.
-- **Fix:** either gate sprayer work/settlement on `sprayerLayUp` (for example a clean-out
-  requirement before the next spray) or remove the seam and the display field.
-- **Evidence:** source-verified.
+**Probe:** A dry run with `daysUntilFreeze: 999` and `fuelLitres: 123` returned the standard preview without either value in `ignoredArgs`.
 
-#### L3 (new) — Asset watch labels a stored machine `degraded` and points at `repair_machine`
+**Impact:** The tool over-promises functionality, and the "fog/fuel" part of the winterisation story is not actually implemented. It also violates the repository's ignored-argument policy.
 
-- **Where:** `observe-views.ts:2549-2567` (`projectAssetWatch`).
-- **Why:** `machine.laidUp === true` is mapped to `serviceState: 'degraded'` with
-  `enablingTool: 'repair_machine'` (unless paused). A machine in storage is not degraded and
-  does not need repair; the agent gets the wrong next action, and the free draw-out tool is not
-  offered.
-- **Fix:** give stored machines their own state (or `ok`) with `enablingTool:
-  'draw_machine_from_layup'`/`get_machinery_status`.
-- **Evidence:** source-verified.
+**Fix:**
 
-#### L4 (new) — lat.md claims the lay-up tool sets `layUpRequested` and uses the Night pass; the code does the opposite
+1. If winter fuel treatment is intended, implement a real fuel step and post its cost; otherwise remove `fuelLitres` from the tool schema.
+2. `daysUntilFreeze` is derived state, not a useful caller input; remove it from the input schema and publish it in the result/status instead.
+3. If either key is retained for backward compatibility, add it to `AUDITED_TOOL_ARG_KEYS` / echo it in `ignoredArgs` so callers are not silently misled.
 
-- **Where:** `lat.md/machinery-labor.md:75` versus `machinery-logistics.ts:1660-1680` and
-  `machinery-system.ts:2442-2465`.
-- **Why:** the doc describes an agent-request seam that does not exist. An agent or developer
-  reading the design docs would expect `layUpRequested` to be the trigger; the tool actually
-  lays up synchronously and writes `layUpRequested: false`.
-- **Fix:** correct the doc to the implemented contract, or implement the doc's contract as part
-  of C1.
-- **Evidence:** committed-artifact vs source-verified.
+### F-06 — Medium: `draw_machine_from_layup` is a free duplicate of paid `unlay_machine`, and notices point to the paid one
 
-#### L5 (new) — Storage-prep cost is booked to `repairs`, not `storage`
+**Evidence:** `source-verified` + `runtime-probed` (seed `1`).
 
-- **Where:** `machinery-system.ts:2497-2510`, `machinery-logistics.ts:1642-1657` and
-  `:1810-1825` all debit `repairs`.
-- **Why:** `repairs` already mixes repair cost with storage and de-winterisation fees
-  (`CHART_OF_ACCOUNTS` has a dedicated `storage` expense, `ledger.ts:116`), so the reported
-  repair spend overstates repairs and the cost-vs-damage-avoided comparison is muddied.
-- **Fix:** post lay-up and storage-prep fees to `storage` (and any de-winterisation service to
-  `repairs`), keeping the tool and Night paths on one helper.
-- **Evidence:** source-verified.
+**Where:**
 
-## Verified working
+- `src/farmbench/tools/registry/machinery-logistics.ts#unLayUpToolEntry`: charges `MACHINE_LAY_UP_COST_CENTS`.
+- `src/farmbench/tools/registry/machinery-logistics.ts#drawMachineFromLayupToolEntry`: clears the same stamps for 0 cents.
+- `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool`: maps `MACHINE_LAID_UP` to `unlay_machine`.
 
-- **source-verified** `lay_up_machine` is registered (`machinery.ts:2039`), refuses unknown machines,
-  failed/full sheds, busy machines and insufficient funds, and stamps `laidUp`,
-  `layUpStructureId`, `layUpYearIndex`, `layUpThroughYearIndex` and `layUpDay`
-  (`machinery-logistics.ts:1539-1745`).
-- **source-verified** both the tool and the Night pass post a balanced 8,500-cent
-  `repairs` debit / `cash` credit and recompute `finance.cashCents` from the ledger
-  (`machinery-logistics.ts:1642-1658, 1684-1688`; `machinery-system.ts:2495-2512`).
-- **source-verified** `layUpCoverActive` gives real protection from cold soak while the shed
-  stands, and `machineColdExposureLossPct` scales loss with degrees below freezing and
-  cold-start risk (`machinery-system.ts:2408-2419, 2622-2659`; `machinery.ts:1615-1632`).
-- **source-verified** `MACHINE_LAY_UP_NOTICE` is emitted beside the state mutation, not instead of
-  it (`machinery-system.ts:2541-2550`; `machinery-logistics.ts:1689-1702`).
-- **source-verified** `COLD_WEAR_MULTIPLIER` exists and is settled into working-machine wear
-  (`machinery.ts:167`; `machinery-system.ts:438-440`), and `sellAutomationAsset` /
-  `workWindowGateForOrder` exist (`automation-assets.ts:552`, `work-windows.ts:340`) though they
-  are outside this lens.
+**Probe:** After a paid 8,500-cent lay-up, `draw_machine_from_layup` cleared the state with no cash change; `unlay_machine` charged another 8,500 cents.
+
+**Impact:** The agent following the notice pays a duplicate storage-prep price when a free path exists. Two tools do nearly the same job with opposite pricing.
+
+**Fix:**
+
+1. Decide the intended rule. If drawing out should be free, make `unlay_machine` either an alias or explicitly deprecated, and change `noticeEnablingTool('MACHINE_LAID_UP')` to `draw_machine_from_layup` when there is no additional service being purchased.
+2. If the charge is intended, remove or rename the free draw path so it cannot bypass the intended reversal cost.
+3. Add a single test that asserts the cash delta of both return-to-service tools is either equal or intentionally differentiated, and update the docs accordingly.
+
+### F-07 — Medium: The published `equipment-winter-lay-up-farmer` counterfactual is a one-day synthetic condition patch
+
+**Evidence:** `source-verified` + `runtime-probed` (seed `1`).
+
+**Where:**
+
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts` lines around 1041 register the lens using `machineLens(... SOUND, WORN ...)`.
+- `src/farmbench/runner/lifecycle-drivers-environmental.ts#machineTransform` patches only `state.machinery.machines[0]`.
+- `SOUND` and `WORN` are `{ condition: 95, resaleValueCents: 500_000 }` and `{ condition: 25, resaleValueCents: 150_000 }`; `fullConditionValueCents` is not recomputed.
+- `lensSpec` for this lens has no `horizonDays`, so `runLensCounterfactual` uses its default of 1 day.
+- The result is not marked `proxy: true`.
+
+**Probe:** `runLensCounterfactual('equipment-winter-lay-up-farmer', '1')` returned `navDeltaCents: 349,952` from a single-day synthetic comparison. No `lay_up_machine` call occurred.
+
+**Impact:** The benchmark's published evidence for this lens does not test winter lay-up, does not price the 8,500-cent charge, does not cover all machines, and is not disclosed as a proxy. This makes the lens unsuitable as an audit of the mechanic.
+
+**Fix:**
+
+1. Replace the synthetic `machineTransform` with a real counterfactual runner that:
+   - creates the seed state,
+   - in the careful arm invokes `lay_up_machine` for the whole fleet before a seed-proven freezing night,
+   - in the control arm leaves them exposed while providing the same shed,
+   - runs a full winter window (or 365 days),
+   - measures terminal NAV and the actual ledger.
+2. Set an explicit `horizonDays: 365` (or the shortest valid freeze-window horizon) on the lens specification.
+3. If a synthetic proxy must remain, set `proxy: true` and rename its claims so the report does not present it as a season-level outcome.
+4. Add a test asserting that the lens uses the public tool or a shared engine command and that the careful arm incurs the published lay-up cost.
+
+### F-08 — Medium: Cold-exposure comparator ignores shed condition and lay-up year
+
+**Evidence:** `source-verified`.
+
+**Where:**
+
+- `src/farmbench/engine/observe-views.ts` builds `MACHINE_COLD_EXPOSURE_COMPARATOR` notices from `laidUp: machine.laidUp === true`.
+- The actual settlement path uses `src/farmbench/engine/machinery-system.ts#layUpCoverActive`, which checks `layUpYearIndex`, `layUpThroughYearIndex`, and the referenced shed's condition.
+
+**Impact:** The observation can tell the agent that an exposed machine is protected when the shed has failed or the cover window has expired. It can also say the reverse in cases where a machine is covered by a valid lay-up but the comparator sees a stale flag.
+
+**Fix:**
+
+1. Change the observation projection to pass the actual cover verdict:
+   `const covered = layUpCoverActive(state, machine, clock.yearIndex)`; pass `laidUp: covered` into `machineColdExposureComparator`.
+2. Export `layUpCoverActive` from `src/farmbench/engine/machinery-system.ts` (or move it to `machinery.ts`) so observation and settlement share one helper.
+3. Add a test: mark the machine laid up but set its shed to failed; the comparator must report zero avoided loss.
+
+### F-09 — Low: Covered storage is hard-coded to structure id `machine_shed`
+
+**Evidence:** `source-verified`.
+
+**Where:**
+
+- `src/farmbench/engine/machinery-system.ts#coveredShedForNightLayUp` filters `structure.id === 'machine_shed'`.
+- `src/farmbench/tools/registry/machinery-logistics.ts#coveredShedForLayUp` also filters to `structure.id === 'machine_shed'` before applying the requested id.
+
+**Impact:** Any additional or differently named covered shed is unusable. The lay-up path cannot distribute storage across multiple sheds or use a shed built by a player/agent.
+
+**Fix:**
+
+1. Introduce a shared `coveredMachineSheds(state)` helper that returns every intact `capacityUnit === 'sq_ft'` structure with free space.
+2. In the tool path, honour a valid requested structure id if it is in that set; otherwise choose the first available shed.
+3. In the Night path, use the same helper.
+4. Add a test that creates a second `sq_ft` shed with a different id and verifies lay-up uses it.
+
+### F-10 — Low: Existing tests encode the old "realism-only" lay-up contract and now fail
+
+**Evidence:** `unit-tested`.
+
+**Where:**
+
+- `tests/unit/engine/chunk-t8-upkeep.test.ts` expects `standard Night never lays up`.
+- `tests/unit/engine/w8-environmental-readiness.test.ts` has a "winter lay-up suppresses overnight cold-soak damage in standard" test that fails because the automatic Night pass lays the machine up first.
+
+**Impact:** The test suite no longer expresses the current behavior, so regressions in the automatic path are masked by stale assertions and maintainers cannot rely on these tests.
+
+**Fix:**
+
+1. Update the fixtures to set `runConfig.rulesetId` explicitly and to seed the intended rule mode.
+2. Add separate tests for the explicit tool path and the automatic path.
+3. Align the tests with the final policy chosen for F-01/F-02.
+
+## Summary of exact fix targets
+
+| Finding | Primary symbol(s) to change |
+|---|---|
+| F-01 | `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`; `src/farmbench/engine/machinery.ts#isFreezingSeason` usage |
+| F-02 | `src/farmbench/engine/machinery-system.ts#applyMachineLayUp`; `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` |
+| F-03 | `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` |
+| F-04 | `src/farmbench/tools/registry/machinery.ts` machine projection; `src/farmbench/engine/observe-views.ts` infrastructure projection |
+| F-05 | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` schema/handler; `src/farmbench/tools/input-schema-fallbacks.ts#AUDITED_TOOL_ARG_KEYS` |
+| F-06 | `src/farmbench/tools/registry/machinery-logistics.ts#unLayUpToolEntry`, `#drawMachineFromLayupToolEntry`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` |
+| F-07 | `src/farmbench/runner/lifecycle-drivers-environmental.ts#machineLens`, `#machineTransform`, lens registration |
+| F-08 | `src/farmbench/engine/observe-views.ts` cold-exposure comparator projection; `src/farmbench/engine/machinery-system.ts#layUpCoverActive` |
+| F-09 | `src/farmbench/engine/machinery-system.ts#coveredShedForNightLayUp`; `src/farmbench/tools/registry/machinery-logistics.ts#coveredShedForLayUp` |
+| F-10 | `tests/unit/engine/chunk-t8-upkeep.test.ts`; `tests/unit/engine/w8-environmental-readiness.test.ts` |
+
+
+## Implementation status
+
+Implemented on 2026-12-30 against the current tree.
+
+| Finding | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F-01 | High | Implemented and verified | `src/farmbench/engine/machinery.ts#machineLayUpWindowForState`, `#freezeWindowStartDay`; `src/farmbench/engine/machinery-system.ts#applyAutomaticMachineLayUp` | `bun test tests/unit/engine/chunk-t8-upkeep.test.ts` — warm opening day leaves fleet in service, freezing Night stores; seed-1 probe `machineLayUpWindowForState` reports `freezing: false`, `daysUntilFreeze: 275`, `freezeWindowStartDay: 276` |
+| F-02 | High | Implemented and verified | `src/farmbench/engine/machinery-system.ts#applyMachineLayUp` (exported command), `#applyAutomaticMachineLayUp`; `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` delegates | `/tmp/probe-layup.ts`: tool dry-run returns `PREVIEW_ONLY` with `daysUntilFreeze`; real call returns `OK`, cash −8,500, shared command used by Night pass; `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` 27 pass |
+| F-03 | High | Implemented and verified | `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP` raised to 120; `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` | `bun test tests/unit/equipfixes-machinery.test.ts` — cold-exposure cap test now asserts loss continues past night six and stops only at the full-winter ceiling |
+| F-04 | Medium-High | Implemented and verified | `src/farmbench/tools/registry/machinery.ts#get_machinery_status` row projection; `src/farmbench/engine/observe-views.ts#projectInfrastructureView`; `src/farmbench/engine/observe.ts` types | `/tmp/probe-layup.ts`: status row exposes `idle`, `busy`, `activeWorkOrderIds`, `layUpStructureId`, `layUpThroughYearIndex`, `coldExposureCount`, `coldExposureCap`, `lastColdExposureDay`, `freezeWindowStartDay`; observation adds `freezeWindow` and the same machine fields |
+| F-05 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery-logistics.ts#layUpToolEntry` schema | `/tmp/probe-layup.ts`: schema keys are exactly `machine_id`, `structure_id`, `dry_run`; countdown now returned in the dry-run/real result |
+| F-06 | Medium | Implemented and verified | `src/farmbench/tools/registry/machinery-logistics.ts#unLayUpToolEntry` (no second storage charge), `#drawMachineFromLayupToolEntry`; `src/farmbench/engine/observe-alerts.ts#noticeEnablingTool` | `/tmp/probe-layup.ts`: after 8,500-cent lay-up, `unlay_machine` returns `OK`, `costCents: 0`, cash delta 0; both return paths now agree |
+| F-07 | Medium | Implemented and source-verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts` lens spec (`horizonDays: 365`, identity transform, `arms: ['stored','exposed']`, no `proxy`); `src/farmbench/runner/lifecycle-drivers.ts#winterLayUpSeasonDaily` invokes `lay_up_machine` from day 276 | `bun -e "lensCounterfactualSpec('equipment-winter-lay-up-farmer')"` → `365 ["stored","exposed"] false`; full 365-day run not executed under the time-box directive |
+| F-08 | Medium | Implemented and verified | `src/farmbench/engine/machinery-system.ts#layUpCoverActive` (exported); `src/farmbench/engine/observe-views.ts` comparator input uses `layUpCoverActive` | `bun test tests/unit/engine/w8-environmental-readiness.test.ts` 9 pass; comparator now treats a failed/expired shed as uncovered |
+| F-09 | Low | Implemented and verified | `src/farmbench/engine/machinery-system.ts#coveredMachineSheds`, `#resolveCoveredMachineShed`; tool and Night use shared resolver | `bun test tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` — 27 pass including a new differently named `sq_ft` shed case |
+| F-10 | Low | Implemented and verified | `tests/unit/engine/chunk-t8-upkeep.test.ts`; `tests/unit/engine/w8-environmental-readiness.test.ts`; `tests/unit/equipfixes-machinery.test.ts`; `tests/unit/entity-readiness/equipment-barn-and-machine-shed.test.ts` | Targeted test runs below; lay-up suites pass. Remaining failures in those files are pre-existing, unrelated seams (`get_upkeep` standard proxy, deferred accrual, exported schema aliases) |
+
+Documentation synced: `lat.md/machinery-labor.md` now describes the shared `applyMachineLayUp` authority, the temperature-aware window, and the 120-night exposure ceiling.

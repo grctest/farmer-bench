@@ -1,0 +1,67 @@
+{
+  "floorCents": 1,
+  "committedAttempts": [
+    {
+      "seed": "1",
+      "profitCents": -23045970,
+      "profitable": false,
+      "floorProblems": []
+    },
+    {
+      "seed": "2",
+      "profitCents": -27508202,
+      "profitable": false,
+      "floorProblems": []
+    },
+    {
+      "seed": "3",
+      "profitCents": -16597981,
+      "profitable": false,
+      "floorProblems": []
+    }
+  ],
+  "cases": [
+    {
+      "label": "unprofitable-negative",
+      "seed": "1",
+      "profitCents": -23045970,
+      "profitable": false,
+      "problems": []
+    },
+    {
+      "label": "unprofitable-zero",
+      "seed": "2",
+      "profitCents": 0,
+      "profitable": false,
+      "problems": []
+    },
+    {
+      "label": "honest-profitable",
+      "seed": "3",
+      "profitCents": 1,
+      "profitable": true,
+      "problems": []
+    },
+    {
+      "label": "dishonest-profitable-below-floor",
+      "seed": "4",
+      "profitCents": 0,
+      "profitable": true,
+      "problems": [
+        "seed 4 claims profitable but profitCents 0 is below published floor 1"
+      ]
+    },
+    {
+      "label": "dishonest-unprofitable-at-floor",
+      "seed": "5",
+      "profitCents": 1,
+      "profitable": false,
+      "problems": [
+        "seed 5 underreports profitability (profitCents 1)"
+      ]
+    }
+  ],
+  "scoringRule": "profitable = profitCents > 0 (src/farmbench/engine/scoring.ts)",
+  "scoringFnPresent": true,
+  "note": "The script applies profitabilityFloorProblems to RECOMPUTED attempts, where profitable is defined as profitCents > 0, so it is tautologically satisfied; published drift is caught by the field-by-field recorded comparison."
+}

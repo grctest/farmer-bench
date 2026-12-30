@@ -349,7 +349,6 @@ describe('visible settlement ticket', () => {
       gradeDiscountCents: 5000,
       crackedDockageCents: 1000,
       mixingDockageCents: 2000,
-      mycotoxinDockageCents: 0,
       queueCostCents: 450,
     });
     const labels = ticket.lines.map((line) => line.label);

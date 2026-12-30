@@ -1,59 +1,75 @@
-# Stage 3 — Application mechanics (biochar)
+# Stage 3 — Application mechanics
 
-Result: **fully functional**. All claims **source-verified**; no dispatcher probe.
+**Verdict: Partially functional** (the record is persisted and the 1.07 / +0.12
+factors are consumed at harvest quality; persisted soil water and leaching are
+not changed; the out-of-window refusal is a harness error).
 
-## Complete trace
+## Scope
 
-| Item | Source evidence | Class |
-|------|-----------------|-------|
-| Public tool/action | `apply_soil_amendment` (`src/farmbench/tools/registry/soil-amendments.ts#soilAmendmentToolEntries`, domain `field_work`, phase `M/A/E`, description "Buy and apply …") | source-verified |
-| Schema | generated fallback schema with `fieldId`/`field_id`, `amendmentId`/`amendment_id`; ignored-arg groups echoed in `ignoredArgs` (see B-8) | source-verified |
-| Registration/availability | single registry entry; `isToolAvailableInPhase` splits `M/A/E`; no prerequisite/availability predicate | source-verified |
-| Handler | `soil-amendments.ts` lines 52–79 → `applySoilAmendment(state, fieldId, amendmentId, state.clock)` | source-verified |
-| Engine mutation | `src/farmbench/engine/soil-amendments.ts#applySoilAmendment` (222–377): window check, idempotency at same clock stamp, over-application penalty, cash-or-inventory cost, facility `untilDay = min(730, day+persistence)`, record with `durationDays: 730`, `untilYearIndex`, balanced ledger posting, `field.amendments` append | source-verified |
-| Scheduler/Night | effect consumed in `src/farmbench/engine/agronomy.ts#createAgronomySystem` via `amendmentUptakeFactor` (line 1844) and `amendmentWaterFactor` (line 2015) during the `agronomy` tick slot (`tick.ts#CANONICAL_SYSTEM_ORDER`) | source-verified |
-| Persisted state/invariants | `field.amendments` records; `src/farmbench/engine/state/invariants-extra.ts` lines 514–529 caps 6 records, validates id/day and `untilDay ≤ 730`; `assertStateInvariants` runs each tick | source-verified |
-| Observation/alert | `get_amendment_status` returns `records`, `uptakeFactor`, `waterFactor`, `nitrogenCreditKgHa`; `amendmentAlerts` joined at `observe-views.ts:5079` | source-verified |
-| Ledger/NAV | fertilizer debit + cash (or inventory) credit; cost reduces cash asset in `scoreFarmRun` | source-verified |
+Verify `applySoilAmendment` gives uptake 1.07 and water +0.12. The application
+must change real soil, seed or crop state with the published rate and units, not
+just a notice.
 
-## Effect verification
+## Evidence matrix
 
-- **Uptake 1.07**: `AMENDMENT_PROFILES.biochar.uptakeFactor = 1.07`;
-  `#amendmentUptakeFactor` multiplies each active record's factor and caps at
-  `MAX_AMENDMENT_UPTAKE_FACTOR = 1.2`; consumed at `agronomy.ts:1844` into
-  `physicalQualityRaw`. ✔
-- **Water +0.12**: `waterHoldingUplift = 0.12`; `#amendmentWaterFactor` returns
-  `1 + min(0.3, uplift)` = 1.12; consumed at `agronomy.ts:2015` into
-  `waterQuality` passed to `advanceFieldCrop`. ✔
-- Real soil/crop state changes: a `PersistentAmendmentRecord` is appended with
-  `appliedDay`, `durationDays: 730`, `untilYearIndex`; subsequent reads of
-  uptake/water are derived from this persisted record, not a notice. ✔
-- Rate/units: charge is `field.acres × catalogPriceCentsPerAcre`; no caller price
-  or rate argument is honoured. ✔
-- Idempotency: a repeat on the same `clock.yearIndex`/`day` returns `costCents: 0`
-  with unchanged state (lines 254–263). ✔
-- `recordPrepaidAmendment` seeds the same record for treated seed lots at planting
-  (`src/farmbench/engine/crop-completion.ts:1264`) without a second charge. ✔
+| Gate | Symbol | Observation | Evidence class |
+|---|---|---|---|
+| Profile values | `soil-amendments.ts#AMENDMENT_PROFILES.biochar` (L38-L46) | `uptakeFactor: 1.07`, `waterHoldingUplift: 0.12`, `nitrogenCreditKgHa: 0`, `persistenceDays: 730`, `costCentsPerAcre: 9800` | source-verified |
+| Application handler | `applySoilAmendment` (L222) | field lookup → window check → profile + catalog price → cap → idempotency → active-count → cost → inventory consume → cash check → ledger → append `AmendmentRecord` | source-verified |
+| Stored record | `state/field-state.ts#AmendmentRecord` | `id`, `amendmentId`, `appliedYearIndex`, `appliedDay`, `untilDay`, `durationDays`, `untilYearIndex`, optional `overApplicationPenaltyCents` | source-verified |
+| Rate / units | `applySoilAmendment` L282, L278-L286 | charge per `field.acres`; inventory consumption `requiredUnits = field.acres` with `lot.unit === 'acre'`; `cashCost = round(field.acres × 9800)` | source-verified |
+| Uptake effect | `amendmentUptakeFactor` (L479) → `agronomy.ts` L1879 (quality `physicalQualityRaw`) | multiplies the daily physical quality; cumulative quality feeds `biologicalYield` and `valueFactor` at harvest | source-verified |
+| Water effect | `amendmentWaterFactor` (L495) → `agronomy.ts` L2048 (`waterQuality`, capped 1) | multiplier on the daily water quality component only | source-verified |
+| Persisted soil water | `soil.ts#updateSoilWithFlux`, `fieldCapacityMm`, `soil.waterMm` | **no reader of `field.amendments`**; biochar does not change water retention, drainage, leaching, pH or OM | source-verified (B-3) |
+| Soil-effect authorities | `soil.ts#coverFractionForField` (L1383), `#nitrateLeachingKgHa` (L494) | read crop cover/residue and nitrate/drainage only; **no amendment input** | source-verified (B-3) |
+| Ledger settlement | `applySoilAmendment` L311-L364 | debit `fertilizer` expense; credit `cash` (cash path) or credit `inventory` + optional penalty `cash`; balanced entry | source-verified |
+| Same-day idempotency | `applySoilAmendment` L253-L263 | repeat (same amendment, year, day) returns `{ok:true, state, data:{costCents:0}}` | source-verified |
+| Window guard | `amendmentApplicationInWindow` (L108) / `AMENDMENT_OUT_OF_WINDOW_STAGES` (L102) | allowed only when `cropStand.stage` is not `flowering`/`grain_fill`/`mature`; else returns `{ok:false, code:'OUT_OF_WINDOW'}` | source-verified (B-1) |
+| Tick caller | `runTick` → agronomy system `createAgronomySystem` | reads `field.amendments` every tick via the two factors | source-verified |
+| Invariants | `invariants-extra.ts` L566-L578 | record count ≤ 6; amendment id closed; day bounds; `untilDay ≤ 730` | source-verified |
 
-## Caveat on the post-remediation note
+## Full trace
 
-`src/farmbench/engine/soil.ts#coverFractionForField` (1383) reads only `cropStand`
-and `residueKgHa`; `#nitrateLeachingKgHa` (494) reads nitrate/drainage. Both are
-live functions (called at `agronomy-field-weather.ts:300` and `soil.ts:611`), but
-**neither references amendment records**; biochar's water effect reaches state via
-`amendmentWaterFactor → waterQuality`. This is source-verified and is not reported
-as a defect — it clarifies the citation in the prompt's implementation notes.
+1. **Tool.** `apply_soil_amendment` (`field_work`, phase `M/A/E`), arg
+   `field_id`, `amendment_id`.
+2. **Handler.** `applySoilAmendment(state, fieldId, 'biochar', state.clock)` —
+   no options passed, so no `catalog` and no `requireInventory`.
+3. **Window.** If the field is standing at `flowering`, `grain_fill` or
+   `mature`, returns `OUT_OF_WINDOW`. The dispatcher then hits
+   `!isKnownToolCode('OUT_OF_WINDOW')` (`runner/dispatcher.ts` L1615) and
+   substitutes a `HARNESS_ERROR` envelope + pushes a harness fault onto the
+   session (B-1).
+4. **Price/cost.** Catalog JSON row (unit `acre`) → `cashCostCents =
+   max(1, round(field.acres × 9800)) + penalty`.
+5. **Inventory.** `consumeAmendmentInventory` matches `productId === 'biochar'`,
+   `unit === 'acre'`, and requires the lot to cover **exactly** `field.acres`
+   (`remaining <= 1e-7`). On success the lot value is credited (no cash debit);
+   otherwise `consumed = null` and the full cash cost is debited while the lot
+   is left untouched (B-2).
+6. **Mutation.** Appends one `AmendmentRecord` with authored `durationDays: 730`
+   and real `untilYearIndex`; `untilDay = min(730, clock.day + 730)`.
+7. **Ledger.** Balanced `postLedgerEntry` ('Soil amendment: Biochar'), debit
+   `fertilizer`, credit `cash`/`inventory` (+ penalty cash).
+8. **Tick consumption.** `createAgronomySystem` computes per-tick quality:
+   `physicalQualityRaw *= amendmentUptakeFactor(field, completedClock)` (1.07)
+   and `waterQuality = min(1, ... × amendmentWaterFactor(field, completedClock))`
+   (1.12). Both feed `cumulativeQuality`, which at harvest drives
+   `biologicalYield(...)` and the realized value factor.
+9. **Persistence.** The record is part of `FieldState`; `runTick` calls
+   `assertStateInvariants` each tick by default and the dispatcher also calls it
+   after every mutating tool.
+10. **NAV.** The `fertilizer` account is an expense account
+    (`ledger.ts` L92), so the cost reduces NAV immediately; the persisted
+    730-day record itself has no NAV value (B-4).
 
-## Evidence matrix (E/R/X/F/O/S/P)
+## Gate result
 
-| Gate | Status | Note |
-|------|--------|------|
-| E Exposed | pass | single entry, correct domain/phase |
-| R Reachable | pass | cash fallback means no hidden inventory prerequisite |
-| X Executed | pass | handler writes real field record; dispatcher routes via `invokeTool` |
-| F Effective | pass | uptake and water consumers are live in agronomy |
-| O Observable | pass | status tool + observation drawer |
-| S Settled | pass | balanced posting, invariants hold across tick |
-| P Repeatable | pass | idempotent same-stamp; new stamp creates a new record |
-
-No findings opened at this stage.
+- **Exposed**: yes.
+- **Executed**: yes for the record and the two multipliers; the out-of-window
+  branch is misclassified (B-1).
+- **Effective**:
+  - uptake 1.07 reaches persisted crop quality → yield and value: yes;
+  - "water +0.12" reaches only the daily quality component, **not** persisted
+    soil water or retention: partial (B-3);
+  - nothing else in `SoilState` changes (no pH, no OM, no N leaching).
+- **Settled**: ledger posts once, balanced; one record per clock stamp.

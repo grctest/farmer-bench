@@ -1,58 +1,28 @@
-# Stage 2 — Cell quality (`qDayForCell`)
+# 02 — Cell quality
 
-**Question (prompt §3.2):** does `qDayForCell` produce a bounded, GDD-weighted quality value
-for each cell, and is per-cell quality the actual input to the rollup in a live tick?
+## Scope
 
-**Docs consulted:** `lat.md/spatial-internals.md#Cell nutrient and spray health` —
-"`qDayForCell` throws unless sensitivities sum to 1 and uses a geometric blend so one failed
-channel drives quality toward zero; `qDayRollup` averages cells per zone then weights zone
-means by acres"; `lat.md/spatial-internals.md#Cell kernels` — `accumulateQualityTick` /
-`closeDayCell` with `DEFAULT_SENSITIVITIES` summing to one and zero-GDD fallback;
-`lat.md/spatial-realism.md#Grid truth` — `q_day` is closed from running-day accumulators at
-Night only, never from the six `q*` rasters.
+Verify `qDayForCell` produces a bounded, GDD-weighted quality value for each
+cell.
 
-## What works (source-verified)
+## What works
 
-- `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayForCell` (`:1169-1195`) is
-  correct in isolation: it clamps each channel to `[0,1]`, throws `RangeError` unless the
-  weights sum to 1 within `1e-6` (`:1182-1185`), computes `Π Qc^sc` (`:1188-1193`) and
-  clamps the result to `[0,1]` (`:1194`).
-- The **live** per-cell close is
-  `src/farmbench/engine/spatial/kernels.ts#closeDayCell` (`:290-321`) called from
-  `grid-tick.ts#closeNightChunks:1433-1437` with
-  `kernels.ts#DEFAULT_SENSITIVITIES` (`:324-331`):
-  `water .25, nutrient .2, thermal .2, pest .15, physical .1, management .1`. Thermal uses
-  its GDD-weighted accumulator (`tickWeightThermal`) with an unweighted zero-GDD fallback
-  (`grid-tick.ts:1421-1432`). The closed value is written to `entry.field.qDay[cellIndex]`
-  (`:1438`), which is exactly the array the rollup reads (`:1477-1479`).
+- `src/farmbench/engine/spatial-nutrients-spray-health.ts#qDayForCell` (1182) is a pure geometric blend `Π Q_c^s_c`: it clamps each of the six channel inputs to `[0,1]`, defaults sensitivities to `1/6`, throws `RangeError` when the weights do not sum to 1 (probe 2: `sensitivityGuard: "RangeError"`), and clamps the product to `[0,1]` (probe 2: `0.8584`).
+- GDD weighting lives one layer up in `src/farmbench/engine/spatial/kernels.ts#accumulateQualityTick`: the thermal channel is summed as `quality × gddTick`, and `qualityChannelMean` divides by the GDD weight with an unweighted fallback for zero-GDD days. Probe 2: two samples of thermal quality 1.0 (1 GDD) and 0.4 (99 GDD) close at 0.406, well below the plain 0.700 average.
+- `closeDayCell` applies the same product to the live per-cell accumulators and returns 1 for a cell with no samples.
 
-## What is broken or missing for an agent
+## What is broken or missing
 
-- **`qDayForCell` has no live caller.** All callers are tests:
-  `tests/unit/engine/spatial-nutrients-spray-health.test.ts:34,435,518` and
-  `tests/unit/engine/p1-spatial-realism.test.ts:51,277-296`. There is no call from
-  `engine/` or `tools/` (grep across `src/` returns only the definition). The documented
-  helper is therefore a published but dead surface.
-- **Its default disagrees with the live weighting.** `qDayForCell` defaults every omitted
-  sensitivity to `1/6` (`:1181`), whereas the live close uses `DEFAULT_SENSITIVITIES`
-  (`kernels.ts:324-331`). A caller that trusts the helper's default gets a different number
-  from the actual settled cell quality. The unit test only proves equality when explicit
-  sensitivities are passed (`p1-spatial-realism.test.ts:277-296`).
-- **No tool exposes per-cell quality.** `get_zone_detail` pages synthetic cells
-  (`observability.ts:1326-1329`) with no `qDay` value; `get_grid_status` pages geometry and
-  dirty zones, not cell quality. An agent cannot inspect the input to the rollup from the
-  public tool surface — only the closed zone/field means.
+- **`qDayForCell` has no live caller.** `rg` finds the export only in its own declaration; the live Night close calls `kernels.ts#closeDayCell` instead (`grid-tick.ts:1440`). It is a published helper reached only from unit tests (`spatial-nutrients-spray-health.test.ts`, `p1-spatial-realism.test.ts`), so the docs' `qDayForCell` citation is not the value the engine actually closes.
+- **Documentation is imprecise:** `qDayForCell` itself takes no GDD weight; `lat.md/spatial-internals.md#Cell nutrient and spray health` describes it as the GDD-weighted per-cell value.
 
-## How to fix
+## Evidence
 
-1. Make `qDayForCell` delegate to `closeDayCell`/`DEFAULT_SENSITIVITIES` (default the
-   sensitivities from that constant rather than `1/6`), or remove the helper from the docs
-   and keep one authority for the geometric close.
-2. If retained for explainability, give it a live caller: publish a bounded per-cell
-   quality read in `get_zone_detail` (e.g. `qDay` per cell for the requested page) sourced
-   from `state.gridQuality`/the caller's grid world, so the agent's diagnostic matches the
-   settled value.
+- `probes/probe-02-rollup-weighted.seed1.out` — `qDayForCell` bounded and sensitivity-guarded; GDD-weighted 0.406 vs plain 0.700.
+- Source: `src/farmbench/engine/spatial/kernels.ts#accumulateQualityTick` / `#qualityChannelMean` / `#closeDayCell`; caller `src/farmbench/engine/spatial/grid-tick.ts:1440`.
+- `rg -n "qDayForCell" src/` returns only `spatial-nutrients-spray-health.ts:1182`.
 
-**Evidence:** source-verified — `qDayForCell:1169-1195` (definition, only test callers),
-live chain `agronomy.ts:2261 → applyGridTickToState:1570 → closeNightChunks:1326 →
-closeDayCell(grid-tick.ts:1433) → qDay[cellIndex]:1438 → qDayRollup:1482`. No runtime probe.
+## Fix
+
+Either wire `qDayForCell` into the live close (delegate `closeDayCell` to it) or delete the duplicate and retarget the `lat.md` anchors to `kernels.ts#closeDayCell`. Add a regression test asserting `qDayForCell(acc, DEFAULT_SENSITIVITIES)` equals the live `closeDayCell` for the same accumulators.
+

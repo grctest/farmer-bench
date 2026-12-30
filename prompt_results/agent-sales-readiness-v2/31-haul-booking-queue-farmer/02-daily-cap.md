@@ -1,28 +1,100 @@
-# Stage 2 — Daily cap
+# 02 — Daily cap
 
-**Question:** is `ELEVATOR_DAILY_BU_CAP` enforced by both `schedule_delivery` and `haul_load`, rejecting overbooking?
+**Stage question:** is `ELEVATOR_DAILY_BU_CAP` enforced by both
+`schedule_delivery` and `haul_load`, rejecting overbooking?
 
-**Docs:** `lat.md/marketing-channels.md#Elevator and freight`, `lat.md/events-markets.md#Supply shocks and competitors`, `lat.md/tool-catalog.md#Markets and logistics`.
+## Evidence class
+
+- Source: `source-verified`
+- Runtime: `runtime-probed`, seed `1` (`run/probe-haul.ts`,
+  `run/probe-obs.ts`)
+
+## What the design intends
+
+`lat.md/marketing-channels.md#Elevator and freight` names
+`ELEVATOR_DAILY_BU_CAP` and the per-buyer receiving bands as the throughput
+bound, and says each ranked buyer owns a distinct receiving key.
+`lat.md/events-markets.md#Markets and prices` says settlement uses state, not
+caller input.
+
+## What the code does
+
+- `ELEVATOR_DAILY_BU_CAP = 5000` (`src/farmbench/tools/registry/logistics.ts:120`)
+  is only the fallback in `receivingCapacityBu` (`logistics.ts:142`); when the
+  catalog is present the per-buyer band from
+  `src/farmbench/catalog/data/grain-handling/receiving.json` wins (elevator
+  5000, spot_elevator 5000, coop_contract 6000, processor 8000, feed_mill 6000,
+  food_hub 4000, direct_csa 2000).
+- `schedule_delivery` (`logistics.ts:1371`) checks
+  `already + npcBooked + bushels > capacityBu` (`:1432`) and returns
+  `SLOT_FULL` with `nextAvailableDay`.
+- `haul_load` (`logistics.ts:1019`) does not re-add the cap itself; it requires
+  `bookedDeliveryBu(state, dest, today) >= bushels` (`:1147`) and returns
+  `SLOT_REQUIRED` otherwise. Since a booking can only exist through the capped
+  path, overbooking is indirectly rejected.
+- `scheduleHaulBooking` (`logistics.ts:650`, used by `sell_spot` with
+  `scheduleHaul:true`) enforces the same cap (`:736`).
+
+## Runtime probe (seed 1, day 200)
+
+`run/probe-haul.ts`:
+
+```json
+{
+  "haulNoBooking": { "code": "SLOT_REQUIRED", "data": { "bushels": 500, "booked": 0 } },
+  "elevatorOverNpc": {
+    "code": "SLOT_FULL",
+    "data": { "dest": "elevator", "bushels": 1500,
+              "booked": 4000, "farmBookedBu": 0, "npcBookedBu": 4000,
+              "capacityBu": 5000, "nextAvailableDay": null }
+  },
+  "bookCoop5000": { "code": "OK", "data": { "id": "DELIVERY-1", "productId": "coop_contract", "quantity": 5000 } },
+  "overbookCoop": {
+    "code": "SLOT_FULL",
+    "data": { "booked": 5000, "farmBookedBu": 5000, "npcBookedBu": 0,
+              "capacityBu": 6000, "nextAvailableDay": 201 }
+  }
+}
+```
+
+`run/probe-obs.ts` (observation case): booking 1,000 bu on the elevator returns
+`OK`; booking a further 500 bu returns `SLOT_FULL` with
+`booked: 5000` (farm 1,000 + NPC 4,000).
 
 ## What works
 
-- **source-verified** `src/farmbench/tools/registry/logistics.ts#ELEVATOR_DAILY_BU_CAP` is 5,000. `receivingCapacityBu` returns the catalog band for a known receiving key (`receiving.json`: elevator/spot_elevator 5,000, coop 6,000, processor 8,000, feed mill 6,000, food hub 4,000, CSA 2,000) and falls back to the constant for an unknown destination.
-- **source-verified** `schedule_delivery` computes `already = bookedDeliveryBu(...)`, `npcBooked = competitorQueueBuForDay(state, dueDay)`, `capacityBu = receivingCapacityBu(...)` and refuses when `already + npcBooked + bushels > capacityBu`, returning `SLOT_FULL` with every component and a `nextAvailableDay`.
-- **source-verified** `src/farmbench/tools/registry/logistics.ts#haulLoad` requires a same-day booking covering the bushels (`bookedDeliveryBu(...) < bushels` → `SLOT_REQUIRED`) and consumes that booking only after the work order is created. `scheduleHaulBooking` (used by `sell_spot scheduleHaul`) performs the same capacity check as `schedule_delivery`.
-- **probe-verified (P1)** On seed 1: `schedule_delivery` `{dest: elevator, bushels: 5000}` → `SLOT_FULL`; `{dest: elevator, bushels: 100}` → `SLOT_FULL` (booked 5,000, NPC 5,000, capacity 5,000); `{dest: processor, bushels: 3000}` → `OK`; `{dest: coop_contract, bushels: 1000}` → `OK`, `1001` → `SLOT_FULL`.
+- Both bookings and hauls fail closed on over-capacity; the cap is the catalog
+  per-buyer band, with `ELEVATOR_DAILY_BU_CAP` as the fallback.
+- `SLOT_FULL` names the capacity, farm bookings, NPC bookings and a next day
+  when one exists.
 
-## What is broken or missing
+## What is broken for an agent
 
-- **probe-verified (P1) / source-verified** The 5,000-bu elevator day is fully consumed by NPCs before the agent acts. `src/farmbench/engine/competitor-arena.ts#elevatorSlots` sets `bookedUnits = min(ELEVATOR_DAILY_CAPACITY_UNITS, Σ competitorBookedUnits)`. The shipped competitors declare 35 + 20 + 55 + 10 = **120%** of the day (`src/farmbench/catalog/data/competitors/competitors.json`), so every slot is 5,000/5,000 from day 1. `competitorQueueBuForDay` then charges that same 5,000 against *every* destination in `schedule_delivery`, so all 5,000-capacity buyers (elevator, spot_elevator, direct_local, florist…) are unusable, the 4,000/2,000 buyers (food_hub, direct_csa) have no room either, and only processor (8,000), coop and feed mill (6,000) have any headroom.
-- **source-verified** `ELEVATOR_DAILY_BU_CAP` is **not** the real limit on either tool: it is only the fallback for destinations with no catalog band. The real limit is the per-buyer band minus the destination-agnostic NPC number.
-- **source-verified** `haul_load` has no direct cap check. The cap binds only because a booking must exist; a booking is a generic bushel reservation not tied to a lot, truck or field.
-- **probe-verified (P1) / source-verified** `nextAvailableDay` is a false remedy. The competitor arena keeps only seven days (`ELEVATOR_SLOT_DAYS = 7`), so at opening day 8 has no slot record and looks free (`nextAvailableDay: 8`); by the time day 8 arrives the arena will again hold 5,000 NPC bushels. The search also checks capacity only for the named destination, not whether the day will still be free.
-- **source-verified** Booking capacity is not bounded by what the trucking fleet can haul that day. One `grain_truck_25t` (one truck slot from `capacityResourcesForState`) moves at most 892 bu per `haul_load` (see stage 5), so a 3,000-bu processor booking cannot be cleared by one truck in one day and the remainder is exposed to the miss penalty.
+1. **The shared elevator is permanently 4,000/5,000 occupied by the NPC
+   arena.** `competitorQueueBuForAbsoluteDay`
+   (`src/farmbench/engine/competitor-arena.ts:242`) ignores its `absoluteDay`
+   argument and returns the constant roster sum (4,000). For requests larger
+   than 1,000 bu the elevator is `SLOT_FULL` on every day, and the 8-day
+   `nextAvailableDay` scan always returns `null` — an agent cannot see that the
+   day never changes, it just sees "no day available".
+2. **A 5,000 bu elevator booking can never be hauled.** One 25-short-ton
+   `grain_truck_25t` carries `floor(50,000 / 56) = 892` bu
+   (`src/farmbench/engine/freight.ts:26`, gate `haulLoadGate` in
+   `src/farmbench/engine/crop-haul.ts:391`), and each haul completes two phases
+   after activation. See `05-booking.md`.
+3. **`schedule_delivery` accepts any destination string.** The probe books and
+   later settles a 500 bu load to `processor`, which is a receiving band but not
+   a market channel (`run/probe-matrix-edges.ts`): booking `OK`, haul `OK`,
+   settle `OK` at the raw 460 c/bu quote. No validation against `markets.channels`.
 
-## Fix
+## Fixes
 
-1. Reserve agent headroom in the competitor arena: cap NPC booked units below the day (for example 60–70%) or allocate NPC volume per destination rather than wholesale. Publishing the remaining share as a constant keeps the arena deterministic.
-2. Make `competitorQueueBuForDay` destination-aware (or divide the shared NPC volume across receiving keys) so one arena total cannot block every buyer at once.
-3. Recompute `nextAvailableDay` from the full-year NPC level (or mark it "provisional within the seven-day window").
-4. Bound `schedule_delivery` by `truckLoadsForBushels(bushels) × truckCapacityBu` and by truck slots, or document that a booking may not be clearable.
-5. Keep `ELEVATOR_DAILY_BU_CAP` as an explicit fallback and add a readout that names which authority set the limit for each destination.
+- Make `competitorQueueBuForAbsoluteDay` vary per day (use the rolling
+  `elevatorSlots` projection or a seeded per-day roster) and have
+  `schedule_delivery`'s `nextAvailableDay` scan report `null` honestly when the
+  queue never clears.
+- Add a single-payload-per-day path (or allow multi-truck loads inside one
+  `haul_load` with `truckLoads` charge) so the published 5,000 bu band is
+  reachable with the farm's truck fleet.
+- Validate `schedule_delivery.dest` against `catalog.markets.channels` (or an
+  explicit receiving-only list) and return `VALIDATION_ERROR` with the valid ids.

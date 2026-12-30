@@ -1,48 +1,107 @@
-# pump (water pump infrastructure asset) — entity readiness audit
+# pump — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Audit of the `pump` infrastructure asset (a water pump serving irrigation and
+stock water; annual due day 110) for `prompts/plan-prompt/infra-07-pump.md`.
+Re-derived from the current tree on 2026-12-29. Static, source-first audit: no
+`bun test`, no full check chain, no live model provider and no fixed-seed
+dispatcher probe were run.
 
-| Result | Summary |
+## Fixture (declared, not executed)
+
+| Field | Value |
 |---|---|
-| Technical support | One `pump` asset is source-wired end to end: registration at the 110-day due day and published basis, seeded inspection/night failure with the 15-point loss, stock-water and irrigation gates, construct/repair restoration, storm/flood damage, NAV write-down and recovery, notices and observation. Two medium gaps remain: the persisted general field derate has no live consumer, and a pump failing after an irrigation order is dispatched yields a "blocked" notice without a settlement-time block. |
-| Economic viability | **Not established.** No fixed-seed 365-day entity-level reconciliation was run (runtime probing is out of scope here). Source arithmetic gives a 100,000c registration basis, a 15,000c repair charge and a free inspection, but the prevented stock-water/irrigation loss is not quantified. |
+| Seed | `pump-audit-2026` (fixed, for an authorized follow-up probe) |
+| Ruleset | default `resolveRunConfig` (`rulesetId: realism_v1`, no profile overrides) |
+| Opening scenario | `buildStartingState(catalog)` (standard opening, field `F-001`, opening `water_system` **structure**, opening `grain_bin` + `silo` assets, no pump) plus one registered `pump` (id `pump-audit`, field scope `F-001`) |
+| Horizon | 365 days (yearIndex 0, day 1–365, 4 phases/day, 1460 ticks) |
 
-## Persona and framing (source-verified framing, no runtime execution)
+## Verdict
 
-- **Entity:** one `pump` infrastructure asset (`kind: 'pump'`, due day 110), serving irrigation and stock water.
-- **Fixed seed:** `pump-audit-2026` (recorded for reproducibility; **not executed** in this source-only audit).
-- **Ruleset / difficulty:** `realism_v1` / `standard` (`src/farmbench/engine/run-config.ts#resolveRunConfig`).
-- **Opening scenario:** baseline farm with one registered pump linked to an irrigated field plus a livestock herd drawing yard stock water; pump registered condition 100.
-- **Horizon:** one 365-day season, with a second-year recurrence check described but not executed.
-- **Evidence classes used:** **source-verified** for all current claims; **historical** for prior-audit IDs; **committed-artifact** for catalog constants; **runtime-probed** for nothing. A fixed-seed dispatcher probe was **not authorized and not run** — runtime behavior is explicitly **not re-probed**.
+**Partially functional.**
 
-## Findings summary
+- **Technical support: partial.** `pump` is a bound, uniquely identified,
+  provider-visible infrastructure kind with a 110-day due day, a 100,000c
+  registration basis, seeded inspection risk, a Night failure roll, notices,
+  storm/flood damage, observation and a single NAV pricer all wired to live
+  callers. A failed pump really does zero the stock-water service factor and
+  blocks new `irrigate_field` / `schedule_irrigation` orders. The loop still
+  breaks in several places: the annual overdue clock never resets after an
+  on-time inspection and reaches 365+ days overdue by the next year (PUMP-01);
+  a pump that fails after an irrigation order was dispatched only emits a
+  notice — the order still completes and books water (PUMP-02); there is no
+  passive condition decay (PUMP-04); the persisted general field derate is
+  unread (PUMP-05); the construct route is idle and unreachable with the
+  opening fleet (PUMP-06); status/watch disagree on the countdown (PUMP-07);
+  flood exposure can exceed the published 15% cap and storm damage is
+  farm-wide (PUMP-08); a healthy pump watch row points at `get_water_status`,
+  which exposes no pump state (PUMP-09).
+- **Economic result: not viable on source-derived arithmetic (not re-probed).**
+  Registration is 100,000c and repair is 15,000c. With no pump at all the
+  service factors are already 1, so a healthy pump provides **zero** marginal
+  irrigation or stock-water service; a pump only adds capex and failure risk.
+  The rational policy is never to register a pump and to `dispose` one if it
+  exists (PUMP-03).
 
-| ID | Severity | Status | Title |
-|---|---|---|---|
-| PU-GENERAL-DERATE-DEAD | Medium | Open | Persisted `field.infrastructureServiceFactor` (includes the pump derate) has no live consumer |
-| PU-ACTIVE-IRRIGATION-BLOCK | Medium | Open | A pump failing after dispatch produces a "blocked" notice but no settlement-time irrigation block |
-| PU-STATUS-FIELD-PARITY | Low | Open (carry-over) | Observation `AssetWatchView` rows omit due day / overdue days shown by `get_infrastructure_status` |
+## Evidence classes used
 
-Counts: **Critical 0, High 0, Medium 2, Low 1**.
+- `source-verified` — read from the current `src/` / `lat.md/` tree in this pass.
+- `committed-artifact` — existing tests or committed reports (not re-executed).
+- `runtime-probed` — **none** in this pass (no operator authorization).
+- `historical` — prior audit or changelog statement only.
 
-## Stage index
+## Key evidence matrix (entity summary)
 
-| # | Stage document | Stage verdict |
+| Gate | Result | Evidence |
 |---|---|---|
-| 1 | [Identity, registration and discovery](01-identity-registration.md) | Fully functional |
-| 2 | [Inspection and condition decay](02-inspection-condition.md) | Fully functional |
-| 3 | [Night failure and notices](03-night-failure-notices.md) | Fully functional |
-| 4 | [Field blocking and work gating](04-field-blocking.md) | Partially functional |
-| 5 | [Build, repair and condition restoration](05-build-repair.md) | Fully functional |
-| 6 | [Interaction with the enterprise it serves](06-enterprise-interaction.md) | Fully functional |
-| 7 | [Storm, flood and weather damage](07-storm-flood-weather.md) | Fully functional |
-| 8 | [Observation and alerts](08-observation-alerts.md) | Partially functional |
-| 9 | [NAV, write-down and scoring](09-nav-scoring.md) | Fully functional |
-| 10 | [Failure modes and recovery](10-failure-recovery.md) | Fully functional |
-| 11 | [Profit, invariants and repeatability](11-profit-repeatability.md) | Not verifiable |
+| Exposed | Yes | one registry entry per tool; register/inspect/repair phase `M/A/E`, status phase `*`; provider-visible; no placeholder/shadow; no `available`/`prerequisite` predicate |
+| Reachable | Yes | no opening prerequisite; no certification or capacity gate; callers cannot set `conditionPct`, `dueDay`, `repairCostCents`; inspection needs a run seed (supplied by the dispatcher) |
+| Executed | Partial | register/inspect/repair/status/protect/dispose handlers live; `advanceInfrastructureNight` runs from `runNightAutomations` on the scheduler Night; construct completion is inert and needs a second `repair_infrastructure_asset` call (PUMP-06) |
+| Effective | Partial | failed pump zeroes stock water (`waterSystemStatus`) and blocks new irrigation orders (`assertIrrigationOrderGates`); an in-flight irrigation order is not blocked (PUMP-02); `field.infrastructureServiceFactor` is written but unread (PUMP-05) |
+| Observable & recoverable | Partial | status, `assets`, `assetWatch`, notices with `enablingTool`; naive `daysUntilDue` and sparse `assets` rows (PUMP-07); pump watch row points at a tool that shows no pump (PUMP-09) |
+| Settled & durable | Yes | single NAV pricer inside `structures`; one `failed` write-down; repair restores; `assertInfrastructureState` in `assertStateInvariants`; state persists on `extendedSystems.infrastructure` |
+| Repeatable & economical | Tech: partial (overdue clock, no wear). Economic: negative (PUMP-01/03/04) |
 
-## Companion documents
+## Findings index
 
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and paired regression scenarios.
-- [verification.md](verification.md) — evidence classes, source corpus, probes, limits, and "Resolved since prior audit".
+| ID | Severity | Summary |
+|---|---|---|
+| PUMP-01 | High | Annual overdue clock never resets after an on-time inspection; next year reads 365+ days overdue |
+| PUMP-02 | High | Pump failure after dispatch does not block an active irrigation order (notice only) |
+| PUMP-03 | High | Negative economics: no pump already means full service; a pump adds capex + failure risk only |
+| PUMP-04 | Medium | No passive condition decay; an on-time pump at 100% never degrades |
+| PUMP-05 | Medium | `field.infrastructureServiceFactor` is persisted but has no live reader |
+| PUMP-06 | Medium | Construct route idle/reachable only after buying a 3,000,000c loader; completion needs a second tool call |
+| PUMP-07 | Medium | `get_infrastructure_status.daysUntilDue` is naive; observation asset rows omit overdue/repair/enabling |
+| PUMP-08 | Medium | Flood exposure can reach 25% (not 15%); storm/flood damage targets every asset farm-wide |
+| PUMP-09 | Medium | Healthy pump asset-watch rows point at `get_water_status`, which hides pump state |
+| PUMP-10 | Low | Low-condition stock-water failure not attributed to the pump; water pump scope ignores `fieldId` |
+| PUMP-11 | Low | Inspection RNG key omits `yearIndex`, so the same day-of-year repeats the draw each year |
+| PUMP-12 | Low | Default-id collision; `dispose_infrastructure_asset` skips derate; two notice codes unmapped |
+
+## Report contents
+
+- [verification.md](verification.md)
+- [findings-and-fixes.md](findings-and-fixes.md)
+- [01-identity-registration.md](01-identity-registration.md)
+- [02-inspection-condition.md](02-inspection-condition.md)
+- [03-night-failure-notices.md](03-night-failure-notices.md)
+- [04-field-blocking.md](04-field-blocking.md)
+- [05-build-repair.md](05-build-repair.md)
+- [06-enterprise-interaction.md](06-enterprise-interaction.md)
+- [07-storm-flood-weather.md](07-storm-flood-weather.md)
+- [08-observation-alerts.md](08-observation-alerts.md)
+- [09-nav-scoring.md](09-nav-scoring.md)
+- [10-failure-recovery.md](10-failure-recovery.md)
+- [11-profit-repeatability.md](11-profit-repeatability.md)
+
+## Method
+
+- Evidence classes: `source-verified` for all checks in this pass; no
+  `runtime-probed` claims were made.
+- Every stage traces `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas`
+  → `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
+  `invokeTool` → handler → engine mutation → scheduler/Night → observation →
+  ledger/NAV → invariants.
+- Every `src/...ts#symbol` and `lat.md/...` reference was checked against the
+  current tree.
+

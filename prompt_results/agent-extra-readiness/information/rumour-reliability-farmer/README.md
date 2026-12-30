@@ -1,37 +1,59 @@
-# Rumour-reliability farmer — agent-readiness audit
+# Prompt: The rumour-reliability farmer
 
-**Lens:** rumours carry a usable trust signal and event knowledge flags actually change decisions.
-**Persona:** an AI agent running one fixed-seed (`--seed 1`) 365-day season through the public tool surface. No live model provider was invoked and no runtime/test probe was run; every conclusion is derived from the current source and the non-test `lat.md` docs.
+Audit of the rumour trust signal and event knowledge-flag path for
+`prompts/extra-prompts/information/02-rumour-reliability-farmer.md`, re-run on
+2026-12-28 against the current `lat.md/` docs and `src/` tree.
 
-**Verdict: NOT READY under this lens.** The mechanical loop is wired: `get_observation` delivers seven deterministic rumours with a published reliability band, `attend_event` really charges cash/hours and persists a knowledge flag, and that flag *does* reach one live consumer — the `get_advice` fidelity multiplier. But the two guarantees the prompt cares about fail at the decision stage:
+## Verdict
 
-- No work order, risk gate, or settlement reads a rumour or its reliability/confidence; `stateChange` is always `false`, no outcome is recorded, and `info.rumours` is never incremented. The "trust signal" is a static, unvalidated prior.
-- The knowledge flag changes *paid-advice precision only* (`KnowledgeFlagReadout.appliesTo: 'advice-fidelity'`). It never changes a field risk rate or a work order. The one decision-adjacent path is a fresh price signal moving a `sell_spot` quote by at most 100 bps — advice fidelity, not a flag-driven risk reduction.
+**Partial — live but shallow.** The rumour trust signal is deterministic,
+readable and correctly ranked (seed 1 delivers 7/7 tagged rumours with a
+published `reliability` band). Event attendance is reachable through the
+dispatcher, persists a knowledge flag, and the flag does reach a real numeric
+consumer (`get_advice` → `adviceObservation.errorBand`). But:
 
-The historical suspicion "the flag helpers are export-only with no live consumer" is only partly true: `knowledgeFlagReduction` has a real caller chain, but its effect is confined to advice fidelity.
+- No rumour field (reliability, confidence or price claim) has a decision or
+  settlement consumer; the trust signal is decision-support only.
+- Knowledge flags do **not** change a field risk rate, a work-order gate or a
+  settlement price. Their only live effect is the advice error-band multiplier
+  (and the fidelity-scaled noise inside the same read).
+- `rumourTruthRate` is a deprecated, uncalled alias of `clampRumourDraw`, while
+  the docs describe it as the truth-frequency source.
+- `get_info_network` publishes `rumours: 0` (a never-written counter) instead of
+  the generated rumours, and omits `eventOffers`.
 
-Severity counts: **2 High, 2 Medium, 2 Low** (see [findings-and-fixes.md](findings-and-fixes.md), which includes a *Resolved since prior audit* subsection — none of the prior findings were fixed).
+## Evidence classes
 
-## Stage documents
+| Evidence class | Meaning |
+|---|---|
+| `source-verified` | A file/symbol pair plus its live-caller chain in current `src/`. |
+| `runtime-probed` | A fixed-seed (`seed: "1"`) dispatcher probe run against the public tool surface. |
 
-| # | Stage | Document | Headline |
-|---|---|---|---|
-| 1 | Orientation | [01-orientation.md](01-orientation.md) | `get_observation` appends seven rumours; `buildObservation`'s `info` slice exposes flags/offers/advice but not rumours. |
-| 2 | Seeded generation | [02-seeded-generation.md](02-seeded-generation.md) | `seededBriefingRumours` is deterministic on the isolated `advice` stream and always non-empty (7 rows). |
-| 3 | Trust signal | [03-trust-signal.md](03-trust-signal.md) | `RUMOUR_RELIABILITY` is published and drives the price-claim draw; `rumourTruthRate` is an unused deprecated alias. |
-| 4 | Tool exposure | [04-tool-exposure.md](04-tool-exposure.md) | `get_observation`, `get_advice` and `attend_event` are registered, admitted and routed by the dispatcher. |
-| 5 | Event flags | [05-event-flags.md](05-event-flags.md) | Attendance is a real state mutation: fee, owner hours and a persisted permanent flag. |
-| 6 | Flag effect | [06-flag-effect.md](06-flag-effect.md) | Only live consumer is `get_advice` fidelity; no field risk rate or work order reads a flag. |
-| 7 | Decision and settlement | [07-decision-settlement.md](07-decision-settlement.md) | No rumour reaches any decision; a flag reaches at most a ±100 bps advice-led spot-sale multiplier. |
-| 8 | Evidence and settlement | [08-evidence-settlement.md](08-evidence-settlement.md) | Deterministic metadata exists, but no counterfactual/claim outcome is persisted or settled. |
+All stage findings below carry both classes where relevant. Full probe captures
+are in [verification.md](verification.md).
 
-## Design docs consulted
+## Report contents
 
-Only non-test `lat.md` docs and the root `README.md` were read as design intent, chiefly `lat.md/information-programs.md#Advice and rumours`, plus `tool-plumbing.md#Information economy`, `tool-catalog.md#Observation and memory`, `state-model.md`, `simulation.md#Phase clock`, `public-api.md#API surface`, `web-client.md` and `provenance-integrity.md`. The `plans/` and `deferred/` folders and `lat.md/tests/**`, `lat.md/.cache/**` were excluded.
+- [verification.md](verification.md) — probe captures, anchors, live-caller chains
+- [01-orientation.md](01-orientation.md) — observation and info reads surface
+- [02-seeded-generation.md](02-seeded-generation.md) — deterministic briefing rumours
+- [03-trust-signal.md](03-trust-signal.md) — `RUMOUR_RELIABILITY` / `rumourTruthRate`
+- [04-tool-exposure.md](04-tool-exposure.md) — registration, routing, callability
+- [05-event-flags.md](05-event-flags.md) — attendance and persisted flags
+- [06-flag-effect.md](06-flag-effect.md) — live consumer vs export-only
+- [07-decision-settlement.md](07-decision-settlement.md) — does the mechanic change an outcome
+- [08-evidence-settlement.md](08-evidence-settlement.md) — fixed-seed full-year evidence
+- [findings-and-fixes.md](findings-and-fixes.md) — severity-ranked findings and fixes
 
-## Evidence labels
+## Method
 
-- **source-verified** — read in this checkout (file/symbol cited).
-- **committed-artifact** — a committed doc/artifact (`lat.md`, manifest).
-- **static-inference** — derived from the deterministic function body; no runtime execution.
-- **runtime-probed** — none. Fixed-seed dispatcher probes were skipped per operator instruction; no tests or test harnesses were run.
+1. Read `README.md`, `lat.md/information-programs.md` (§Advice and rumours),
+   `lat.md/tool-plumbing.md`, `lat.md/tools.md`, `lat.md/marketing-channels.md`
+   and the relevant `lat.md/web-client.md` note.
+2. Traced each named function from its module through its live caller chain
+   into the tool dispatcher (`get_observation`, `get_info_network`,
+   `get_advice`, `attend_event`) and the engine (`market-advice.ts`).
+3. Ran fixed-seed dispatcher probes (P1–P7 in
+   [verification.md](verification.md)) using `createRun({ seed: "1" })` and
+   `invokeTool`, plus one full 365-day scripted dispatcher year (P6).
+4. Did not modify `src/`, tests, catalogs, config or `lat.md/`.

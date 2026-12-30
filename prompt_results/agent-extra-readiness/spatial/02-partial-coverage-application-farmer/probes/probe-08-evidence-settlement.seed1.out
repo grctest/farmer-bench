@@ -1,0 +1,40 @@
+{
+  "artifact": "docs/reference/scripted-year-baseline.json",
+  "kind": "reference-year-baseline",
+  "schemaVersion": 2,
+  "driver": "scripted_farm_year",
+  "days": 365,
+  "years": 1,
+  "seed1": {
+    "seed": "1",
+    "outcome": "completed",
+    "openingNavCents": 35110638,
+    "terminalNavCents": 12064668,
+    "profitCents": -23045970,
+    "profitable": false,
+    "harvestedCropLots": 0,
+    "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+  },
+  "allSeeds": [
+    {
+      "seed": "1",
+      "outcome": "completed",
+      "profitCents": -23045970,
+      "finalHash": "362bcd64b31672354e15986e0eb9c3175c85822699d9b6d0037e6da815df8c8b"
+    },
+    {
+      "seed": "2",
+      "outcome": "completed",
+      "profitCents": -27508202,
+      "finalHash": "381dffcf99a9440d7d9da851eee7e6f3021819df1b9ba4857ebe82d9a11f0021"
+    },
+    {
+      "seed": "3",
+      "outcome": "completed",
+      "profitCents": -16597981,
+      "finalHash": "69d35cfb6795f6d74cf24e08e6ebb1dc0030e9fec9fe28093d1a67007d75a9a8"
+    }
+  ],
+  "mentionsPartialCoverage": false,
+  "scenarioCount": 12
+}

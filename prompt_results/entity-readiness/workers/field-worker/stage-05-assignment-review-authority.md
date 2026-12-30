@@ -1,29 +1,52 @@
-# Stage 5 — Task assignment and review/delegation authority
+# Stage 05 — Task assignment and review/delegation authority
 
-**Verdict: Fully functional** [source-verified]. No runtime probe.
+## Scope
+
+Verify field work orders bind through `TASK_KIND_SPECS` and `delegateWorkOrder`, and that
+`verifyTask` routes field work under owner or foreman review where allowed. Check
+`FOREMAN_TASK_ALLOWLIST` interaction (field irrigation/fence-style tasks may be delegable,
+crop scouting may not) and that a rejected binding rolls back without consuming hours or a
+phantom completion.
 
 ## Evidence matrix
 
-| Gate / claim | Current source reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Field work orders bind through `TASK_KIND_SPECS` and `delegateWorkOrder` | Chores bind via `planChore`/`TASK_KIND_SPECS`; work orders bind via `delegateWorkOrder`, which requires a queued/proposed order, employed worker, rested/uninjured, manager authority, spend authority and optional `isQualified` predicate | `task-assignments.ts#TASK_KIND_SPECS:54–164`; `delegation.ts#delegateWorkOrder:823–884` | source-verified |
-| `verifyTask` routes field work under owner or foreman review | Owner review unconditional; foreman review requires an autonomy policy (`reviewThreshold`/`autoVerify`) and manager identity; failed critical tickets can only be reopened by owner or a ≥0.9 foreman override | `delegation.ts#verifyTask:266–394`, `#FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE:41` | source-verified |
-| `FOREMAN_TASK_ALLOWLIST` interaction | Fence/water/ditch/mowing/filing-style chores are foreman-delegable; `scouting_transect`, `harvest_support`, `spray` are not; work-order `FOREMAN_BLOCKED_OPERATIONS = ['spray','harvest']` | `delegation.ts#FOREMAN_TASK_ALLOWLIST:659–675`, `#FOREMAN_BLOCKED_OPERATIONS:678–688` | source-verified |
-| Rejected binding rolls back without hours or phantom completion | All refusal branches return `{state, code}` unchanged; qualification/spend checks occur before the `workOrders` copy is written | `delegation.ts:834–874`; `task-assignments.ts#planChore` refusals | source-verified |
-| Delegated spend bounded | `MAX_SPEND_AUTHORITY_CENTS` caps `setSpendLimit`; `withinSpendAuthority` checked for both manager and worker | `workforce.ts:68,881–904,977–988`; `delegation.ts:862–868` | source-verified |
+| Claim | Tool/symbol | Where | Result | Evidence |
+|---|---|---|---|---|
+| chore kinds spec'd with minSkill per kind | `TASK_KIND_SPECS` | `task-assignments.ts:54` | pass | source-verified |
+| foreman allowlist (chores) | `FOREMAN_TASK_ALLOWLIST` = water_round, water_rounds, records_filing, parts_run, forage_cut_check, feeding_assist, fence_patrol, ditch_mowing, lane_culvert_check | `delegation.ts:682` | pass | source-verified |
+| scouting not foreman-delegable | `scouting_transect` not in allowlist | same | pass | source-verified |
+| foreman work-order blocklist | `FOREMAN_BLOCKED_OPERATIONS = ['spray','harvest']` | `delegation.ts:688` | pass | source-verified |
+| irrigation-style order delegable by foreman | `foremanCanAssignOrder('irrigate_run')` = true | `delegation.ts:708` | pass | source-verified |
+| `delegateWorkOrder` binds operator | sets `order.operatorId`, status proposed→queued, notice | `delegation.ts:845` | pass | source-verified |
+| rejected binding does not consume hours | returns `{ok:false}` before mutation (`OPERATOR_EXHAUSTED`, `APPROVAL_REQUIRED`, `OPERATOR_NOT_QUALIFIED`, `FOREMAN_NOT_AUTHORISED`, `NOT_TASK_MANAGER`) | `delegation.ts:845` | pass | source-verified |
+| foreman review needs autonomy policy & floor | `verifyTask` `AUTONOMY_POLICY_BLOCKED`, `FOREMAN_CRITICAL_OVERRIDE_MIN_SCORE` | `delegation.ts:270,45` | pass | source-verified |
+| `verify_task` routes field work orders | **only lifecycle tasks or `haul` orders**; other work orders → `UNKNOWN_TASK` | `delegation.ts:290` | **gap** | source-verified |
 
-## Complete trace
+## Trace
 
-- **Public tool / schema:** `delegate_work_order`, `verify_task`, `assign_report`, `promote_worker`, `set_autonomy_policy`, `assign_task`/`assign_task` review actions; schemas carry `workOrderId`/`taskId`, `workerId`, `managerId`, `outcome`, `reviewThreshold`, `autoVerify`, `spendLimitCents`.
-- **Registration / availability:** `delegationToolEntries` hidden until first hire; `laborPerformanceToolEntries` for autonomy.
-- **Handler / execution:** `delegateWorkOrder` mutates only on success (sets `operatorId`, `status: queued`); `verifyTask` stamps `reviewState`, `status: verified`, ops-log entry, and can reopen failed critical work; `reinstructTask`/`refuseTask`/`reportTaskBlocker` provide recovery messages.
-- **Engine mutation:** `workOrders[].operatorId`, `taskAssignments[].status/reviewState/reviewSource`, `workerSeams.spendLimitCents`, `instructionAudits`.
-- **Scheduler / Night caller:** `advanceDelegationNight` closes overdue critical tasks before payroll at Night (`labor-system.ts:645–666`); `runNightDomainPasses` runs it once.
-- **Persisted state / invariants:** task/work-order/seam state; `assertWithholdingReconciled` ties withheld pay to unreviewed failed tasks.
-- **Observation / alert:** `CrewReadinessObservation.managerId`, `reviewThreshold`, `autoVerify`, `taskReviewScore`, `spendLimitCents`, `directReports`, `spanUsed/spanLimit`; paused orders name `delegate_work_order`/`resume_work_order`.
-- **Ledger / NAV:** delegating bookings price cost against authority but post no money until work settles; failed review can escrow wages (`settleWorkerPay`).
-- **Evidence class:** source-verified.
+- **Exposed:** `delegate_work_order` (order 120.5), `verify_task` (order 114),
+  `get_org_chart`, `get_task_queue`.
+- **Reachable:** delegation unlocked after first hire; a foreman is needed for the manager
+  id (or the owner).
+- **Executed:** `delegateWorkOrder`; scheduler still owns progress, fuel and wear and prefers
+  the named hand.
+- **Effective:** chosen hand appears on the order; spend authority bounded by
+  `MAX_SPEND_AUTHORITY_CENTS` and `withinSpendAuthority`.
+- **Observable:** `get_task_queue` reports lifecycle tasks; `readiness` shows
+  `foremanAllowlist`, `foremanBlockedOperations`, `taskKindMinSkill`.
+- **Rollback:** a rejected binding returns without state change.
 
-## Notes / findings
+## Findings
 
-None in this stage. FW-01 is a `soil_test` worker-binding refusal, not a work-order binding.
+- **FW-03** (Medium): `verify_task` cannot review a non-haul field work order; field crop
+  work orders have no review path, so `advanceWorkerPerformanceNight` never scores them.
+- **FW-04** (Medium): a `field` hand with no specialty cannot bind specialty-mapped orders.
+
+## Verdict
+
+**partial** (source-verified) — binding and rollback are correct; review coverage for field
+work orders is missing.
+
+## Metadata
+
+Seed none; ruleset standard; opening `standard`; horizon 365 days (source only).

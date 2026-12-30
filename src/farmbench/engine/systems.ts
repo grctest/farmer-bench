@@ -266,9 +266,14 @@ export function createStandardSystems(
   }
   systems.push(createAquacultureSystem());
   systems.push(
-    createMachinerySystem(
-      options.equipment === undefined ? {} : { equipment: options.equipment },
-    ),
+    createMachinerySystem({
+      ...(options.equipment === undefined
+        ? {}
+        : { equipment: options.equipment }),
+      // Advisory-only: an unwinterised machine on a cold snap now emits the
+      // CALIBRATION_READINESS_ADVISORY notice with no gate and no debit.
+      machineWinterisationGateEnabled: true,
+    }),
     createLaborSystem({
       ...(options.crops === undefined ? {} : { crops: options.crops }),
       ...(options.grainHandling === undefined

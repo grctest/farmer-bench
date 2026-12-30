@@ -1,37 +1,50 @@
-# Stage 2 — Transplants (buy flower plugs; compatibility, one-time consumption, establishment bonus)
+# 02 — Transplants
 
-**Stage verdict: fully functional.**
+## Scope
 
-Recorded frame: seed `1` (not exercised), `realism_v1`, opening `F-001` 40 acres / `10_000_000` cents, horizon 365 days. Evidence classes are **source-verified** unless marked otherwise. Runtime behavior was **not re-probed**.
+`raise_transplants` and `plant_transplants`; `TRANSPLANT_CROPS` compatibility, batch dating/expiry, cell and capacity limits, one-time `useTransplantBatch` consumption, establishment bonus, and work-order activation rather than silent planting.
 
-## Complete trace
+## Audit header
 
-| Gate | Current reality | Source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | Exactly one registry entry each: `raise_transplants` order 153, `plant_transplants` order 154, domain `field_work`, phase `M/A/E`. Closed schemas: `raise` admits `fieldId/field_id`, `cropId/crop_id`, `cells` (integer 1..20_000); `plant` admits `fieldId/field_id`, `batchId/batch_id`, `frostOverride/frost_override` with `required: ['batchId']`. No placeholder/shadow. | `tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` (844–1018); `tools/registry.ts#TOOL_REGISTRY` | source-verified |
-| Reachable | No `available`/`prerequisite` gate; phase allows M/A/E. Handler preconditions: crop must be in `TRANSPLANT_CROPS`, field must exist, batch must be ready and unexpired, destination must pass the frost gate unless `frostOverride` is given. | `engine/transplants.ts#raiseTransplants`, `#isTransplantCrop`, `#useTransplantBatch`; `tools/registry-work-order-planting.ts#createPlantingWorkOrder` | source-verified |
-| Executed | `raise_transplants` calls `raiseTransplants` directly. `plant_transplants` first creates a **real** `plant_crop` work order with `transplantBatch: true` + a batch snapshot; it refuses a `QUEUED` result with `PLANTING_NOT_BOUND` and only then calls `useTransplantBatch`, which marks the batch consumed. No helper silently plants. | `crop-animal-expansion.ts` (877–903, 939–1010); `engine/transplants.ts#useTransplantBatch`; `tools/registry-work-orders.ts#maybeActivateCropWorkOrder` | source-verified |
-| Effective | Both flower ids are publishable plug crops: `cut_flowers` (12¢/cell, 28d ready, 14d window, 2% establishment bonus) and `sunflower_flowers` (15¢/cell, 35d, 21d, 2.5%). Batch cells are compared with the crop's target population, so an undersized batch reduces establishment rather than being read as seed mass; no second seed lot is charged. The establishment factor is banked on the field (`transplantBonusPct`/`transplantHealthPct`) and consumed by normal plant completion. | `engine/transplants.ts#TRANSPLANT_CROPS` (18–67), `#raiseTransplants` (224), `#useTransplantBatch` (440), `#advanceTransplantNight`; `engine/crop-completion.ts#applyPlantCompletion` | source-verified |
-| Observable/recoverable | Batch id, cost, health, ready day/year returned by `raise`; batches and `transplantAlerts` published by `manage_greenhouse action=status` and `get_observation/transplantView`. Specific codes: `UNKNOWN_CROP`, `UNKNOWN_FIELD`, `TRANSPLANT_REQUIRES_NURSERY`, `INVALID_QUANTITY`, `RECORD_CAP_EXCEEDED`, `INSUFFICIENT_FUNDS`, `UNKNOWN_ID`, `PLANTING_NOT_BOUND`. | `greenhouse.ts` (255–275); `engine/observe-views.ts` (`transplantView`); `engine/transplants.ts#transplantAlerts` (559) | source-verified |
-| Settled/durable | One ledger debit (`seed`) / credit (`cash`) at raise; `finance.cashCents` recomputed from the ledger. A reserved work-order slot holds a batch snapshot so cancellation restores the same batch; expired batches pruned on next raise, and a monotonic persisted sequence prevents id reuse. | `engine/transplants.ts#raiseTransplants`, `#useTransplantBatch`, `core/ids.ts#nextSequenceAfter`; `engine/state/invariants-extra.ts` (transplant bounds) | source-verified |
-| Repeatable/economical | Up to `MAX_TRANSPLANT_BATCHES` live/reserved batches; a failed call returns the original state unchanged; the same-table re-raise is idempotent on its own key. | `engine/transplants.ts` (batch cap/prune logic) | source-verified |
+- Seed: `--seed 1` (recorded, not executed)
+- Ruleset: `realism_v1`
+- Opening: 40-acre Home place, two 20-acre zones, no nursery/greenhouse, no transplant batches
+- Horizon: 365 days
+- Probe: none; source-verified only
 
 ## Evidence matrix
 
-| Claim | Class | Source | Verdict |
+| Gate | Result | Source trace | Evidence class |
 |---|---|---|---|
-| `cut_flowers` and `sunflower_flowers` are supported transplant crops | source-verified | `transplants.ts#TRANSPLANT_CROPS` (51–66) | Pass |
-| A ready batch binds a real work order before consumption | source-verified | `crop-animal-expansion.ts` (949–1010) | Pass |
-| `useTransplantBatch` is one-shot | source-verified | `transplants.ts#useTransplantBatch` | Pass |
-| Establishment bonus reaches stand population, not a second seed charge | source-verified | `transplants.ts` + `crop-completion.ts#applyPlantCompletion` | Pass |
-| Batch health/drift is persisted and observable | source-verified | `transplants.ts#advanceTransplantNight`, `greenhouse.ts` status | Pass |
-| Cash posts once at raise | source-verified | `transplants.ts#raiseTransplants` via `postLedgerEntry` | Pass |
+| Exposed | Pass | `raise_transplants` and `plant_transplants` each have one admitted `providerVisibleTools()` entry in `cropAnimalExpansionToolEntries`; phase `M/A/E`; no placeholder. `raise_transplants` schema admits `field_id`, `crop_id`, `cells` (with aliases in validation). `plant_transplants` admits `batchId`, `batch_id`, `fieldId`, `field_id`, `frostOverride`, `frost_override`. | source-verified |
+| Reachable | Partial | Both tools are callable from an opening farm. `raise_transplants` requires an existing nursery/greenhouse field plus cash; `TRANSPLANT_CROPS` includes `cut_flowers` and `sunflower_flowers`. However, the opening 40-acre field cannot be populated at commercial cut-flower density with the 20,000-cell batch cap (F-02). | source-verified |
+| Executed | Fail on queued path | `plant_transplants` calls `createPlantingWorkOrder`; when it returns `QUEUED`, the handler persists the work order but returns `PLANTING_NOT_BOUND` without calling `useTransplantBatch`. The later activated order has no completion hook that consumes the batch or applies the establishment bonus (F-01). | source-verified |
+| Effective | Pass on the bound path; fail on queued activation | On an `active`/`reserved` planting order, `useTransplantBatch` consumes the batch and stamps `transplantHealthPct`/`transplantBonusPct`; planting completion folds those into yield potential. On the queued → activated path, neither stamp nor consumption occurs. | source-verified |
+| Observable and recoverable | Partial | `manage_greenhouse action=status` returns transplant batches, ready/expiry dates, alerts and enabling tools; `get_observation` returns `transplants` counts and night preview. A queued order points at `activate_work_order`, but that advertised recovery does not finish the transplant contract. | source-verified |
+| Settled and durable | Partial | Batch consumption and field establishment are persisted; `assertExpansionState` validates batch count, cell bounds, dates, and health. The queued path violates the one-time-consumption invariant by leaving the batch reusable after planting. | source-verified |
 
-## Findings touching this stage
+## Complete stage trace
 
-None. The prompt-listed resolved item `HI-06`/`HI-04` (`TRANSPLANT_CROPS` flower support) is confirmed current and is not re-reported.
+| Public tool/action | Schema / registration | Availability predicate | Handler and engine mutation | Scheduler/Night caller | Persisted state and invariants | Observation / alert | Ledger / NAV | Source symbols | Evidence class |
+|---|---|---|---|---|---|---|---|---|---|
+| `raise_transplants` | `cropAnimalExpansionToolEntries`; phase `M/A/E`; generated closed schema; fields `fieldId/field_id`, `cropId/crop_id/crop`, `cells` (1..20,000) | No state predicate; handler validates nursery/greenhouse field, crop compatibility, cash, and capacity | `raiseTransplants` creates a dated batch, charges per-cell cost, sets ready window, and appends to `extendedSystems.transplants.batches` | `advanceTransplantNight` in `labor-system.ts` advances batch readiness/health; `createLaborSystem` includes the call | Batch state is bounded by `MAX_TRANSPLANT_BATCHES`; `assertExpansionState` enforces `cells >= 1`, dates, health 0..100 | `get_observation` shows batch counts; `manage_greenhouse status` shows batch rows, ready windows, `transplantAlerts` | Cash debit posted at raise; field/operation ledger as applicable | `src/farmbench/engine/transplants.ts#raiseTransplants`, `#TRANSPLANT_CROPS`, `#transplantAlerts`; `src/farmbench/tools/registry/crop-animal-expansion.ts#cropAnimalExpansionToolEntries` | source-verified |
+| `plant_transplants` | `cropAnimalExpansionToolEntries`; phase `M/A/E`; `batchId` required; `fieldId`, `frostOverride` optional; generated schema expands aliases | Requires a ready batch; `createPlantingWorkOrder` can bind or queue depending on machine/operator capacity | Handler finds batch, calls `createPlantingWorkOrder` with `transplantBatch: true`, `transplantCells`, and a batch snapshot. For `OK` with active/reserved status it calls `useTransplantBatch`; for `QUEUED` it returns `PLANTING_NOT_BOUND` with `enablingTool: activate_work_order`. | Completion is executed by the scheduler through `applyCropWorkOrderCompletion`; no `useTransplantBatch` call exists in completion code | `useTransplantBatch` removes the batch and stamps `transplantHealthPct`/`transplantBonusPct` on the field (or zone order). `assertExpansionState` validates the state. Queued path leaves the batch in place after eventual completion (F-01). | `manage_greenhouse status` and `get_observation` show batch/alert state; `PLANTING_NOT_BOUND` names activation tool but not the missing consumption | Cash cost for cells is charged at raise, not planting; no seed expense for transplant path | `src/farmbench/tools/registry/crop-animal-expansion.ts#plant_transplants`; `engine/transplants.ts#useTransplantBatch`; `tools/registry-work-order-planting.ts#createPlantingWorkOrder`; `engine/crop-completion.ts#applyCropWorkOrderCompletion` | source-verified |
+| Establishment bonus via normal planting | `plant_transplants` → `createPlantingWorkOrder` → scheduler completion | Bound order has active/reserved status | `createPlantingWorkOrder` derives `populationFactor` from `transplantCells / (targetPlantsPerAcre * bookedAcres)`; `applyPlantCompletion` applies `transplantHealthPct` and `transplantBonusPct` to yield potential | Scheduler completion / `applyCropWorkOrderCompletion` | Yield potential and stand state persist in `FarmState.fields`; zone orders persist `transplantHealthFactor`/`transplantBonusPct` | Field and observation yield/stand reads show the resulting stand; no separate establishment readout | No direct cash settlement at planting for cell cost | `src/farmbench/tools/registry-work-order-planting.ts#seedPopulationOutcome`; `engine/crop-completion.ts#applyPlantCompletion` | source-verified |
 
-## Notes on excluded claims
+## Source-derived capacity arithmetic
 
-- A third handler alias `crop` on `raise_transplants` (`stringArgAny(input,'cropId','crop_id','crop')`, line 879) is not declared in the closed schema; this is the same localized drift class as `F102-04` in the sibling nursery audit and is out of scope for the canonical flower path (`cropId`/`crop_id` work). Noted here for completeness, not raised as a new finding.
-- No runtime proof that a seed-1 flower batch reaches a saleable stand is claimed.
+The opening field is 40 acres (two 20-acre zones). `cut_flowers` requires 45,000 plants/acre and has a 12,000 bunch/acre yield ceiling. With `MAX_TRANSPLANT_CELLS = 20_000`:
+
+- 20,000 cells across 40 acres = 500 plants/acre = 1.11% of target density.
+- Maximum full-stand yield = 12,000 bunch/ac × 40 ac × 0.01111 = about 5,333 bunches (assuming quality 1 and perfect survival).
+- Even for a single 1-acre field, 20,000 cells cover only 44.4% of the 45,000-plant target.
+- The transplant cell cap therefore cannot produce a commercial-density 40-acre stand. This is a design limit, not a runtime failure; it is recorded as F-02.
+
+## Stage findings
+
+- **F-01 (Critical):** queued `plant_transplants` returns `PLANTING_NOT_BOUND`, and the later work-order completion does not consume the batch or apply the establishment bonus. The one-time batch contract is broken.
+- **F-02 (High):** `MAX_TRANSPLANT_CELLS=20,000` cannot populate the 40-acre opening field at the catalog's cut-flower density; the high-input strategy reaches only about 1.1% of target population.
+
+## Stage verdict
+
+**Partially functional — source-verified.** The happy-path bound transplant flow exists and persists a real work order, but the explicitly advertised queued-activation path is incomplete and the scale cap prevents the opening field from supporting a full commercial flower stand.

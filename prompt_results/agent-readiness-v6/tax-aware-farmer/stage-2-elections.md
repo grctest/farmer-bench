@@ -1,53 +1,66 @@
 # Stage 2 — Elections
 
-Persona action: compare `get_tax_forms` what-if inputs with `taxElectionState`
-and `CALIBRATED_TAX`; call `set_tax_election` / `file_tax_return` with
-`expensingLimitCents`, `assetCostCents` and deduction aliases; choose asset
-class and expense-versus-depreciate treatment deliberately.
-
-Public tools: `get_tax_forms` (`*`), `set_tax_election` (`M/A/E`, order 23.5),
-`file_tax_return` (`M/A/E`, order 24).
+Persona action: compare what-if inputs with the recorded election, deliberately choose
+expense-versus-depreciate and an asset class, time capital purchases to the election,
+and respect the §179 cap and phase-out.
 
 ## Evidence matrix
 
-| Gate | Status | Evidence |
-|---|---|---|
-| Exposed | PASS (schema) | One `set_tax_election` entry (`finance-tax.ts:105–156`), domain `finance`, action `set_tax_election`, phase `M/A/E`, generated closed schema from `fallbackInputSchema` (`registry.ts:435–465`); `assetClass`, `assetCostCents`, `expensingLimitCents` reach the provider because they are in the description/COMMON keys and the handler reads them. No shadow tax registration. **source-verified** |
-| Reachable | PASS | No `available`/`prerequisite` gate; only phase `M/A/E`. Handler requires no cash, basis or inventory to be *called* (rejections are returned, not gate-hidden). **source-verified** |
-| Executed | FAIL for rejection paths | `applyTaxElection` returns `NO_BASIS`, `INVALID_ASSET_CLASS`, `ALREADY_ELECTED`, `UNSUPPORTED_ELECTION` (`tax.ts:290–377`); `set_tax_election` forwards them verbatim (`finance-tax.ts:132–142`). None is registered in `tool-codes.ts#TOOL_RESULT_CODE_LITERALS` or `DOMAIN_REJECTION_CODES`; `dispatcher.ts:1575–1588` converts an unregistered code into `HARNESS_ERROR` and records a harness fault. **source-verified** — finding TAX-05 |
-| Effective | FAIL (partial) | `applyTaxElection` only appends `tax_election:<year>:<class>` to `programsState.applications` (`tax.ts:336–368`). It changes `recordedTaxElectionAssetClass` → `taxElectionState` useful life (7 vs 10 years), so asset class does change the derived deduction. But caller `expensingLimitCents` and `assetCostCents` are echoed in `ignoredArgs` (`tax.ts:315–322`) and never influence the election; there is no public mutation to choose expense-versus-depreciate or an asset cost. **source-verified** — finding TAX-01 |
-| Observable & recoverable | FAIL for failures | A rejected election produces a harness fault, not a domain `rejected` envelope with a named enabling tool. `get_tax_forms` what-if changes `election`/`depreciationCents` but not `form`/`taxDueCents` (which use the recorded class), so what-if is internally inconsistent. **source-verified** — TAX-05, TAX-11 |
-| Settled & durable | PASS (for an accepted election) | Marker persists on `programsState.applications`, survives snapshot/parse and is once-per-year guarded by `applications.some(entry.startsWith('tax_election:<year>:'))` (`tax.ts:338–344`). Invariants validate `programsState` bounded state (`state/invariants-extra.ts`). **source-verified** |
-| Repeatable & economical | N/A within horizon | One election per crop year; a 365-day horizon contains one crop year, so a second election is not reachable in this benchmark. **source-verified** |
+| Gate | Tool / action | Schema (provider, closed) | Availability predicate | Handler | Engine mutation | Night caller | Persisted truth | Observation | Ledger / NAV | Source symbol | Evidence |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Exposed | `set_tax_election` (finance, `M/A/E`, order 23.5, provider-visible) | has `assetClass`, `election`, `crop`, `assetId`, `year`, `yearIndex`, `verb`, `action`, …; **omits** `expensingLimitCents`, `assetCostCents` that the handler reads | phase `M/A/E`; no cash/capacity gate | `finance-tax.ts:108` | `applyTaxElection` appends `tax_election:<year>:<class>` to `programsState.applications` | none needed (mutates synchronously) | `programsState.applications` marker | `set_tax_election` response: elected class, `markerPrefix`, `ignoredArgs`; `get_tax_forms`/`get_tax_status` re-derive | no ledger entry | `applyTaxElection` (`tax.ts:291`) | source-verified |
+| Reachable | `set_tax_election` | as above | requires `recordedPurchaseBasisCents(state) > 0` else `NO_BASIS`; one election per crop year else `ALREADY_ELECTED`; invalid class -> `INVALID_ASSET_CLASS` | — | — | — | — | rejection `data` carries `yearIndex`, `markerPrefix`, `violations`, `ignoredArgs`; no cash/asset. Note it never tells the agent to buy an asset first (no `enablingTool`) | — | `applyTaxElection` | source-verified |
+| Executed | `set_tax_election` | as above | dispatch uses broad validation schema | — | validation: class must be a `CALIBRATED_TAX.macrsLifeYears` key (`machinery`/`grain_bin`/`single_purpose_structure`); `expensingLimitCents > 122_000_000` -> `EXPENSING_ABOVE_CAP`; `assetCostCents > eligibleSpendCents` -> `BASIS_NOT_RECORDED`; both echoed in `ignoredArgs` | — | `tax_election:<year>:<class>` | `violations` surfaced | no ledger | `validateTaxElection` (`tax.ts:226`), `applyTaxElection` | source-verified |
+| Effective | what does the marker change? | — | — | — | `taxElectionState` calls `recordedTaxElectionAssetClass` (reverse scan of `tax_election:*` markers) and uses the class only for `usefulLifeYears`; `expensingDeductionCents` comes from `section179DeductionCents(recordedPurchaseBasisCents)` independent of class and of any year | — | `programsState.funds[tax_depreciation:...]` updated by Night `postTaxDepreciationNight` only when `depreciationCents > 0` | `election.assetClass`/`usefulLifeYears`/`bonusDepreciationPct` shown | Night `postTaxDepreciationNight` can debit `losses`/credit `equipment` | `taxElectionState` (`tax.ts:184`) | source-verified |
+| Observable | what-if readout | provider schema omits the what-if args | always | `finance-filings.ts:88` reads `assetClass`, `rateBps`, `assetCostCents`, `expensingLimitCents` | read only | — | — | `validation.ok/violations/ignoredArgs`; `election`; `depreciationSchedule` | — | `finance-filings.ts` | source-verified |
+| Settled/durable | marker persistence | — | — | — | marker survives Night/tick/year (applications array is append-only) | — | yes | — | — | `applyTaxElection` | source-verified |
+| Repeatable | next year | — | — | — | new year's `tax_election:<y+1>:...` allowed; `recordedTaxElectionAssetClass` reverse-scans latest | — | — | — | — | `applyTaxElection`, `recordedTaxElectionAssetClass` | source-verified |
 
-## Complete trace
+## What the code actually allows (and does not)
 
-| Item | Detail | Evidence class |
-|---|---|---|
-| Public tool / action / schema | `set_tax_election` reads `assetClass`, `expensingLimitCents`, `assetCostCents` via `stringArg`/`numberArg` (`finance-tax.ts:114–131`); `get_tax_forms` what-if accepts `assetClass`, `expensingLimitCents`, `assetCostCents`, `rateBps` (`finance-filings.ts:88–124`) | source-verified |
-| Registration / availability | `financeTaxToolEntries` order 23.5, `financeFilingsToolEntries` order 24.5; spread once into `financeToolEntries` (`finance.ts:733–735`) then `TOOL_REGISTRY` | source-verified |
-| Handler | `applyTaxElection(state, state.clock, {...})`; rejection forwards `result.code`; success returns `election` + `ignoredArgs` | source-verified |
-| Engine mutation | Accepted: append one `TAX_ELECTION_PREFIX` application marker, nothing else. No ledger posting, no basis mutation. **source-verified** |
-| Scheduler / Night caller | `recordedTaxElectionAssetClass` is read by `taxElectionState`, which feeds `postTaxDepreciationNight` (`tax.ts:593`, called from `financial-lifecycle.ts:394`) and `stateDerivedTaxPosition` (`tax.ts:404`, called by `file_tax_return`). **source-verified** |
-| Persisted state & invariants | `programsState.applications` marker `tax_election:<year>:<class>`; `recordedTaxElectionAssetClass` reads the latest valid marker (`tax.ts:168–180`); once-per-year guard at `tax.ts:338–344` | source-verified |
-| Observation | `get_tax_forms` publishes `election`, `validation.violations`, `ignoredArgs`, `depreciationSchedule`; `get_tax_status` publishes the state-derived position | source-verified |
-| Ledger / NAV | Election itself posts no ledger entry; the downstream depreciation pass posts a balanced `losses`/`equipment` entry once per year (`tax.ts:600–608`) and NAV reads the resulting `equipment` balance | source-verified |
-| Exact symbols | `CALIBRATED_TAX` `calibrated-finance.ts:427`; `TaxAssetClass` `tax.ts:24`; `#taxElectionState` `tax.ts:182`; `#validateTaxElection` `tax.ts:232`; `#applyTaxElection` `tax.ts:305`; `#recordedTaxElectionAssetClass` `tax.ts:168`; `#postTaxDepreciationNight` `tax.ts:585`; `tool-codes.ts#TOOL_RESULT_CODE_LITERALS` 135; `dispatcher.ts#invokeToolCore` 1575 | source-verified |
-
-## Arithmetic note (source-derived)
-
-With recorded basis `B`, the derived election yields
-`expensing = min(B, 122,000,000c)` until the 305,000,000c phase-out, then
-`cap − (B − threshold)`; bonus = 40% of `B − expensing` in tax year 2025;
-straight-line remainder over the elected life (`machinery:7`, `grain_bin:10`,
-`single_purpose_structure:10`). The *asset class* lever can therefore change
-the current-year deduction; the *expense-versus-depreciate* lever is fixed by
-the `min(B, cap)` rule and cannot be overridden by any public argument.
-This proves the missing election, not a dispatcher success. **source-verified**.
+1. **Only a class label is electable.** `set_tax_election` (`finance-tax.ts:108`)
+   forwards `assetClass` (default `machinery`), plus optional `expensingLimitCents` and
+   `assetCostCents`. Inside `applyTaxElection` (`tax.ts:291`) those two are *only*
+   validated and echoed back in `ignoredArgs`; they are never stored. The persisted
+   effect is a single `tax_election:<yearIndex>:<assetClass>` application marker.
+2. **No expense-versus-depreciate control exists.** There is no public argument, no
+   handler branch and no state seam that lets the agent choose to capitalize rather
+   than expense a purchase or set an asset cost. `taxElectionState` always computes
+   §179 first and MACRS on the excess. The prompt's TAX-01 remainder is confirmed open.
+3. **The class choice is behaviourally inert for realistic spend.** `macrsLifeYears`
+   (`machinery: 7`, `grain_bin: 10`, `single_purpose_structure: 10`) only feeds
+   `depreciationExpenseCents(remainingBasis - bonus)` where `remainingBasis =
+   max(0, eligibleSpend - section179DeductionCents(eligibleSpend))` and
+   `section179CapCents = 122_000_000`. Below $1.22 M of cumulative recorded basis,
+   `remainingBasis = 0`, `bonusCents = 0`, `depreciationCents = 0`, so all three
+   classes produce identical return math.
+4. **§179 is recomputed from cumulative basis every year (TAX-AF-01).**
+   `eligibleSpendCents = recordedPurchaseBasisCents(state)` sums every `tax_basis:*`
+   fund entry that exists, and nothing ever decrements it. A single purchase made in
+   year 0 therefore produces the same full §179 deduction again in year 1, year 2, …
+   (Section 179 is an annual cap, and the accumulation is a multi-year deduction of the
+   same cost). This is a source-provable economics defect of the tax-planner's core
+   lever.
+5. **`get_tax_forms` what-if inputs are unreachable from an advertised schema.**
+   The handler consumes `assetClass`, `rateBps`, `assetCostCents`,
+   `expensingLimitCents`, but the provider-visible closed `inputSchema` for
+   `get_tax_forms` only exposes the 8 generic paging keys (see `verification.md` §2
+   registry introspection). A schema-following provider
+   cannot run the what-if comparison the prompt prescribes; only a caller ignoring the
+   schema can (dispatch accepts it through the broad `validationInputSchema`).
+6. **`isQualifiedFarmer` is degenerate.** `taxElectionState` calls
+   `isQualifiedFarmer(incomeCents, incomeCents)` so the "≥ 2/3 of gross income from
+   farming" test is always true for any positive income, and is never a binding
+   constraint or a surfaced gate (TAX-AF-09).
+7. **Bonus depreciation table covers only 2025/2026.** `bonusDepreciationPctByYear`
+   maps 2025 -> 40 and 2026 -> 20; `taxYearFor` = `2025 + yearIndex`, so any season
+   beyond crop year 1 (yearIndex > 1) gets 0 % bonus. Since the ticket horizon is 365
+   days (yearIndex 0), this is not a blocker, but the "repeatable second season" check
+   in stage 7 runs with 20 % and later 0 %.
 
 ## Stage verdict
 
-**Partially functional.** An accepted election is live, durable and feeds
-depreciation; the rejection surface is broken (TAX-05) and the core persona
-lever — choosing expense versus depreciation or an asset cost — does not exist
-(TAX-01). No runtime probe was performed.
+**Partially functional.** One class election is exposed, validated and persistent, but
+it cannot select expense-vs-depreciate or an asset cost, it only changes the MACRS
+life on above-cap basis, its what-if readout args are hidden from the provider schema,
+and the §179 basis is never consumed across years.

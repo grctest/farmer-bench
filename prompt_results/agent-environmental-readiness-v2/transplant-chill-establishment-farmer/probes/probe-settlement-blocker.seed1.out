@@ -1,0 +1,18 @@
+{
+  "seed": "1",
+  "zonedDefaultField": {
+    "plantCode": "OK",
+    "orderStatus": "active",
+    "orderPopulationFactor": 0.004761904761904762,
+    "orderTransplantHealthFactor": 0.9,
+    "tickError": "zone commit failed for order WO-001 zone Z-01 (plant): VALIDATION_ERROR: populationFactor must be within 0.2..1.5",
+    "tickClock": null
+  },
+  "standardWholeField": {
+    "plantCode": "OK",
+    "orderStatus": "active",
+    "orderSeedUnits": 4200000,
+    "orderPopulationFactor": 0.004761904761904762,
+    "completionError": "planting work order WO-001 has inconsistent seed data"
+  }
+}

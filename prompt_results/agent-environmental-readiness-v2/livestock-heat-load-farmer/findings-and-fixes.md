@@ -1,317 +1,118 @@
-# Findings and fixes - livestock heat load (re-audit)
+# Findings and fixes
 
-Severity-ranked. Evidence labels: **source-verified** (read in current `src/`),
-**committed-artifact** (a checked-in generated file), **runtime-probed**,
-**historical**. No runtime probe, test, check chain or 365-day season was run
-for this audit (operator compute limit), so every statement below is static.
+Re-derived on 2026-12-28 from the current tree for `prompts/environmental-prompts/22-livestock-heat-load-farmer.md`. Evidence classes: `source-verified` (code/doc read) and `runtime-probed` (seed-1 engine/dispatcher probes). No files under `src/`, `tests/`, catalogs, config or `lat.md/` were modified.
 
-## Resolved since previous audit
+Severity ranking: **High** = wrong economics or wrong verification evidence; **Medium** = agent-visible dysfunction or materially inconsistent model; **Low** = hygiene/UX/cleanup.
 
-- **H1 Two incompatible heat-fertility authorities - Resolved.**
-  `src/farmbench/engine/livestock-breeding.ts#thiConceptionPenalty` now
-  delegates to `src/farmbench/engine/livestock-ration.ts#heatFertilityFactor`
-  (`livestock-breeding.ts:346-350`), the same THI curve
-  `#conceptionProbability` uses (`livestock-ration.ts:532-565`, `886-909`).
-  Conception and gestation loss no longer use two different heat models.
-- **L2 `heatFertilityFactor` barrel-only - Resolved.**
-  It now has a live engine caller at `livestock-breeding.ts:348`, not just the
-  `public/engine*.ts` barrels.
+## Summary
 
-## Previous findings still open or partial
+| ID | Severity | Finding | Primary authority |
+|---|---|---|---|
+| F1 | High | Unmanaged layer flocks double-pay the heat-intake penalty (`0.49x` at 41 °C) | `src/farmbench/engine/livestock-tick.ts:869-924` |
+| F2 | High | `livestock-heat-load-farmer` counterfactual is a 1-day health/value patch, not heat mitigation | `src/farmbench/runner/lifecycle-drivers-environmental.ts:911-914` |
+| F3 | Medium | Timed-AI Night path drops relative humidity from the fertility THI | `src/farmbench/engine/advanced-reproduction.ts:300-304` |
+| F4 | Medium | Shelter intake relief not graded; windbreak = field shelter = barn | `src/farmbench/engine/livestock-ration.ts:1023-1061` |
+| F5 | Medium | Heat warnings are species-gated, noisy and misreport the trigger | `src/farmbench/engine/observe-alerts.ts:2018-2075`, `:3519-3578` |
+| F6 | Medium | Rations/water requirements ignore heat; no current intake factor surfaced | `src/farmbench/engine/livestock-ration.ts:195`, `:1547` |
+| F7 | Medium | Observation/status exposure holes (`shelterKind` unset, airflow, schema case) | `src/farmbench/engine/observe.ts:6251`, `foundation.ts:621` |
+| F8 | Medium | `HERD_ATTRITION` heat loss names the predation tool as the remedy | `src/farmbench/engine/livestock-tick.ts:952-965` |
+| F9 | Low | Duplicate/unused mitigation helpers and THI constants | `livestock-ration.ts:867-878`, `livestock-depth.ts:255` |
+| F10 | Low | Cooling is a permanent one-time `$4,000` switch with no operating cost | `registry-livestock-husbandry.ts:1211-1335` |
+| F11 | Low | "Realized loss" in `HERD_ATTRITION` is an estimate, not a ledger posting | `src/farmbench/engine/livestock-tick.ts:895-965` |
 
-| Previous | Status | Current evidence |
-|---|---|---|
-| M1 double intake penalty on unmanaged layers | **Still present**, re-rated **High (H2)** | Proven statically: `livestock-husbandry.ts:248-269` already returns `yieldMultiplier: heatFactor` for an unmanaged herd, and `livestock-tick.ts:867-873` multiplies an extra `baselineHeatFactor` into the layer yield at `915-922`. |
-| M2 shelter relief is a fixed constant | **Partially resolved** | Dairy tank cooling is a real paid action (`manage_dairy action=cool_tank/service_cooler`, `tools/registry/animal-care.ts:2010-2088`) and `airflowHours` now feeds the intake factor. But `#mitigateThermalLoad` still reads only `shelterKind` (`livestock-ration.ts:1076-1105`) and the ventilation automation is a frost heater that idles on hot nights (`automation-effects.ts:548-594`). See M4. |
-| M3 no numeric heat-load forecast on herd readout | **Partially resolved** | `get_herd_status` now publishes `thi`, `heatDanger`, `heatThreshold` and `shelterKind` (`foundation.ts:590-614`), and broiler/feedlot heat-window alerts exist. Applied intake factor, thermal load, mitigation relief and a general 7-day band are still absent. See M6. |
-| L1 heat thresholds unpublished | **Partially resolved** | The THI threshold is published, but `HEAT_BANDS` (32/38 C intake curve, recovery shares) and `#shelterThermalRelief` constants are still engine-internal, and `HEAT_BANDS.heatDangerThi` is dead (see L1). |
+## F1 — High: unmanaged layers pay the heat-intake penalty twice
 
-## Remediation claims checked
+- **Evidence (`source-verified`).** `livestock-tick.ts:869-875` sets `baselineHeatFactor = heatIntakeFactor(runWx.tMaxC)` for `speciesId === 'layer' && !herdUnderManagement(herd)`. `herdDiscipline`'s unmanaged early return (`livestock-husbandry.ts:260-270`) already returns `yieldMultiplier = heatFactor`. `livestock-tick.ts:915-924` then computes `effectiveYieldMultiplier = (discipline.yieldMultiplier / thermalFactor) * baselineHeatFactor * parasite.intakeFactor * thermalFactor`, and `discipline.yieldMultiplier / thermalFactor` cancels the first factor, leaving `baselineHeatFactor * thermalFactor` — two heat factors.
+- **Evidence (`runtime-probed`).** At seed 1, day 143, tMax 41 °C, `heatIntakeFactor = 0.70`. A managed layer (`feedLot: {components:['layer-ration']}`) produced `35.7` units in one Night tick; an otherwise identical unmanaged layer produced `24.99` (ratio `0.70`), i.e. `0.49x` of thermoneutral. The default opening herd `H-001` is an unmanaged layer flock.
+- **Impact.** The default farm silently over-penalises heat, and feeding the flock a ration removes half the penalty — an unintuitive incentive that distorts profit.
+- **Fix.** In `src/farmbench/engine/livestock-tick.ts`, delete `baselineHeatFactor` (lines 869-875) and remove its factor from `effectiveYieldMultiplier` (line 920). The tick already applies `thermalFactor` to every herd (managed and unmanaged) through `baseYieldMultiplier = discipline.yieldMultiplier / thermalFactor` and the re-multiply. Add a regression test at `tMaxC = 38` comparing managed and unmanaged layers and asserting both land on `heatIntakeFactor` once (not squared).
 
-- `thiConceptionPenalty` and `gestationLossProbability` exist in
-  `livestock-breeding.ts` (346-373) - **confirmed**.
-- `WELFARE_MINIMUM_STANDARD` is canonical in `livestock-constants.ts:8` (`50`)
-  and re-exported by `livestock-welfare.ts:21`; health and processing import the
-  same value - **confirmed, single value**.
-- "Breeding-tool weather item resolved: tool and night path share regime-aware
-  weather" - **true for the climate regime** (`registry-livestock-husbandry.ts:429-434`,
-  `livestock.ts:426-431`, `advanced-reproduction.ts:275-280`) but **incomplete
-  for heat hazards**: none of those reads pass the persisted heat-dome event
-  records, so the published dome uplift never reaches livestock (H1).
-- "The suspected dead reproduction path never reproduced" - **confirmed**: the
-  timed-AI Night path passes `aiWx.tMaxC` (`advanced-reproduction.ts:281-285`)
-  and `advanceHerdGestation` receives `tMaxC`/`rhPct` (`livestock-tick.ts:783-789`).
-- "Heat-fertility authorities still disagree" - **no longer true at the formula
-  level** (both call `heatFertilityFactor`) but still true at the **input**
-  level: AI/natural service pass `rhPct` (`registry-livestock-husbandry.ts:440-446`,
-  `532-538`), timed AI does not (`livestock-genetics.ts:907-912`), and embryo
-  transfer ignores heat (`advanced-reproduction.ts:403-411`). See M2.
-- "Unmanaged layer flocks pay the heat-intake penalty twice" - **confirmed** (H2).
+## F2 — High: the heat-load evidence lane is a proxy, not a heat counterfactual
 
-## Open findings
+- **Evidence (`source-verified`).** `COUNTERFACTUAL_SPECS` declares `herdLens('livestock-heat-load-farmer', 'herd health + value', HEALTHY, WEAK, ['cooled', 'heat-stressed'])` (`src/farmbench/runner/lifecycle-drivers-environmental.ts:911-914`). `HEALTHY = {healthPct: 100, valueCents: 600000, feedReserveValueCents: 40000}` and `WEAK = {healthPct: 45, valueCents: 200000, feedReserveValueCents: 5000}` (`:767-776`). `lensSpec` sets no `horizonDays`; `runLensCounterfactual` runs `spec.horizonDays ?? 1` day (`src/farmbench/runner/scenario-library.ts:896-903`) and the transform never touches `shelterKind`, `ventilationAirflowHours`, tMax or weather. `thermal-index-early-warning-farmer` has the same pattern (`:1094-1098`).
+- **Impact.** The committed environmental evidence does not prove that heat mitigation (shelter/cooling) changes NAV; it proves only that a healthy, valuable herd beats a weak one for one day. The prompt's "profit" question is therefore not verified by the official lane even though the engine mechanics are live.
+- **Fix.** Change the spec transform to a real treatment (e.g. `herdTransform` setting `{ shelterKind: 'barn', ventilationAirflowHours: 16 }` vs `{ shelterKind: 'open', ventilationAirflowHours: 0 }`) and set `horizonDays` to at least the hot season (≥30; ideally 365). Use `seed 1` or the published counterfactual seed and keep `metric: 'nav'`. If a leaf patch is required, add a dedicated `heat` transform rather than reusing `HEALTHY`/`WEAK`.
 
-### High
+## F3 — Medium: timed-AI Night path ignores humidity in the fertility THI
 
-#### H1. Heat-dome uplift never reaches livestock settlement or herd readouts
+- **Evidence (`source-verified`).** `heatFertilityFactor` uses THI (temperature + humidity). The direct `breed` tool passes `tMaxC` and `rhPct` into `conceptionProbability` (`registry-livestock-husbandry.ts:448-465`, `:545-550`), but `advanceReproductionNight` passes only `tMaxC: aiWx.tMaxC` to `syncProtocolConception` (`advanced-reproduction.ts:300-304`), and `syncProtocolConception`'s input type has no `rhPct` (`livestock-genetics.ts:879-916`). `conceptionProbability` then falls back to `HEAT_REFERENCE_HUMIDITY_PCT = 50`.
+- **Evidence (`runtime-probed`).** At 35 °C / 85% RH: `heatFertilityFactor = 0.50`; `conceptionProbability` with RH = `0.340`; with tMax only = `0.430`. At 32 °C / 85% RH: `0.386` vs `0.522`.
+- **Impact.** Timed AI is systematically too optimistic in humid heat; the two reproduction paths give different answers for the same herd and weather.
+- **Fix.** Add `rhPct?: number` to `syncProtocolConception` (`livestock-genetics.ts:879`) and forward it to `conceptionProbability`. In `advanced-reproduction.ts:300-304`, pass `rhPct: aiWx.relativeHumidityPct`. Add a test asserting parity between the breed tool and `advanceReproductionNight` on a humid day. Optionally publish the expected conception for pending protocols in `get_advanced_reproduction_status` (`tools/registry/advanced-reproduction.ts:91-148`).
 
-- Evidence (**source-verified**): `src/farmbench/engine/weather.ts:2098-2121`
-  applies a heat dome's `tMaxUpliftC` (5-9 C) only when the caller supplies
-  `events` and `tick`. The only production caller that does is agronomy
-  (`agronomy.ts:1262-1274`). Every livestock read omits them:
-  `livestock.ts:424-431` (Night `runWx`), `livestock-husbandry.ts:196-203`
-  (`herdDiscipline`), `advanced-reproduction.ts:275-280`,
-  `registry-livestock-husbandry.ts:429-434`, `foundation.ts:325-330`
-  (`get_herd_status`), `tools/registry/observe.ts:1462-1467` (worker safety)
-  and `observe-alerts.ts:3108-3113` (broiler heat window).
-  `src/farmbench/catalog/data/events/events.json` declares `heat_dome` affects
-  `["weather","agronomy","livestock","apiary"]`, and `get_events` publishes
-  `tMaxUpliftC` (`tools/registry/events.ts:160-170`), so the agent can see a
-  dome that the herd model does not feel.
-- Impact: on a 1-in-6 heat-dome year the heat-lens agent's ration, intake,
-  thermal-mortality, milk-tank and fertility decisions are all priced on a
-  colder day than crops see; mitigation marginal benefit is understated.
-- Fix: thread `events: state.events` and `tick: context.completedClock.ticks`
-  through every livestock weather read (or add one
-  `weatherForFarmState(state, clock)` helper that always does). Also make the
-  feedlot window use a climate-aware forecast - `forecastWeatherWithConfidence`
-  falls back to `dailyWeather(seed, targetDay)` with no regime
-  (`weather.ts:604-653`, `observe-alerts.ts:3136-3141`).
+## F4 — Medium: intake relief is not graded by shelter type
 
-#### H2. Unmanaged layer flocks are charged the heat-intake penalty twice on yield
+- **Evidence (`source-verified`).** `heatFactorForHerd` (`livestock-ration.ts:1023-1061`) calls `shelterThermalRelief`, then uses only `relief.applied` and a species-level `heatRecoveryShareFor`. `shelterThermalRelief` returns distinct `heatFactor`s (`barn 0.5`, `shelter 0.6`, `windbreak 0.8`), which are used by `mitigateThermalLoad` but not by the intake calculation.
+- **Evidence (`runtime-probed`).** At 38 °C / 60% RH, layer intake factors are `windbreak 0.795`, `shelter 0.795`, `barn 0.795`; dairy `0.843` for all three. The `$8,000` windbreak equals the `$60,000` barn for intake relief.
+- **Impact.** The shelter ladder is only half-realised; the cheapest structure is over-rewarded on intake, and the barn's extra cost is justified only by health/mortality.
+- **Fix.** In `heatFactorForHerd`, grade the recovery share by the structure's own heat factor, e.g. `const gradedShare = share * (1 - relief.heatFactor) / 0.5; const factor = 1 - (1 - levered) * (1 - gradedShare);` (barn gets the full species share, field shelter 80%, windbreak 40%). Add tests pinning the hierarchy for each species.
 
-- Evidence (**source-verified**): `herdDiscipline` computes `heatFactor` for
-  every herd and its unmanaged early return sets both `gainMultiplier` and
-  `yieldMultiplier` to it (`livestock-husbandry.ts:216-240`, `248-269`). In the
-  same tick `baselineHeatFactor` is additionally set to
-  `heatIntakeFactor(runWx.tMaxC)` when `speciesId === 'layer' &&
-  !herdUnderManagement(herd)` (`livestock-tick.ts:867-873`), and
-  `effectiveYieldMultiplier` multiplies it in
-  (`livestock-tick.ts:911-922`):
-  `(discipline.yield / thermalFactor) * baselineHeatFactor * parasite * thermalFactor`.
-  The comment at 867-869 assumes unmanaged flocks do not carry the factor, but
-  they do. Layer egg output consumes this multiplier
-  (`livestock-tick-helpers.ts:566-574`). Gain is charged once; yield twice.
-- Impact: at 38 C a dry unmanaged flock gets `0.7 x 0.7 = 0.49` instead of
-  `0.7`; with a barn shelter the sheltered factor is multiplied by the
-  unmitigated baseline, so paying for shelter is partly undone. It also means
-  adding any husbandry seam removes a double penalty - a perverse incentive.
-- Fix: remove `baselineHeatFactor` (keep 1) at `livestock-tick.ts:867-873` and
-  `918`, or remove the heat term from the unmanaged early return and keep the
-  baseline as the single charge. Add an invariant test that
-  `effectiveYieldMultiplier` contains exactly one `heatIntakeFactor` per tick.
+## F5 — Medium: heat warnings are species-gated, noisy and misreport their trigger
 
-### Medium
+- **Evidence (`source-verified`).** `observe-alerts.ts` creates forward heat windows only for layers (`:2018`), feedlots (`:2045`) and broilers (`:3519`). Dairy, beef cow-calf, sheep and swine have none. The layer alert uses `hotDayC = Math.max(todayWeather?.tMaxC, forecastMaxC)` and always prints the forecast value in the message (`:2036-2042`).
+- **Evidence (`runtime-probed`, seed 1).** Day 95: today 31.4 °C, tomorrow 38.4 °C, noisy forecast 28.7 °C → no alert. Day 158: today 30.2 °C, tomorrow 38.5 °C → no alert. Day 142: today 32.8 °C, forecast 30.6 °C → alert fires, but the message reads "forecast tMax 30.6C (32C intake threshold)" — the number is below the stated threshold.
+- **Impact.** Pre-heat warnings that are meant to enable shelter preparation can be absent on the worst days, and they cover only a subset of species.
+- **Fix.** In `observe-alerts.ts`: add a generic heat-window loop for all livestock (or add the four missing species), use a 2–3 day forecast horizon, trigger on `Math.max(today, forecast)` but report both values and the target day, and include `enablingTool: 'manage_livestock action=shelter'`. For breeding herds, include a `fertilityHeatRisk` alert at the 27 °C onset.
 
-#### M1. Gestation heat loss is evaluated only on the calving day
+## F6 — Medium: rations and water sizing ignore heat; current intake factor is not surfaced
 
-- Evidence (**source-verified**): in `livestock-breeding.ts:290-304`
-  `gestationLossProbability(herd, context.tMaxC, context.rhPct)` is called
-  inside `if (advanced.calved)`. No other caller exists (grep). A heat wave
-  during gestation has no effect; a hot day that happens to be the due date
-  can discard a full-term calf.
-- Impact: sheltering or cooling during the hot part of pregnancy cannot
-  protect the pregnancy; the loss looks like due-date weather luck.
-- Fix: while `breeding.status === 'bred'`, evaluate a per-Night loss hazard
-  each day (derive it from the same `gestationLossProbability` over the
-  gestation length) and settle a lost pregnancy as its own event rather than
-  only at term.
+- **Evidence (`source-verified`).** `evaluateRation` (`livestock-ration.ts:195-280`) and `herdRationStatus` (`:1547-1580`) take no weather, heat factor or water-need adjustment. `heatIntakeFactor` is only called from `heatFactorForHerd` and the unmanaged-layer line; no ration/water routine reads it. `get_herd_status`'s `herdRationStatus` reports full `feedDaysRemaining`/`waterDaysRemaining` regardless of heat.
+- **Evidence (`runtime-probed`).** `get_herd_status` and `get_observation` on hot days expose `thi`/`heatDanger` but no `heatIntakeFactor` or `thermalFactor`.
+- **Impact.** The agent is told "intake down to 0.7x" but cannot adjust the ration; the ration card and water budget disagree with the biological rule.
+- **Fix.** Surface `heatIntakeFactor` in `herdClimateProjection` and `herdRationStatus`. If intended, pass the factor into `herdRationStatus` (or add a `heatAdjustedFeedKg`/`heatAdjustedWaterL`) so the agent can respond; otherwise state explicitly in the observation that heat reduces output only.
 
-#### M2. Reproduction heat inputs differ across paths
+## F7 — Medium: observation/status exposure holes
 
-- Evidence (**source-verified**): AI and natural service pass `tMaxC` and
-  `rhPct` (`registry-livestock-husbandry.ts:440-446`, `532-538`); timed AI
-  passes only `tMaxC`, so `heatFertilityFactor` defaults to 50% RH
-  (`advanced-reproduction.ts:281-285`, `livestock-genetics.ts:877-914`);
-  embryo transfer uses the fixed `EMBRYO_TRANSFER_SUCCESS = 0.5` with no heat
-  (`advanced-reproduction.ts:403-411`).
-- Impact: on the same hot humid day, a 250,000-cent embryo transfer is
-  heat-immune while a 3,500-cent AI straw is not; timed AI under-penalises humid
-  heat relative to both.
-- Fix: pass `rhPct` through `syncProtocolConception`, and either apply
-  `heatFertilityFactor` to embryo transfer or explicitly document it as a
-  lab-controlled procedure in the tool result.
+- **Evidence (`source-verified`).** `observe.ts:6251` spreads `shelterKind` only when defined; `foundation.ts:621` (herd status `thermal`) defaults `shelterKind ?? 'open'` but omits `ventilationAirflowHours` even though `observe-views.ts:6409` includes it. The provider schema for `manage_livestock` exposes `shelter_kind`/`herd_id` but not `shelterKind`/`herdId` (probe confirmed), while the tool description uses camelCase (`tools/livestock/livestock.ts:136`).
+- **Impact.** An agent checking a single herd cannot see its ventilation setting; `observation` and `status` disagree on the meaning of an absent `shelterKind`; a schema-driven provider may not accept the description's argument spelling.
+- **Fix.** Normalize `shelterKind ?? 'open'` in the observation; add `ventilationAirflowHours: herd.ventilationAirflowHours ?? 0` to `get_herd_status`'s `thermal` block; add camelCase aliases to `TOOL_ARG_KEYS_BY_NAME`/`COMMON_TOOL_ARG_KEYS` for `manage_livestock` (or fix the description).
 
-#### M3. Fertility heat stress starts at 27 C but the only heat warning starts at 32 C
+## F8 — Medium: `HERD_ATTRITION` heat loss points at the wrong enabling tool
 
-- Evidence (**source-verified**): `HEAT_BANDS.fertilityOnsetC` is `27`
-  (`livestock-ration.ts:837`) while `heatDanger`/heat alerts use
-  `HEAT_STRESS_TEMP_C = 32` (`safety-system.ts:70`,
-  `livestock-depth.ts:280-283`, `observe-alerts.ts:3102-3157`). The fertility
-  factor is not published anywhere; the agent sees it only in the breeding
-  response after paying a service fee.
-- Impact: the agent can breed into a 29-31 C heat window with no warning and
-  lose conception silently.
-- Fix: publish `heatFertilityFactor` and its THI onset on `get_herd_status`
-  thermal, and raise a pre-breeding alert at the fertility onset.
+- **Evidence (`source-verified`).** `livestock-tick.ts:952-965` always sets `enablingTool: 'manage_predation action=install controlId=electric_fence'` on `HERD_ATTRITION`, even when the message reports `heat 12000`, `predation 0`, `parasites 0`. `runtime-observed` on day 96 at seed 1.
+- **Impact.** An agent following the notice goes to buy a predator fence instead of shade/ventilation for the heat loss.
+- **Fix.** Choose the enabling tool from the dominant term: `heat > 0 && heat >= predation && heat >= parasites` → `'manage_livestock action=shelter'` (and mention `action=microclimate airflowHours=16` in the message); otherwise keep predation/drench. Add a test for the heat-dominant case.
 
-#### M4. Animal cooling is a static one-time setting; the ventilation controller is a frost heater
+## F9 — Low: duplicate/unused mitigation helpers and THI constants
 
-- Evidence (**source-verified**): `#shelterThermalRelief` is a fixed table
-  (`livestock-ration.ts:1184-1225`) and `#mitigateThermalLoad` ignores
-  ventilation (`1076-1105`). `airflowHours` is set once by
-  `manage_livestock action=microclimate` for a 4,000-cent fee
-  (`registry-livestock-husbandry.ts:1240-1245`); the `ventilation_controller`
-  automation does nothing on a warm night (`automation-effects.ts:526-566`).
-  The `manage_livestock` description advertises `airflowHours` and
-  `predatorProofed` (`livestock.ts:97`), but neither is in the provider-facing
-  argument surface (`fallbackArgKeysFor` at
-  `input-schema-fallbacks.ts:1401-1420`; `V6_MANAGE_LIVESTOCK_ACTION_KEYS`
-  `1161-1165`; neither key is in `COMMON_TOOL_ARG_KEYS` `1199+`).
-- Impact: the "deploy cooling" leg is a one-off capital setting, not a daily
-  decision; a native tool-caller cannot express the advertised airflow lever at
-  all.
-- Fix: add `airflowHours`/`predatorProofed` to the `manage_livestock` provider
-  surface; have the ventilation controller write `airflowHours` on hot nights
-  (or add a priced fan/sprinkler action with a daily cost); feed airflow into
-  `mitigateThermalLoad`.
+- **Evidence (`source-verified`).** `thermalLoadMultiplier` (`livestock-ration.ts:867`) is not called; the tick reimplements the same clamp inline (`livestock-tick.ts:929-932`). `certifiedMitigationFactor` (`:876`) has no caller. `HEAT_BANDS.heatDangerThi` (`:839`) and `HEAT_DANGER_THI` (`livestock-depth.ts:255`) are duplicate `80` constants, and `heatStressDanger` derives from 32 °C instead.
+- **Fix.** Call `thermalLoadMultiplier(thermalFactor)` in the tick; delete or wire `certifiedMitigationFactor`; make `HEAT_DANGER_THI` re-export `HEAT_BANDS.heatDangerThi` (or remove the literal); keep one THI onset authority.
 
-#### M5. Heat never raises stock-water demand
+## F10 — Low: cooling has no ongoing cost or capacity
 
-- Evidence (**source-verified**): water need is
-  `dailyWaterLPerHead / 4 * (drought ? multiplier : 1)`
-  (`livestock-tick-helpers.ts:354-356`); `#sizeWater` takes no temperature
-  (`livestock-ration.ts:474-484`). Heat only subtracts 0.1 from intake when
-  `waterReserveL` is exactly 0 (`livestock-ration.ts:989`).
-- Impact: hot-weather drinking and trough capacity are not tested; an agent
-  that fills water before a hot spell gets no credit over one that does not.
-- Fix: scale water need by the heat/THI factor in `herdSufficiency` and pass
-  `tMaxC` into `sizeWater`; publish the applied multiplier.
+- **Evidence (`source-verified`).** `microclimateLivestock` (`registry-livestock-husbandry.ts:1211-1335`) charges `4,000` cents only when `airflowHours` changes and persists `ventilationAirflowHours` forever. There are no fan capacities, power dependency, or daily charges. The `shelter` action is likewise a one-time per-herd purchase (`registry-livestock-followups.ts:1023-1055`).
+- **Impact.** After the first purchase there is no continuing decision; a `$4,000` fan becomes a permanent heat-immunity switch.
+- **Fix.** Price ventilation per day or per season, tie it to power availability (like the cooler failure), or add an evaporative-cooling structure with capacity and operating cost. At minimum, surface the persisted value in `get_herd_status`.
 
-#### M6. Applied heat numbers and a general herd heat forecast are still missing
+## F11 — Low: "realized loss" in `HERD_ATTRITION` is not a booked cash loss
 
-- Evidence (**source-verified**): herd reads publish THI, `heatDanger` and
-  `thermalThreshold` (`observe-views.ts:4153-4176`,
-  `foundation.ts:590-614`) but nowhere `heatIntakeFactor`, the thermal load or
-  the mitigation relief actually applied (grep: no observation caller). Heat
-  window alerts exist only for broiler (3 days) and feedlot (5 days)
-  (`observe-alerts.ts:3102-3157`); dairy, layer, sheep and swine get none. The
-  published layer `layMultiplier` is `layerProductionFactor` only
-  (`observe-alerts.ts:4240-4252`), excluding the heat discount the egg output
-  actually takes.
-- Impact: the agent cannot see the heat penalty it is managing, nor be warned
-  before it lands for most species; the lay number it sees overstates output.
-- Fix: add a `heat` block (`tMaxC`, THI, `intakeFactor`, `thermalLoad`,
-  `mitigationRelief`, 7-day band) to the herd observation/detail; extend the
-  heat-window alert to all species; include heat in `layMultiplier` or label it
-  as non-heat.
+- **Evidence (`source-verified`).** `heatLossCents`/`predationLossCents`/`parasiteLossCents` are persisted as `realizedLossCents` on the herd (`livestock-tick.ts:895-911`, `:1805`) and printed in the notice; no ledger entry is posted for that amount. The real settlement is head loss, value write-down, health/condition and yield.
+- **Impact.** An agent may treat the notice as a cash debit that it must reconcile in `get_finance`.
+- **Fix.** Rename the notice/field to `estimatedLossCents` (keeping the field for backwards compatibility or adding an alias) or post the matching write-down if a cash loss is intended.
 
-#### M7. Heat constants are provisional and heat mortality is nearly cosmetic
+## Verified-good notes (do not regress)
 
-- Evidence (**source-verified**): `HEAT_BANDS`, `HEAT_INTAKE_FLOOR`,
-  `HEAT_FERTILITY_FLOOR`, `SPECIES_HEAT_RECOVERY_SHARE` and the humidity
-  uplift bands (`livestock-ration.ts:831-861`, `964-1002`) carry no calibration
-  citation. The thermal mortality band is `0.02/365` per day at tMax >= 35 C
-  (`livestock-ration.ts:1133-1138`), i.e. ~5.5e-5/day; the tick adds
-  `HEAT_CONSEQUENCE_MORTALITY_SHARE = 0.0002` and prices the notice with
-  `REALIZED_LOSS_DAILY_VALUE_SHARE = 0.02` (`livestock-tick.ts:155-156`,
-  `978-981`). A 100-head herd therefore expects ~0.0055 heat deaths per hot day
-  before shelter.
-- Impact: the "punish unmitigated heat" leg is dominated by yield/gain cuts;
-  mortality is too small to matter and no provenance tells the agent it is
-  provisional.
-- Fix: attach calibration sources/provisional provenance to each heat
-  constant (as `nutrient-herd-detail.md` asks agents to read `evidenceStatus`),
-  and re-derive heat mortality from heat-event data before calling the band
-  calibrated.
+- The suspected dead reproduction path is **not** dead: `advanceReproductionNight` is live, uses regime-aware `weatherForRunDay`, and resolves timed AI on Night.
+- The breed tool and gestation tick both pass `tMaxC` **and** `rhPct` into their heat-fertility functions.
+- `thermalBandsForDay` fails loudly when weather is missing; `heatIntakeFactor` clamps to a usable floor; both have unit coverage in `tests/unit/engine/livestock-mitigation.test.ts` and `livestock-husbandry-rewards.test.ts`.
+- `shelter` and `microclimate` actions are genuinely exposed, validated, settled and persisted; `get_observation` exposes `tMaxC`, `heatDanger`, `thermalThreshold`, `heatCeilingC`, `heatFertilityCeilingC`, `shelterKind` and `ventilationAirflowHours`.
+- Zero-caller anchors are limited to `certifiedMitigationFactor` and `thermalLoadMultiplier` (the latter duplicated); all prompt-named symbols have live callers.
 
-#### M8. Thermal health penalty bypasses the health-penalty ledger
 
-- Evidence (**source-verified**): `dHealth` is only
-  `discipline.healthPenalty + parasite.healthPenaltyPerDay`
-  (`livestock-tick.ts:946-948`), while `thermalHealthPenalty` is passed only as
-  `stressLoad` (`1643-1648`). `updateLivestock` suppresses the +0.25/tick
-  recovery only when `update.healthPenalty > 0` (`livestock.ts:294-302`), so on
-  a hot day with no other penalty the herd still recovers health each tick.
-- Impact: at the 32-35 C band the recovery can exceed the thermal condition
-  damage, so heat stress does not even hold health flat; the comment at
-  `livestock.ts:294-296` claims the opposite.
-- Fix: `const recovering = (update.healthPenalty ?? 0) <= 0 &&
-  (update.stressLoad ?? 0) <= 0 && !starved;` (or add the thermal penalty to
-  `dHealth` once).
+## Implementation status
 
-### Low
+Implemented and verified in the current tree on 2026-12-30; no finding remains partial or blocked.
 
-#### L1. Dead and duplicated heat code
-
-- Evidence (**source-verified**): `thermalLoadMultiplier` and
-  `certifiedMitigationFactor` have no callers (`livestock-ration.ts:857-878`;
-  the tick re-implements the clamp with literals `0.75`/`1.25` at
-  `livestock-tick.ts:927-930`); `HEAT_BANDS.heatDangerThi` (`839`) is unread;
-  `HEAT_DANGER_THI` (`livestock-depth.ts:255`) is used only by the heat branch
-  of `stressIsDangerous`, which has no heat caller (the live `heatStressDanger`
-  at `280-283` compares to a humidity-matched 32 C threshold instead);
-  `temperatureHumidityIndex` (`livestock-ration.ts:912-917`) duplicates
-  `heatStressIndex` (`livestock-depth.ts:268-273`);
-  `SHEAR_HEAT_RECOVERY_SHARE` (`livestock-husbandry.ts:1784`) duplicates
-  `SPECIES_HEAT_RECOVERY_SHARE.sheep`.
-- Fix: keep one THI implementation in a dependency-free module, delete the
-  dead helpers/constants (or call `thermalLoadMultiplier` from the tick), and
-  remove the duplicate shear share.
-
-#### L2. Attrition notice points heat losses at predation
-
-- Evidence (**source-verified**): every `HERD_ATTRITION` notice sets
-  `enablingTool: 'manage_predation action=install controlId=electric_fence'`
-  even when the loss is entirely heat or parasites
-  (`livestock-tick.ts:950-963`); an explicit notice `enablingTool` overrides
-  the code map (`observe-alerts.ts:4571-4574`, `4469-4472`).
-- Fix: choose the enabling tool from the largest loss component (heat ->
-  `manage_livestock action=shelter`/`microclimate`; parasites -> drench).
-
-#### L3. Herd detail projection drops the thermal numbers
-
-- Evidence (**source-verified**): `#herdDetailView`
-  (`observe-views.ts:4042-4078`) copies `heatDanger` but not `thi`,
-  `thermalThreshold` or `windChillC`, which the herd row carries
-  (`4153-4176`); `herd.heatDanger` itself is never written by the engine (grep:
-  only reads), so the detail field survives only because the projection adds it
-  to the row before the detail is built.
-- Fix: add `thi`/`thermalThreshold`/`windChillC` to `HerdDetailView`, and
-  remove or populate the dead `heatDanger` state field.
-
-#### L4. Two shelter authorities, and dead `set_shelter` vocabulary
-
-- Evidence (**source-verified**): the paid `manage_livestock action=shelter`
-  writes `herd.shelterKind` (`registry-livestock-followups.ts:996-1066`),
-  while `move_herd` rewrites the same field from the housing kind
-  (`tools/registry/housing.ts:500-515`, `housing.ts:52-63`). The committed
-  fallback table still declares a `set_shelter` argument group
-  (`input-schema-fallbacks.json`) but no `set_shelter` tool is registered
-  (grep over `tools/` finds none).
-- Fix: make one authority (preserve an explicit shelter override on housing
-  moves, or drop the standalone action) and delete the `set_shelter` fallback
-  keys or register the tool.
-
-#### L5. `heatIntakeFactor` is an output-efficiency penalty, not an intake cut
-
-- Evidence (**source-verified**): the factor is used only in the gain/yield
-  multipliers (`livestock-tick.ts:911-922`, `livestock-husbandry.ts:216-240`);
-  feed need and ration consumption never see it. Feed is consumed at full need
-  on a hot day while output falls.
-- Fix: either rename it to a heat-output factor or apply it to
-  `feedNeedPerHead` so hot animals eat (and cost) less; document the choice.
-
-#### L6. Shear heat relief is not advertised
-
-- Evidence (**source-verified**): `shearReliefActive`
-  (`livestock-husbandry.ts:1800-1810`) gives 120 days of heat/fly relief, but
-  `shear_wool`'s description only mentions the wool clip
-  (`crop-animal-expansion.ts:452-453`).
-- Fix: mention heat/fly relief and the relief window in the tool description.
-
-## Checked and working
-
-- Thermal bands drive health, condition and mortality every tick from
-  regime-aware weather (`livestock-ration.ts:1121-1167`,
-  `livestock-tick.ts:228-281`).
-- Shelter mitigation really reduces thermal mortality and health penalty in
-  the tick, and the same relief cuts wind-chill load
-  (`livestock-ration.ts:1076-1105`, `livestock-tick.ts:233-252`).
-- Heat-adjusted gain and yield reach production (`livestock-tick.ts:911-945`,
-  `1605`, `livestock-tick-helpers.ts:566-578`).
-- Heat reaches conception on AI, natural and timed-AI Night paths, and
-  gestation loss now shares the same fertility curve.
-- Dairy tank heat is a live loss chain with paid cooling levers
-  (`dairy-operations.ts:195-295`, `animal-care.ts:2010-2088`).
-- Worker heat hazard is live (`safety-system.ts:70-76`, `labor-system.ts:825`),
-  though it also misses the heat-dome uplift.
+| ID | Severity | Status | Files / symbols | Targeted evidence |
+|---|---|---|---|---|
+| F1 | High | Implemented and verified | `src/farmbench/engine/livestock-tick.ts` — dropped `baselineHeatFactor`, single `thermalFactor` yield leg | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F1 pass (hot/cool ratio `0.70` = `heatIntakeFactor(41)`, not `0.49`) |
+| F2 | High | Implemented and verified | `src/farmbench/runner/lifecycle-drivers-environmental.ts` — `heatLoadLens`, `HEAT_LENS_*`, `heatLensPeakDay`; `src/farmbench/runner/lifecycle-drivers.ts` — `heatLoadSeasonDaily`, lens branch | Seed `3` lens probe: `runLensCounterfactual('livestock-heat-load-farmer','3')` → `pass: true`, `deltaCents: 168` (shelter + ventilation + heat-dome treatment vs open; no health/value proxy). Committed reference delta/hashes for this lens are intentionally stale and were NOT regenerated per operator directive. |
+| F3 | Medium | Implemented and verified | `src/farmbench/engine/livestock-genetics.ts` — `syncProtocolConception` accepts `rhPct`; `src/farmbench/engine/advanced-reproduction.ts` — passes `aiWx.relativeHumidityPct` | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F3 pass (timed-AI equals `conceptionProbability` with RH, lower than dry-only) |
+| F4 | Medium | Implemented and verified | `src/farmbench/engine/livestock-ration.ts` — `SHELTER_BARN_HEAT_FACTOR`, graded `heatFactorForHerd` | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F4 pass (open < windbreak < shelter < barn) |
+| F5 | Medium | Implemented and verified | `src/farmbench/engine/observe-alerts.ts` — `forwardHeatWindow`, generic heat/fertility alerts in both `environmentalReadinessAlerts` and `domainObservationAlerts` | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F5 pass; `bun test tests/unit/entity-readiness/animals-feedlot-cattle.test.ts -t heat` 4/4; `bun test tests/unit/entity-readiness/animals-broiler.test.ts -t heat` 4/4 |
+| F6 | Medium | Implemented and verified | `src/farmbench/engine/livestock-ration.ts` — `HerdRationStatus` heat fields; `src/farmbench/engine/observe-views.ts` — `herdClimateProjection`; `src/farmbench/tools/registry/foundation.ts` — passes heat inputs | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F6 pass |
+| F7 | Medium | Implemented and verified | `src/farmbench/engine/observe.ts` — `shelterKind ?? 'open'`; `src/farmbench/tools/registry/foundation.ts` — `ventilationAirflowHours`, `heatIntakeFactor` in `thermal`; provider schema already exposes camelCase `shelterKind`/`herdId`/`airflowHours` (`fallbackArgKeysFor` probe) | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F7 pass |
+| F8 | Medium | Implemented and verified | `src/farmbench/engine/livestock-tick.ts` — dominant-term `enablingTool` and remedy text on `HERD_ATTRITION` | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F8 pass |
+| F9 | Low | Implemented | `src/farmbench/engine/livestock-tick.ts` — `thermalLoadMultiplier(thermalFactor)`; `src/farmbench/engine/livestock-depth.ts` — `HEAT_DANGER_THI = HEAT_BANDS.heatDangerThi` | Static: dedicated `thermalLoadMultiplier` unit test in `livestock-husbandry-rewards.test.ts` passes |
+| F10 | Low | Implemented and verified | `src/farmbench/engine/livestock-tick.ts` — `VENTILATION_CENTS_PER_HEAD_HOUR` nightly charge, `powerAvailable` gating of effective airflow | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F8/F10/F11 pass (ventilation posting present) |
+| F11 | Low | Implemented and verified | `src/farmbench/engine/livestock-tick.ts` — `estimatedLossCents` alias, message says "estimated loss"; `tests/unit/engine/livestock-husbandry-cash.test.ts` wording updated | `bun test tests/unit/engine/livestock-heat-load-readiness.test.ts` → F8/F10/F11 pass |

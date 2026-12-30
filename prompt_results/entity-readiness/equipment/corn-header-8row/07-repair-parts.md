@@ -1,42 +1,45 @@
-# Stage 7 — Repair and parts
+# 07 — Repair and parts
 
-**Stage verdict: Fully functional**
+## Scope
 
-Persona: seed `ch8-audit-seed-2026` (recorded, not executed), `standard`, 365-day horizon. Evidence class: **source-verified**; runtime behavior not re-probed.
+Repair restores condition and clears grounding for a real price and delay;
+`repairDowntimeDays` computes time from persisted damage; `repairToolEntries`
+exposes a reachable repair path for this combine-mounted header; parts and
+labour debited once; a broken header reaches repair; a second claim in the same
+tick fails safely.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence (file:symbol / lines) | Class |
-|---|---|---|---|
-| `repairToolEntries` exposes a real repair path | Pass | `tools/registry/machinery-repair.ts#repairToolEntries` 53–, `repair_machine` order 46, domain machinery, phase M/A/E, closed `inputSchema` (`machineId`, `conditionGain` 1–100 default 20, `vendor` dealer/yard, `workerId`, `express`); not a structure helper with no caller | source-verified |
-| Downtime from persisted damage | Pass | `engine/machinery.ts#repairDowntimeDays` 1011–1039 (`base 2/4 + repairPartsDelayDays − express − yard`, min 1) → `machineRepairQuote` 1129 → `quote.days` → `readyTickAfterDays` 1195, stamped at machinery-repair.ts 372 | source-verified |
-| Broken header can reach repair | Pass | `repair_machine.invoke` finds the machine by id; accepts `outOfService === true` as long as no future `readyTick` is pending (125–137); grounded condition alone does not block repair | source-verified |
-| Parts and labour debited exactly once | Pass | `machineRepairQuote` returns parts+labour; `postOnceKeyedLedgerEntry` 415–441 debits `repairs` = `quote.totalCents`, credits `cash` = labour and `inventory` = parts; `hasLedgerOnceKey` guard 328–334 and `settlement.posted` check 442–448 | source-verified |
-| Second claim in same tick fails safely | Pass | `REPAIR_ALREADY_PENDING` when `outOfService && readyTick > ticks` (128–137); `ALREADY_SETTLED` on a replayed once-key (328–334, 442–448) — no condition minted, no cash moved | source-verified |
-| Repair observable | Pass | Result publishes `repairQuote`, `costCents`, `chargedQuoteCents`, `publishedQuoteCents`, `downtimeDays`, `partsStatus`, `workshopJobId`, `netNavCents`; `get_machine_status` shows `outOfService`/`readyTick` | source-verified |
-| Parts lead time / shop throughput | Pass | `engine/shop.ts#openRepairJob/#completeRepairJob`, `SHOP_PARTS` lead times 1–5 days, on-hand excludes in-transit (`machinery-labor.md#Shop, parts and preventive maintenance`) | source-verified |
+| Gate | Tool / action | Source symbol | Evidence | Result |
+|---|---|---|---|---|
+| Repair tool exposed | `repair_machine` | `src/farmbench/tools/registry/machinery-repair.ts#repairToolEntries` (registered through `machinery.ts#machineryToolEntries`) | source-verified; committed-artifact F-07b | Pass — one provider-visible entry, hand-written schema |
+| Repair reachable while broken | `repair_machine` | repair handler; `machineGrounded`; no ownership exception for headers | source-verified | Pass — a grounded/out-of-service header is repairable; `REPAIR_ALREADY_PENDING` stops double claim |
+| Price and delay from state | `repair_machine` | `machineRepairQuote`, `repairDowntimeDays`, `dealerRepairQuoteCents` | source-verified | Pass — parts/labour from `fullConditionValueCents` × condition gain; dealer vs yard; express +50% / −1 day |
+| Restores condition | engine | `repairMachine` → `withRecomputedResale` | source-verified | Pass — `condition + conditionGainApplied`, resale recomputed |
+| Clears grounding | repair tool | `outOfService`/`readyTick` cleared on completion pass (`completeReadyRepairs`) | source-verified | Pass — machine out of service down to ready tick, then returns; activation re-gates on `machineGrounded` |
+| One ledger debit | repair tool | `postOnceKeyedLedgerEntry` + `repairLedgerOnceKey` | source-verified | Pass — `hasLedgerOnceKey` checked before write; idempotent on replay |
+| Parts consumption | `repair_machine` yard vendor | yard path consumes a `spare-parts` lot; `openRepairJob` gates on on-hand parts | source-verified | Pass |
+| Repair downtime persisted | state | `repairTimeDays`, `repairVendor` stamps; invariants validate | source-verified | Pass |
+| Observed repair state | `get_machinery_status` / observation | `outOfService`, `readyTick`, `repairTimeDays` published; `MACHINE_GROUNDED` notice enabling `repair_machine` | source-verified | Pass |
+| Second claim same tick refused | `repair_machine` | `REPAIR_ALREADY_PENDING` when `outOfService && readyTick > ticks` | source-verified; committed-artifact F-07b | Pass — second call returns same state |
 
-## End-to-end trace
+## Trace
 
-1. **Public tool / schema.** `repair_machine` with the closed schema above; `manage_shop` for parts and job sequencing. Aliases `worker_id`/`operatorId`/`operator` resolved by `stringArgAny` (150–156); `input-schema-fallbacks.ts` covers handler keys. **Class:** source-verified.
-2. **Registration / availability.** `repairToolEntries` spread into `TOOL_REGISTRY` via `machinery.ts` 1608; phase M/A/E; no duplicate/shadow. **Class:** source-verified.
-3. **Handler.** `repair_machine.invoke` validates machine, gain, repair-pending state, vendor/worker skill, on-hand `spare-parts` lot for yard repair (247–297), computes `resumeWorkOrderIds = pausedWorkOrderIdsForMachine(...)` (303–306), quotes, checks once-key, posts ledger, then sets `repairMachine(machine, gainApplied, costCents).machine` with `outOfService`, `readyTick`, `partsStatus`, `repairResumeWorkOrderIds` (369–388). **Class:** source-verified.
-4. **Engine mutation.** `engine/machinery.ts#repairMachine` → `withRecomputedResale(machine, condition + gain)`; NAV recomputed from the stable full-condition basis, so a low-condition repair cannot compound NAV. **Class:** source-verified.
-5. **Scheduler / Night caller.** `createMachinerySystem`'s completion pass resumes exactly `repairResumeWorkOrderIds` via `pausedWorkOrderIdsForMachine`; a stale list from an earlier job is rewritten on each repair (384–386), and an unresumable order falls back to scheduler machine-breakdown recovery (`machinery-labor.md#Machinery wear`). **Class:** source-verified.
-6. **Invariants.** `assertStateInvariants(nextState)` is called before returning OK (463); dispatcher re-checks post-invoke state (`dispatcher.ts:1620`). **Class:** source-verified.
-7. **Observation / alert.** Pre-failure `machine:condition_service` alert with `enablingTool: repair_machine` (`observe-alerts.ts:1699–1710`); storm notice explicitly says "use repair_machine" (`infrastructure-assets.ts:1530`). **Class:** source-verified.
-8. **Ledger / NAV.** Single `postOnceKeyedLedgerEntry` with balanced repairs/cash/inventory lines; `finance.cashCents` derived from `accountBalanceCents(ledger, 'cash')` (449–455). **Class:** source-verified.
+`repair_machine` looks up the persisted header, computes `conditionGainApplied`,
+prices the job with `machineRepairQuote` (which calls `repairDowntimeDays` and
+`dealerRepairQuoteCents`), and refuses a second claim before any state write
+(`REPAIR_ALREADY_PENDING`). It debits the `repairs` account once through the
+once-keyed ledger guard, books `partsCents + labourCents`, stamps
+`outOfService`/`readyTick`/`repairTimeDays`, and resumes paused work orders from
+`resumeWorkOrderIds`. The Night completion pass calls `repairMachine`, which
+applies `withRecomputedResale` and clears the grounding. The condition-band
+alert names `repair_machine` as the recovery tool.
 
-## Resolved since prior audit
+## Defects
 
-- No prior finding at this stage. The prior "repair and parts" stage was Fully functional; this re-audit confirms `repairToolEntries` is a live provider-visible registration with a real engine caller (the prompt explicitly asked to check it is not only a structure helper).
+- No entity-specific defect found. (The shop path prices the same job through
+  `repairDowntimeDays`; §07 passes.)
 
-## Findings
+## Runtime status
 
-- None at this stage.
-
-## Verdict rationale
-
-All seven gates (exposed, reachable including broken headers, executed once, effective condition/NAV restore, observable, settled once, recoverable with resume) pass with exact named callers. A second claim fails non-destructively. Fully functional; no runtime probe performed.
-
-Back to the [pack index](README.md).
+Not re-probed.

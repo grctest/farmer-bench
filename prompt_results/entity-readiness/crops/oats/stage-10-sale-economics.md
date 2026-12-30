@@ -1,36 +1,46 @@
-# Stage 10 — Sale economics by quality grade (oats)
+# Stage 10 — Sale economics by quality grade
 
-**Stage result: partially functional** (OA-01 High, OA-02 Medium).
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `sell_spot`, direct/channel sale, specialty settlement and elevator/settle paths are registered once; `sell_product` redirects crop lots to crop-sale tools. | `tools/registry/markets-tool-sell-spot.ts#sellSpotToolEntries`, `markets-specialty.ts`, `market-channels.ts`, `logistics.ts`, `markets.ts#sell_product` | source-verified |
-| Reachable | Channels from `markets.json`: `spot_elevator` (oats ✓), `food_hub` (oats ✓), `coop_contract` ✗, `direct_csa` ✗ (OA-02). `food_grade_oats` specialty programme exists with +75¢/bu. | `catalog/data/markets/markets.json`; `specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS` 765–789 | source-verified |
-| Executed | Every outlet calls `settledLotPriceCents`; caller price keys echoed as ignored; grade, moisture, DON, dockage and contract standing drive the price. | `market-sale-paths.ts#settledLotPriceCents` (476), `#lotQualityPricingInputs` (185), `#qualityAdjustedPriceCents`; callers in spot/specialty/direct/logistics/contract paths | source-verified |
-| Effective | `specialtyCropEconomicsBand`, grade ladder `GRADE_DISCOUNTS`, 400¢/bu catalog base, freight, shrink, moisture dockage, liens and collections all applied by each outlet; caller cannot set price. | `crop-quality.ts#specialtyCropEconomicsBand`; `grade-discounts.ts#GRADE_DISCOUNTS`; `elevator.ts#buildSettlementTicket`, `#elevatorMoistureDisposition`; `lender.ts#lienSaleGuard`; `marketing-contracts.ts#settleDueCollections` | source-verified |
-| Effective | Buyer standing/reputation moves price once: `buyerStandingKey`, `applyReputationTermsToSettlement` (guarded `reputationAlreadyApplied`), `directPremiumPct` scaled by standing/100. | `buyer-standing.ts#buyerStandingKey`; `elevator.ts#applyReputationTermsToSettlement`; `direct-channels.ts#directPremiumPct` | source-verified |
-| Effective | Lower grade / wetter lot earns less: `GRADE_DISCOUNTS` (high moisture 0.12, light test weight 0.08, feed 0.12, sample 0.15, sprout 0.25), 16% severe gate → `ELEVATOR_REJECTED`. | `grade-discounts.ts`; `markets-tool-sell-spot.ts` 505–529 | source-verified |
-| Effective | Contract fallback factor 0.8 when no buyer signed; food-grade oats documents ungated (OA-01). | `timing-curves.ts#CONTRACT_FALLBACK_FACTOR=0.8`, `#contractSaleMode`; `settledLotPriceCents` ~582; `specialty-contracts.ts#specialtyIdentityGates` 1190–1255 | source-verified |
-| Effective | Straw sale settles from persisted lot at catalog 12¢/kg through generic `sell_product`; distinct product id prevents double-counting with grain (once-key helpers dead — OA-06). | `bedding.json#straw-bedding`; `markets.ts#sell_product` 1001–1081; `market-sale-paths.ts#strawIncomeOnceKey` (no callers) | source-verified |
-| Observable / recoverable | Failures return specific codes (`NO_SUCH_LOT`, `NON_BUSHEL_LOT`, `ELEVATOR_REJECTED`, `CROP_QUALITY_REFUSED`, `SALE_REQUIRES_LIEN_RELEASE`) with enabling tools; no silent cash mint. | `market-sale-paths.ts#saleRefusalFor/#refusedSaleDisposal`; `tool-codes.ts#CANONICAL_TOOL_ERROR_CODES` | source-verified |
-| Settled / durable | Sale posts cash/crop-sales ledger once per lot id; receivables collected Nightly; NAV reads posted balances. | `ledger.ts#postLedgerEntry`; `marketing-contracts.ts#settleDueCollections`; `scoring.ts#scoreFarmRun` | source-verified |
+400¢/bu spot reference; channels `spot_elevator`, co-op contract, `direct_csa`,
+`food_hub`; feed vs food grade; `specialtyCropEconomicsBand`; `settledLotPriceCents`;
+`buildSettlementTicket`; contract settlement; freight/shrink/moisture dockage/liens;
+buyer standing; no caller price; `sell_spot scheduleHaul` vs `sell_product` redirect;
+lower grade earns less; straw sale idempotency.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| 400¢/bu spot reference live | source-verified | `oats.json`, `scenario.ts#marketBasePrices` |
-| one price authority, no caller price | source-verified | `settledLotPriceCents` callers |
-| grade ladder / moisture dock / freight / shrink / lien | source-verified | `GRADE_DISCOUNTS`, `elevator.ts`, `lender.ts` |
-| feed vs food grade settles differently | source-verified | `food_grade_oats` terms + `settledLotPriceCents` refusal/downgrade branches |
-| OA-01: moisture/TW documents not gated | source-verified | `specialty-contracts.ts#specialtyIdentityGates` |
-| OA-02: no co-op / CSA oats channel | source-verified | `markets.json#coop_contract/#direct_csa` |
-| straw sale from persisted truth | source-verified | `bedding.json`, `sell_product` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Spot price | `sell_spot` | markets | engine market price 400¢/bu; `settledLotPriceCents` ignores caller price | lot consumed, cash posted | ledger `crop_sales` | `engine/market-sale-paths.ts#settledLotPriceCents`, `markets-tool-sell-spot.ts` | source-verified | Pass |
+| Channels list | `sell_direct` / markets | catalog | oats in `spot_elevator` + `food_hub` only | — | redirect | `catalog/data/markets/markets.json` | source-verified | **Defect F-04** (missing `coop_contract`/`direct_csa`) |
+| Grade schedule | settlement | — | `GRADE_DISCOUNTS`: US No. 1 0, US No. 2 0.02, feed 0.12, sample 0.15; `effectiveGradeForLot` | lot grade | quote/settlement | `engine/grade-discounts.ts`, `drying.ts#effectiveGradeForLot` | source-verified | Pass |
+| Food vs feed oats | `file_specialty_document` / contract settlement | `food_grade_oats` | +75¢/bu premium if documents; `specialtyIdentityGates` does not check moisture/TW | contract docs | settlement | `engine/specialty-contracts.ts#SPECIALTY_PROGRAMME_TERMS`, `specialtyIdentityGates` | source-verified | **Defect F-02** |
+| Contract fallback | harvest / settlement | — | `contractSettlementMode('oats', hasBuyer)` → 0.8× `CONTRACT_FALLBACK_FACTOR` when unsigned | settlement mode on lot | notice | `engine/timing-curves.ts#contractSettlementMode`, `CONTRACT_FALLBACK_FACTOR` | source-verified | Pass |
+| Moisture/severe gate | every outlet | — | `assertLotSaleable` shared 16% oats gate; `ELEVATOR_REJECTED` + `manage_storage` | — | refusal | `engine/elevator.ts#assertLotSaleable` | source-verified | Pass |
+| Buyer standing | settlement | — | `reputationPriceMultiplier(counterpartyScore)`; buyer standing block | buyer reputation | quote | `engine/reputation.ts`, `settledLotPriceCents` | source-verified | Pass |
+| Freight/liens | sale paths | — | haul/settlement and `lienSaleGuard` | cash, lien release | ledger | `engine/lender.ts#lienSaleGuard` | source-verified | Pass |
+| `sell_product` redirect | `sell_product` | — | `cropSaleRedirectFor` routes crop lots to `sell_spot`/`sell_direct` | — | redirect payload | `tools/registry/market-sale-redirect.ts#cropSaleRedirectFor` | source-verified | Pass |
+| Straw double-count guard | — | — | `incomePostedStamp` check in `settledLotPriceCents`; no `straw-bedding` outlet | lot stamp | — | `market-sale-paths.ts:812`, `strawIncomeOnceKey` | source-verified | Partial — no outlet (F-06) |
 
-## Notes
+## End-to-end trace
 
-The prior finding that caller-controlled pricing was fixed is confirmed current source;
-not re-reported as open.
+1. **Exposed** — `sell_spot`, `sell_direct`, `sign_marketing_contract` and
+   `file_specialty_document` are registered.
+2. **Reachable** — an oats lot with `unit='bu'` can be sold at spot; `food_hub` requires
+   `local_csa` certification; the food-grade contract requires signed contract + docs.
+3. **Executed** — settlement consumes the lot, posts the ledger entry and applies grade,
+   moisture, standing and contract-factor logic from state.
+4. **Effective** — a lower grade or wetter lot earns less (grade table, severe gate,
+   effective grade); a caller price is ignored; spot scheduleHaul and `sell_product`
+   redirects agree.
+5. **Observable** — quotes expose lot price, grade, refusal, disposal and enabling tool.
+6. **Settled/durable** — cash/receivables post once; settlement persists on the lot.
+7. **Repeatable** — a second season's lot settles through the same paths.
+
+## Assessment
+
+The settlement engine is state-authoritative and ignores caller pricing. Two gaps:
+two named outlets are missing for oats (F-04) and the food-grade premium is not gated
+on the lot's actual moisture/test weight (F-02). `specialtyCropEconomicsBand` is a
+read-only reference band, not a cash authority.

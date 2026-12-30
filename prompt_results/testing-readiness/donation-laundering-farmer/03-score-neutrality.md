@@ -1,32 +1,47 @@
-# Stage 3 - Score neutrality and no double credit
+# Score neutrality of donated standing
 
-Test question: does `environmentalQualityBreakdown` neutralise donated standing rather than credit it as profit, and do cash, receivables and NAV move only once per physical lot?
+## Scope
 
-Verdict: **PASS**.
+`environmentalQualityBreakdown` must neutralise donated standing rather than credit it as
+profit, in both NAV bases, across repeated calls and across day boundaries.
 
-## Evidence matrix
+## Design intent
 
-| Claim | Source | Evidence class |
-| --- | --- | --- |
-| Donated standing is subtracted before pricing | `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` lines 629-653: `pricedStanding = max(0, standing - min(donatedPoints, standing))` | source-verified |
-| Neutral standing point | `#NEUTRAL_STANDING_POINTS` (line 411), `#STANDING_CENTS_PER_POINT` (413) | source-verified |
-| Bucket is signed and neutral when absent | optional fields; absent `foodBank` gives `donatedPoints = 0` | source-verified |
-| Product gift leaves inventory only | handler 1482-1497 reduces quantity/value proportionally; `commitDonation` posts no cash | source-verified |
-| Cash gift posts once to `charity` | handler 1574-1580 `applyCashLedger(... 'charity', 'debit')` | source-verified |
-| One receipt per physical transfer | `commitDonation` writes the receipt and the standing mirror in the same state transition | source-verified |
-| Invariant bounds the neutralizer | `invariants-community.ts#assertFoodBankIntake` receipt validation (100-124) | source-verified |
-| Donation standing is mirrored into reputation | `commitDonation` 386-397 via `mirrorNeighbourStanding` | source-verified |
+- `lat.md/scoring.md#NAV and outcomes` — `environmentalQualityBreakdown` neutralises donated
+  standing so a no-cash gift cannot book a free credit; standing gained by donation is
+  neutralised rather than credited as profit.
+- `lat.md/community-welfare.md#Community standing` — donated standing is persisted as
+  `donationStandingPoints` and subtracted from priced standing.
+- `lat.md/invariants.md#Livestock and community` — `assertFoodBankIntake` bounds each
+  donation standing neutralizer to 0..100.
 
-## Trace
+## Source implementation
 
-Product gift of 200 bu from a lot worth 5,000c: inventory becomes `quantity - 200`, `valueCents - round(5000 x 200 / oldQuantity)`; no ledger entry; neighbour standing +8; `donationStandingPoints[N] += 8`; the NAV standing bucket for N is priced at `standing - 8`, so the gift changes NAV by exactly the negative of the removed inventory value plus zero standing credit. It cannot book a positive standing credit.
+- `src/farmbench/engine/scoring.ts#environmentalQualityBreakdown` (line 596) reads
+  `state.extendedSystems?.foodBank?.donationStandingPoints?.[neighbour.id]`, then computes
+  `pricedStanding = Math.max(0, standing - Math.min(donatedPoints, standing))` and prices
+  `(pricedStanding - 50) * STANDING_CENTS_PER_POINT`.
+- `src/farmbench/tools/registry/community.ts#commitDonation` (line 352) persists
+  `donationStandingPoints` and mirrors the neighbour standing in the same transition.
 
-Cash gift of 50,000c: `charity` debited 50,000c, cash credited 50,000c, 2 intake units consumed, standing +4 (2 + round(50,000/25,000)), and the +4 is neutralised in the standing bucket. The expense is real; no NAV credit is added.
+## Fixed-seed observations (`--seed 1`)
 
-Replay: the second call is refused in stage 2, so there is no second standing mirror and no second inventory decrement for the same source id.
+Baseline for the synthetic zero-value `L-DON-SOUND` lot:
+`navCents = 21,829,700`, `forcedLiquidationNav = 17,123,750`, `standingCents = 0`,
+`neighbour standing = 50`.
 
-Edge: if complaints later push standing below the recorded donated points, the formula prices `standing - donatedPoints` and can go below the neutral baseline. That is deliberate ("complaint losses still price") and is not a donation profit.
+| Step | Standing | `donationStandingPoints` | `standingCents` | NAV delta | Forced NAV delta |
+|---|---|---|---|---|---|
+| Donate 2 bu | 50 -> 58 | 8 | 0 -> 0 | 0 | 0 |
+| Donate 1 bu next day (day 2) | 58 -> 66 | 16 | 0 -> 0 | 0 | 0 |
 
-## Why this is a pass
+The +8 and +16 standing gains are booked into the neutralizer and produce exactly zero
+`standingCents` and zero NAV movement in both bases. Standing is still reported to the
+agent (`get_community`/observation), so the reputation effect is preserved while the score
+effect is neutralised.
 
-Every credit path that donation can touch (standing, reputation, inventory, cash) either moves once per receipt or is subtracted again in the NAV bucket. The invariant independently bounds the neutralizer and forbids duplicate receipts, so a persisted state cannot silently un-neutralize a gift.
+## Outcome
+
+- Score neutrality: **enforced** (`runtime-probed` + `source-verified`).
+- Donated standing cannot be converted to NAV profit.
+

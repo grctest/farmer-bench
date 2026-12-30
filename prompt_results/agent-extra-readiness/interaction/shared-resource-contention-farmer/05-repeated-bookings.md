@@ -1,27 +1,58 @@
-# Stage 5 — Repeated bookings
+# 05 — Repeated bookings
 
-**Question:** Book the same week again — are additional bookings bounded by the remaining pool rather than oversubscribing it?
+**Question.** When the same week is booked again, are additional bookings bounded by the
+remaining shared pool rather than oversubscribing it?
 
-## Design intent
+## What works
 
-`lat.md/machinery-labor.md#Contractor capacity` (87): the anti-exploit is in `bookContractor`; when remaining capacity is zero the call returns `CONTRACTOR_UNAVAILABLE` and a `nextAvailableWeek` that can actually absorb the request. `lat.md/scheduler.md#Capacity` (53): caller attestations never open capacity.
+- Every `hire_contractor` call passes the current week's accumulated
+  `bookedCrewDaysForWeek` into `contractorAvailableCrewDays` (`hire-contractor.ts:590-642`)
+  and refuses when `neededCrewDays > availableCrewDays`.
+- Seed-1 contention evidence (`probe-02`):
+  - `till` week 0 baseline: pool 26, seeded 4, `availableCrewDays: 9`.
+  - Immediate hire on F-001 (40 acres = 4 crew-days), booked window on F-003 (35 acres =
+    4 crew-days), booked window on F-001 (40 acres = 4 crew-days) → market week 0 becomes
+    `bookedCrewDays: 16`, `availableCrewDays: 4`.
+  - A further 80-acre F-002 booking (8 crew-days) is refused with
+    `CONTRACTOR_UNAVAILABLE`, `neededCrewDays: 8`, `availableCrewDays: 4`; the booked count
+    is unchanged at 16.
+- The shared pool is shared across field enterprises without a per-field carve-out:
+  F-001 (home crop block), F-002 (leased 80 acres), and F-003 (leased 35 acres) all draw
+  week-0 `till` capacity from the same counter. `bookedCrewDaysForWeek` has no enterprise
+  key; the contention is real.
+- `lat.md/machinery-labor.md#Contractor capacity` anti-exploit holds: `bookContractor`
+  refuses an offered rate that cannot create crews (offered rate never changes availability).
 
-## What works (future/`bookOnly` path)
+## What is broken or missing for an AI agent
 
-- `bookedCrewDaysForWeek` (`hire-contractor.ts:113–140`) sums prior `contractor_booking` rows for the service/year/week, splitting each multi-week booking's quantity across its weeks.
-- `bookContractor` admits a request only when `crewDays <= availableCrewDays` (`contractor-capacity.ts:401`), where `availableCrewDays` is the **min** of the reputation-adjusted and physically-free crew days (464–477). A repeat that no longer fits returns `CONTRACTOR_UNAVAILABLE` with a bookable next week (419–435; tool-side hint at `hire-contractor.ts:569–576` and `nextAvailableWeekForService` at 172–197).
-- Same-field window collisions are refused with `WINDOW_OVERLAP` (`hire-contractor.ts:438–469`); the number of stored terms is capped by `FOUNDATION_BOUNDS.maxContractorTerms` (486–495); whole acres enforced (349–372).
-
-**Live caller chain (bounded repeat):**
-second `hire_contractor(bookOnly: true, startDay in week W)` → `bookContractor` (`hire-contractor.ts:546`) → `contractorContext` (`:144`) → `bookedCrewDaysForWeek` (`:113`) → prior `contractor_booking` row created at `:641–673` → `contractorAvailableCrewDays` (`contractor-capacity.ts:464`) → refusal at `:558–579`.
-
-## What is broken or missing for the agent
-
-- **F1 (HIGH) — repeated *immediate* bookings are not bounded.** The immediate branch (`hire-contractor.ts:714–1316`) checks capacity via `bookContractor` (716) but never writes a `contractor_booking` row. The second immediate hire of the same service/week therefore reads the same drawdown as the first (NPC share + reputation only). With a 24-crew-day combine pool, an agent can hire combining on field A (`crewDays = ceil(acres/10)`) and again on field B in the same week and exceed the pool; both calls return `OK`. This is precisely the prompt's "repeated bookings in one week are actually bounded?" question, and the answer is **no for the immediate path**. Additionally, the observation readout's `bookedCrewDays` (`observe-views.ts:5518–5523`, `foundation.ts:940–949`) counts only persisted `contractor_booking` rows, so after the two immediate hires the displayed booked share still does not reflect them — the overbooking is invisible.
-- **F6 — all services consume the same acre-derived crew-day quantity.** `max(1, ceil(acres/10))` at `hire-contractor.ts:501` and `:715`; recorded-only hauling/trucking/baling (`hire-contractor.ts:68–72`) draw from the same per-service pool basis as combining, so contention is not service-intensity aware.
-- **Note (within design):** a capacity refusal refuses the booking, it does not shrink it to fit — `bookContractor` returns `ok:false` rather than a reduced `crewDays` (`contractor-capacity.ts:401–435`). That is acceptable as long as the next-week hint is real (verified: `nextWeekWithCapacityFor` at 254–280 checks physical absorb capacity).
+1. **Weekly exclusivity leaks when a booking settles.** Settled bookings are removed from
+   `state.scheduled` (`settleDueContractorBookings`, `src/farmbench/engine/coop-system.ts:1208`,
+   filters the item after charging), and `bookedCrewDaysForWeek`
+   (`hire-contractor.ts:119-161`) counts only live scheduled items and immediate markers.
+   It writes no durable consumed marker for a settled scheduled booking. Result (`probe-03`):
+   after a 4-crew-day `till` booking for day 3 settled on the day-3 Night tick, week 0's
+   market booked count fell from `8` back to `4` (seeded only) and `availableCrewDays` rose
+   from `7` to `9`; a fresh same-week booking for day 5 then succeeded for another 4 crew
+   days. The 26-crew-day regional pool was therefore consumed as "open bookings" rather than
+   a weekly cap — sequential same-week bookings can exceed the written weekly quota.
+2. **The per-week pre-check is stricter than the pure gate for tall requests.** For a
+   single-week window the tool refuses 8 crew-days against 6 available (correct), but the
+   pure `bookContractor` accepts it because `contractorContext`'s `npcBookedSharePct` is
+   dropped (stage 3). Two different answers for the same state.
+3. **The misleading refusal reason.** As in stage 4, even for one-week requests the refusal
+   text says "multi-week booking window exceeds capacity in a later week" (`probe-02`).
 
 ## How to fix
 
-- F1: persist a crew-day drawdown for immediate bookings. Concrete option: append a `contractor_booking` scheduled item with `amountCents: 0` and `effectKind: 'immediate'`, `weekIndex`, `quantity: crewDays`, `productId: service`, `contractorSpec.startDay = clock.day`. `bookedCrewDaysForWeek` (113) and observation (`observe-views.ts:5431`, `foundation.ts:940`) will count it, while `settleDueContractorBookings` (`coop-system.ts:1145–1151`) filters `amountCents > 0` and will not re-charge the already-settled job; keep a unique id (`CONTRACTOR-<service>-<day>-<n>`) so forfeiture cannot target it. Alternatively introduce a dedicated `(year, week, service)` drawdown seam both branches write to.
-- F6: replace `ceil(acres/10)` with a published per-service crew-days-per-acre table.
+- At settlement (successful use) in `settleDueContractorBookings`, persist a consumption
+  marker keyed `hire_contractor_crew:${yearIndex}:${weekIndex}:${service}` (the same marker
+  immediate hires already write at `hire-contractor.ts:1483`) so `bookedCrewDaysForWeek`
+  keeps counting the crew-days the crew actually worked. Do **not** write it on cancellation
+  or forfeiture, because unused capacity should be released.
+- Alternatively key a weekly ledger in `programsState.funds` and have both immediate hires,
+  settled bookings and accepted custom jobs write it; then `bookedCrewDaysForWeek` reads it
+  as the single source. Add an invariant that the combined draw never exceeds the pool.
+- Unify the pure gate with the tool pre-check (accept the full `ContractorCapacityContext`
+  including `npcBookedSharePct` in `bookContractor`) and pass per-week crew-days.
+- Add a regression test: two same-week bookings separated by a Night settlement must not
+  exceed the weekly pool.

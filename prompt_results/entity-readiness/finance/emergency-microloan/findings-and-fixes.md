@@ -1,176 +1,152 @@
-# Findings and fixes — emergency microloan
+# Findings and fixes
 
-Re-derived from current `src/` on 2026-12-18. All findings are **source-verified**; no
-runtime probe was run. Severity counts: Critical 0 · High 1 · Medium 0 · Low 3.
+Re-derived from current source on 2026-12-29 for `prompts/plan-prompt/finance-10-emergency-microloan.md`.
 
----
+Evidence classes are marked per finding. All findings below are **source-verified**; none was runtime-probed. Severity follows the effect on the instrument's published terms and the agent's operational loop.
 
-## EM-REFI — High — `refinance_loan` converts a micro draw into a next-year, dual-accrual loan [source-verified]
+## Summary
 
-**Where.** `src/farmbench/tools/registry/finance.ts#refinance_loan` (order 22, lookup at
-`:748-779`, replacement build at `:798-805`, post at `:829-845`); constants
-`src/farmbench/engine/lender.ts#REFINANCE_FEE_PCT = 0.01` and
-`#REFINANCE_RATE_STEP_UP_BPS = 100`; prefix authority
-`src/farmbench/engine/credit.ts#EMERGENCY_MICRO_LOAN_PREFIX`.
+| ID | Severity | Finding | Primary source |
+|---|---|---|---|
+| EM-05 | High | `refinance_loan` converts an emergency micro-loan into a one-year loan and breaks its 10-day period schedule | `src/farmbench/tools/registry/finance.ts` (`refinance_loan`), `src/farmbench/engine/credit.ts#emergencyMicroLoanNextChargeDay` |
+| EM-06 | Medium | First 8% period charge is avoidable by repaying before the due-day Night | `src/farmbench/engine/finance.ts#accrueEmergencyMicroInterest` |
+| EM-07 | Medium | Loan row stores `annualInterestBps: 0`; accrued-liability paths understate the pending period charge | `src/farmbench/engine/finance.ts#requestEmergencyMicro`, `src/farmbench/engine/scoring.ts#accruedLiabilitiesCents` |
+| EM-08 | Medium | `creditRatePct('emergency_micro')` returns 2.92 instead of 292, so what-if rate reads are 100x low | `src/farmbench/engine/credit.ts#creditRatePct` |
+| EM-09 | Medium | After `loan_default`, the dispatcher blocks the disclosed `repay_term_loan` recovery path | `src/farmbench/runner/dispatcher.ts` (`invokeTool`), `src/farmbench/runner/invoke-guards.ts#isTerminatedCallBlocked` |
+| EM-10 | Low | Emergency terms are hidden from observation on a solvent, loan-free farm | `src/farmbench/engine/credit.ts#emergencyMicroCreditObservation` |
+| EM-11 | Low | Loan default is recorded with the reputation message "forward contract defaulted" | `src/farmbench/engine/reputation.ts#recordDefaultReputation` |
+| EM-12 | Low | Draw response duplicates the per-period rounding expression instead of using the helper | `src/farmbench/tools/registry/finance.ts` (`request_emergency_micro`) |
 
-**Why.** The handler refuses only defaulted and already-refinanced loans; it does not
-refuse a micro draw. The replacement id `${loan.id}-refi-${sequence}` still starts with
-`EMERG-MICRO-`, so it is classified as an emergency micro loan by
-`credit.ts#openEmergencyMicroLoan`, `#emergencyMicroCreditObservation`,
-`accrueEmergencyMicroInterest`, `observe-alerts.ts:695` and `compliance-night.ts:181`.
-But the replacement is built with `annualInterestBps = 0 + 100`, no `principalCents`
-and no `microInterestChargedThroughDay`, and `dueYearIndex = loan.dueYearIndex + 1`:
+## Detailed findings
 
-- `finance.ts#accrueTermLoanInterest` now charges daily interest on 100 bps to the same
-  row that `finance.ts#accrueEmergencyMicroInterest` treats as a flat 8%/10-day
-  instrument (its charge-day fallback lands on the new due day) — two accrual
-  authorities on one loan, neither matching the published terms.
-- Maturity moves to the next crop year, past the 365-day horizon, so `serviceDueTermLoans`
-  cannot settle it in the run while its balance still counts in NAV debt
-  (`scoring.ts#computeNav:829-834`). An agent can therefore dodge the due-day default
-  consequence for a 1% fee, breaking the "single solvency effect" contract.
+<a id="em-05"></a>
+### EM-05 — High — Refinancing an emergency micro-loan converts it into a year-long low-rate loan
 
-**Exact fix.** In `src/farmbench/tools/registry/finance.ts#refinance_loan`, immediately
-after the loan lookup (near `:749-751`), refuse micro loans:
+**Evidence (source-verified):** The `refinance_loan` handler accepts any id found in `state.finance.termLoans` (`src/farmbench/tools/registry/finance.ts`, first `find` in the `refinance_loan` entry, around lines 811–817) and has no `EMERG-MICRO-` check. The replacement id is `${loan.id}-refi-${sequence}`, which still starts with `EMERG-MICRO-`; the replacement loses `microInterestChargedThroughDay` and `principalCents`, gets `dueYearIndex = loan.dueYearIndex + 1`, and `annualInterestBps = loan.annualInterestBps + REFINANCE_RATE_STEP_UP_BPS` (100 bps).
 
-```ts
-if (loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)) {
-  return { state, code: 'PRECONDITION_FAILED', data: {
-    code: 'PRECONDITION_FAILED', loanId,
-    reason: 'EMERGENCY_MICRO_NOT_REFINANCEABLE',
-    enablingTool: 'repay_term_loan',
-  }};
-}
-```
+**Consequence (source-derived arithmetic):** `accrueEmergencyMicroInterest` still selects the replacement (prefix match), but its fallback `chargedThrough` is `dueYearIndex * 365 + dueDay - 10`; with no `microInterestChargedThroughDay` the charge is deferred to the year-long deadline instead of firing every 10 days. Meanwhile `accrueTermLoanInterest` charges the 100 bps annual rate daily. A draw on day 1 followed by a day-1 refinance therefore costs about 1% annual interest plus a boundary charge, not the advertised 8% per 10 days (about 292% a year). It also keeps `openEmergencyMicroLoan` blocked for a year.
 
-Import `EMERGENCY_MICRO_LOAN_PREFIX` from `engine/credit.ts` (the single id authority).
-If product design instead intends refinance to be legal, the alternative is to mint the
-replacement under a neutral prefix (e.g. `TERM-REFI-`) and stamp `principalCents`,
-`microInterestChargedThroughDay` and the published rate fields, so the micro accrual
-authority stops applying; refusal is preferred because it preserves one instrument,
-one rate and one due-day consequence.
+**Exact fix:**
+- In `src/farmbench/tools/registry/finance.ts` (`refinance_loan`), refuse an emergency micro-loan before constructing the replacement:
+  - if `loan.id.startsWith(EMERGENCY_MICRO_LOAN_PREFIX)` return `code: 'VALIDATION_ERROR'` with `{ loanId, reason: 'EMERGENCY_MICRO_NOT_REFINANCEABLE', enablingTool: 'repay_term_loan' }` (or register a dedicated code).
+- Alternatively, if refinancing is intended, create a replacement with a non-micro prefix (`CREDIT-REFI-...`), carry the annual equivalent correctly, and exclude it from `accrueTermLoanInterest`; the first option is simpler and matches the short-term instrument's design.
 
-**Positive regression.** Draw `EMERG-MICRO-1-40-1`, then call `refinance_loan` with that
-id in phase M/A/E: response `PRECONDITION_FAILED`, `reason:
-'EMERGENCY_MICRO_NOT_REFINANCEABLE'`, `enablingTool: 'repay_term_loan'`, no ledger post,
-loan unchanged, original due day still `50`.
+**Regression scenarios:**
+- **Positive:** refinance an ordinary equipment term loan — request still succeeds, replacement id has the `-refi-` shape and is due one year later.
+- **Negative:** attempt `refinance_loan` on an open `EMERG-MICRO-` loan — returns the refusal, `state` is unchanged, and the 10-day loan balance/due date remain intact.
 
-**Negative regression.** A non-micro term loan (e.g. `TERM-...`) still refinances once:
-balance `B` → `B + round(0.01·B)`, `annualInterestBps = prior + 100`, due year +1, and
-a second refinance of the replacement returns `ALREADY_REFINANCED`.
+<a id="em-06"></a>
+### EM-06 — Medium — The first 8% period charge is avoidable by repaying before the due-day Night
 
----
+**Evidence (source-verified):** `accrueEmergencyMicroInterest` only charges when `absoluteDay >= chargedThrough + 10` (`src/farmbench/engine/finance.ts` lines 640–650). `requestEmergencyMicro` sets `microInterestChargedThroughDay` to the draw day and `dueDay = clock.day + 10` (same file, lines 811, 846). Therefore the first charge posts on the due-day Night. `repayTermLoan` charges no period fee and clears the balance for exactly `balanceCents` (line 901 onward). An agent that calls `repay_term_loan` on any day in the first ten days — including the due day before the Night — pays 100% of principal and no 8% charge. The 8% is collected only if the borrower lets the Night service the loan.
 
-## EM-COMPOUND — Low — the "flat" charge base is the balance, not the drawn principal [source-verified]
+**Consequence:** The advertised period charge is not actually realized on the instrument's normal one-period life; a rational agent can use the emergency facility interest-free for up to ten days. This weakens the "flat 8% per 10 days" economics and the distress cost that justifies the cap.
 
-**Where.** `src/farmbench/engine/finance.ts#accrueEmergencyMicroInterest:601`
-(`emergencyMicroLoanInterestCents(loan.balanceCents, 1)`) versus the disclosure
-`src/farmbench/tools/registry/finance.ts:615-617`
-(`interestChargedPerPeriodCents = drawn.drawnCents * EMERGENCY_MICRO_PERIOD_PCT`) and
-`credit.ts#emergencyMicroLoanInterestCents:487-498` whose argument is named
-`principalCents`.
+**Exact fix (choose one; prefer 1):**
+1. In `src/farmbench/engine/finance.ts#requestEmergencyMicro`, capitalize the first period charge at issuance: set `balanceCents: drawnCents + emergencyMicroLoanInterestCents(drawnCents, 1)`, `principalCents: drawnCents`, and keep `microInterestChargedThroughDay` at the draw day so the next charge is day + 10. (The cap still binds on `drawnCents`; the loan owes principal + 8% immediately, matching the published rate.)
+2. Or in `src/farmbench/engine/finance.ts#repayTermLoan`, when closing an `EMERG-MICRO-` loan before its first period boundary, collect one period charge based on `microInterestChargedThroughDay`.
 
-**Why.** `balanceCents` includes capitalized prior charges, so a second period would
-charge 8% on principal-plus-interest while the published per-period figure and the
-simple 292%/yr annual equivalent assume the drawn principal. Source arithmetic shows
-the first (and normally only) charge lands on the due day, where `serviceDueTermLoans`
-repays or defaults the loan, so compounding is **latent** in the standard flow — one
-missing guard away, not an observed overcharge. The prior report ranked this Medium;
-this re-run ranks it Low for that reason.
+**Regression scenarios:**
+- **Positive:** draw 100,000c on day 1 and repay on day 9 — repayment requires 108,000c; the ledger receives `term_loan` 108,000 / `cash` 108,000; the draw response's `interestChargedPerPeriodCents` matches the charge.
+- **Negative:** an ordinary equipment loan (not `EMERG-MICRO-`) is unaffected; repaying at day 1 remains principal-only for that product.
 
-**Exact fix.** In `src/farmbench/engine/finance.ts#accrueEmergencyMicroInterest`, charge
-the principal base: `emergencyMicroLoanInterestCents(loan.principalCents ??
-loan.balanceCents, 1)`, leaving the result capitalized into `balanceCents`. Keep
-`accrueEmergencyMicroInterest` as the sole authority. If product design intends
-compounding instead, change the disclosure to publish a compounded effective rate and
-`set interestChargedPerPeriodCents` from the current balance; do not leave the two
-surfaces disagreeing.
+<a id="em-07"></a>
+### EM-07 — Medium — `annualInterestBps` is 0 on the micro row and accrued-liability reads understate the pending charge
 
-**Positive regression.** With a 100,000c principal kept open across two charge days,
-each charge is 8,000c and balance after two charges is 116,000c.
+**Evidence (source-verified):** `requestEmergencyMicro` calls `issueTermLoan` with `annualInterestBps: 0` (`src/farmbench/engine/finance.ts` line 844). `accruedLiabilitiesCents` sums `round(loan.balanceCents * loan.annualInterestBps / 10_000)` (`src/farmbench/engine/scoring.ts` lines 1737–1743), so an open micro-loan contributes 0 accrued liability. `get_credit_status` and `get_lender_status` also publish `termLoans[].annualInterestBps` directly (`src/farmbench/tools/registry/finance.ts` lines 1534 and 1823), so the disclosure says 0% even though the published annual equivalent is 29,200 bps.
 
-**Negative regression.** A capitalized charge never becomes the base of a further
-charge; `accruedChargeCents = balanceCents - principalCents` in the observation equals
-the sum of the published per-period amounts.
+**Consequence:** The row is intentionally 0 to stop `accrueTermLoanInterest` from adding a daily 292% accrual on top of the flat period charge. But as a side effect every reader that trusts `annualInterestBps` under-reports interest at the loan row and in accrued liabilities (terminal settlement subtracts `accruedLiabilitiesCents`). The draw handler already notes `annualInterestBpsPosted: 0`; this is the known remaining caveat.
 
----
+**Exact fix:**
+- Keep the micro loan out of the daily accrual explicitly: in `src/farmbench/engine/finance.ts#accrueTermLoanInterest`, skip loans whose id starts with `EMERGENCY_MICRO_LOAN_PREFIX` (query the predicate rather than relying on a zero rate).
+- In `src/farmbench/engine/scoring.ts#accruedLiabilitiesCents`, for `EMERG-MICRO-` loans add `emergencyMicroLoanInterestCents(loan.balanceCents, 1)` while `absDay < chargedThrough + 10`, otherwise 0 (use `emergencyMicroLoanNextChargeDay`).
+- In `requestEmergencyMicro`, set `annualInterestBps: EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS` for disclosure, and update `get_credit_status`/`get_lender_status` to publish the micro-specific `periodRatePct`/`periodDays` alongside (or instead of) the annual field. Do not change the published 8% rate itself.
 
-## EM-BPS — Low — loan row and `get_credit_status` publish `annualInterestBps: 0` [source-verified]
+**Regression scenarios:**
+- **Positive:** draw 100,000c on day 1 — NAV breakdown's `accruedLiabilitiesCents` includes the pending 8,000c period charge, and `get_credit_status.termLoans[0].annualInterestBps` is 29,200.
+- **Negative:** a second Night inside the same 10-day period does not add a second accrual; the ledger remains balanced (term_loan ledger equals loan balances).
 
-**Where.** `src/farmbench/engine/finance.ts#requestEmergencyMicro:797`
-(`annualInterestBps: 0` in the `TermLoanState`) and
-`src/farmbench/tools/registry/finance.ts#get_credit_status:1462-1468` (publishes
-`annualInterestBps: loan.annualInterestBps` verbatim). The true rate is published only
-in the draw response (`finance.ts:612-614`) and the `emergencyLoan` observation
-(`credit.ts#emergencyMicroCreditObservation:240-244`).
+<a id="em-08"></a>
+### EM-08 — Medium — `creditRatePct('emergency_micro')` is 100x too low
 
-**Why.** A reader of the term-loan row can conclude the micro loan is interest-free
-even though the flat charge is ~292%/yr equivalent. The same surface reports
-`creditRateBps(product)` elsewhere, so the two disclosures disagree.
+**Evidence (source-verified):** `creditRatePct` returns `EMERGENCY_MICRO_PERIOD_PCT * 36.5` (`src/farmbench/engine/credit.ts` lines 382–384), i.e. `2.92`, in a function whose other branches return percentages. The published annual equivalent is `EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT = Math.round(0.08 * 36.5 * 100) = 292` (lines 135–146). `creditRateBps` multiplies `creditRatePct` by 100 (`src/farmbench/engine/credit.ts` lines 910–916), so a what-if read returns `292 bps` instead of `29,200 bps`.
 
-**Exact fix.** Add a distinct display-only field on `TermLoanState`
-(`src/farmbench/engine/state/finance-state.ts#TermLoanState`), e.g.
-`publishedAnnualEquivalentBps?: number`, stamp it in `finance.ts#requestEmergencyMicro`
-with `EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS`, and publish it beside
-`annualInterestBps` in `#get_credit_status`. Do **not** overwrite `annualInterestBps`
-with 29,200: `finance.ts#accrueTermLoanInterest` charges that field daily and would
-double-charge the flat period accrual.
+**Reachability:** `get_credit_status` (what-if with `product: 'emergency_micro'`) and `get_lender_status` what-if use `creditRateBps`. The direct micro draw does not use this helper (it uses the period rate), so the draw itself is unaffected; the disclosure is inconsistent.
 
-**Positive regression.** `get_credit_status.termLoans` row for `EMERG-MICRO-...` shows
-`annualInterestBps: 0` plus `publishedAnnualEquivalentBps: 29200`, and the observation
-shows `annualEquivalentPct: 292`.
+**Exact fix:** In `src/farmbench/engine/credit.ts#creditRatePct`, return `EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT` for `emergency_micro` (or make `creditRateBps` special-case the micro product and return `EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS` directly). Do not change the provisional 8% level.
 
-**Negative regression.** The Night charge remains exactly one 8% period charge on the
-due day; `accrueTermLoanInterest` still charges 0 on the micro row.
+**Regression scenarios:**
+- **Positive:** `get_credit_status({ whatIf: true, product: 'emergency_micro' })` reports `rateBps: 29200`, matching `EMERGENCY_MICRO_ANNUAL_EQUIVALENT_BPS` and the draw response's `annualEquivalentBps`.
+- **Negative:** what-if rates for operating line, equipment and government direct remain unchanged.
 
----
+<a id="em-09"></a>
+### EM-09 — Medium — The disclosed repayment tool is blocked after a missed deadline
 
-## EM-RATE — Low — the 8%/10-day rate is provisional [source-verified]
+**Evidence (source-verified):** When a due loan cannot be serviced, `serviceDueTermLoans` sets `state.finance.defaultedLoanId` (`src/farmbench/engine/finance.ts` lines 717–742), and `bankruptcyReason` returns `'loan_default'` (`src/farmbench/engine/scoring.ts` lines 1910–1913). `invokeTool` then rejects any call for which `isTerminatedCallBlocked(tool)` is true with `code: 'BANKRUPT'` (`src/farmbench/runner/dispatcher.ts` lines 1325–1335; `src/farmbench/runner/invoke-guards.ts` lines 17–24). `repay_term_loan` has no `readOnly` flag and its name does not start with `get_`, so it is blocked. At the engine level, `repayTermLoan` *does* clear `defaultedLoanId` when it closes the loan (`src/farmbench/engine/finance.ts` lines 927–997), but the public agent can no longer reach it. The `defaultReceipt.enablingTool` is `get_insolvency_status` (a read), and the pre-default remindernames `repay_term_loan`.
 
-**Where.** `src/farmbench/engine/credit.ts#EMERGENCY_MICRO_PERIOD_PCT = 0.08`,
-`#EMERGENCY_MICRO_PERIOD_DAYS = 10`, `#EMERGENCY_MICRO_ANNUAL_EQUIVALENT_PCT/BPS`;
-`tools/registry/finance.ts:534-535` tool description ("about 292% a year").
+**Consequence:** The "observable and recoverable" gate is only satisfied before the default. After the missed deadline, the instrument goes straight to a terminal bankruptcy in which the farm cannot repay and continue. This is consistent with the generic loan-default terminal contract, but it breaks the microloan loop's recoverability promise and makes the reminder's enabling tool stale after the fact.
 
-**Why.** The rate is a published constant with no calibration source in scope and is
-punitive by design. Source inspection can prove the arithmetic (8% × 36.5 = 292%/yr
-simple equivalent) but cannot establish that the price is economically sound or that a
-365-day agent can profitably use the instrument. Per the prompt's scope guardrail this
-is reported, not adjusted.
+**Exact fix (choose one and record it):**
+- **Prefer:** allow `repay_term_loan` (and only that tool) to run against a `loan_default` session when the defaulted loan is an `EMERG-MICRO-` loan and `cashCents >= balanceCents`; add it to the `isTerminatedCallBlocked` exemption in `src/farmbench/runner/invoke-guards.ts` or add a dispatcher check keyed by `terminalReason === 'loan_default'`. If the repayment is `OK` and clears the default, return a notice that the default is cured.
+- Or add a short cure window (e.g., one day) in `serviceDueTermLoans` between the missed deadline and the bankruptcy flip, during which `repay_term_loan` remains callable.
+- If the terminal default is intentional, update the reminder/default-receipt wording so it does not point at an unusable `repay_term_loan` after default.
 
-**Exact fix.** Governance/documentation only: attach a provenance marker to the
-published terms (e.g. `rateProvenance: 'provisional'` on
-`credit.ts#EmergencyMicroCreditObservation` and in the draw response) and calibrate
-against a citable short-term-credit source before treating the rate as settled. No
-source rate change is made by this audit.
+**Regression scenarios:**
+- **Positive:** miss a micro due date with cash equal to the balance; `get_insolvency_status` reports `loan_default`; calling `repay_term_loan` then returns `OK`, clears the default, and `bankruptcyReason` returns `null`.
+- **Negative:** after `loan_default`, unrelated mutations (e.g., `plant_field`) remain rejected with `BANKRUPT`, keeping the terminal contract for non-cure tools.
 
-**Positive regression.** Observation and draw response both carry
-`rateProvenance: 'provisional'` and the same 292% simple annual equivalent.
+<a id="em-10"></a>
+### EM-10 — Low — Emergency terms are not visible to a solvent, loan-free farm
 
-**Negative regression.** Charge math still uses `EMERGENCY_MICRO_PERIOD_PCT` exactly
-once per 10-day period; no runtime rate change.
+**Evidence (source-verified):** `emergencyMicroCreditObservation` returns `undefined` when `distressReason === null && loans.length === 0` (`src/farmbench/engine/credit.ts` lines 220–226). `buildObservation` therefore omits `finance.emergencyLoan` on a healthy farm. `get_credit_status` publishes only a single authoritative product (equipment/government), not the micro terms, and the terms otherwise appear only in the tool description.
 
----
+**Consequence:** An agent planning the season must rely on the tool description or already be in distress to learn the cap, rate, period and deadline. The "observable" gate is satisfied after draw, not beforehand.
 
-## Resolved since prior audit
+**Exact fix:** Add a small, read-only `emergencyMicroTerms` block to `get_credit_status` (capCents, periodRatePct, periodDays, annualEquivalentBps, distressGating: true) without altering the default observation shape (which is hash-sensitive). Keep `emergencyMicroCreditObservation` as-is.
 
-Cross-checked against today's `src/` (and the prior report kept only as a historical
-lead). These are **not** re-reported as open:
+**Regression scenarios:**
+- **Positive:** a healthy farm calling `get_credit_status` sees the emergency terms without changing state.
+- **Negative:** the default observation/hash for an unrelated run is unchanged (no new observation field on solvent, loan-free farms).
 
-| ID | Resolution in current source |
-|---|---|
-| EM-01 (prompt notes) | Distress gate and `NOT_ELIGIBLE` / `get_insolvency_status` — `tools/registry/finance.ts:584-596`, `credit.ts#emergencyMicroDistressReason:268-286` |
-| EM-02 (prompt notes) | Published `periodRatePct`, `periodDays`, `annualEquivalentPct`/`Bps`, `interestChargedPerPeriodCents` — `tools/registry/finance.ts:609-617`, `credit.ts#emergencyMicroCreditObservation:239-244` |
-| EM-04 (prompt notes) | Persisted sequence and no reuse of repaid ids — `finance.ts#requestEmergencyMicro:769-786`, `#termLoanRepaidKey:832-834` |
-| Prior EM-D | Re-derived: the balance is the charge base (source-confirmed), but compounding is latent because servicing removes/defaults on the due day; re-ranked Low as EM-COMPOUND |
-| Prior EM-A | Re-derived and retained as EM-BPS with the exact two-surface fix |
+<a id="em-11"></a>
+### EM-11 — Low — Loan default is logged as a forward-contract default
 
-The prompt does not specify an EM-03; current source shows no corresponding open defect
-for this instrument (the closest candidate, a late-season cross-year draw, is disclosed
-through `crossesYearBoundary` and the `MICRO_LOAN_CROSS_YEAR` notice).
+**Evidence (source-verified):** `serviceDueTermLoans` calls `recordLoanDefaultConsequences` → `recordDefaultReputation`, whose description string is `'forward contract defaulted'` (`src/farmbench/engine/reputation.ts` lines 262–274). The effect (25 or 30-point lender reputation hit) is correct, but the reason is wrong for a loan.
 
-## Not reported as findings
+**Exact fix:** Add an optional `reason` parameter to `recordDefaultReputation` (default `'forward contract defaulted'`), and pass `'loan defaulted'` from `recordLoanDefaultConsequences` in `src/farmbench/engine/credit.ts` (or add a thin `recordLoanDefaultReputation` wrapper).
 
-- `src/_astro/src/game/finance-plan.ts#EMERGENCY_MICRO_LOAN_PREFIX` duplicates the prefix
-  for display only; it has no posting caller and is a drift risk, not an engine authority.
-- A draw after day 355 matures past the run horizon; it is disclosed by
-  `finance.ts:803-820`, so it is a caveat, not a silent defect.
+**Regression scenarios:**
+- **Positive:** a missed micro deadline produces a reputation record with the loan-default reason.
+- **Negative:** existing forward-contract default callers still record their original reason.
+
+<a id="em-12"></a>
+### EM-12 — Low — Draw response duplicates the period-charge rounding
+
+**Evidence (source-verified):** the `request_emergency_micro` handler computes `interestChargedPerPeriodCents: Math.round(drawn.drawnCents * EMERGENCY_MICRO_PERIOD_PCT)` (`src/farmbench/tools/registry/finance.ts` lines 675–678), while the engine accrual uses `emergencyMicroLoanInterestCents(balanceCents, 1)` (`src/farmbench/engine/finance.ts` line 648). These agree today, but the response is not produced by the single authority.
+
+**Exact fix:** In `src/farmbench/tools/registry/finance.ts`, import and call `emergencyMicroLoanInterestCents(drawn.drawnCents, 1)` for `interestChargedPerPeriodCents`.
+
+**Regression scenarios:**
+- **Positive:** the draw response's per-period cents equals the amount posted by the first Night accrual for the same principal.
+- **Negative:** rounding behavior for odd principals remains identical to the engine helper.
+
+## Resolved historical findings
+
+These earlier audit IDs were re-checked against the current tree and are **resolved** (historical IDs; status source-verified on 2026-12-29).
+
+- **EM-01 (resolved):** the draw handler now calls `emergencyMicroDistressReason` and returns `NOT_ELIGIBLE` with `enablingTool: 'get_insolvency_status'` for a solvent farm (`src/farmbench/tools/registry/finance.ts` lines 644–657).
+- **EM-02 (resolved):** the draw response publishes `periodRatePct`, `periodDays`, `annualEquivalentPct`/`annualEquivalentBps`, and `interestChargedPerPeriodCents` (`src/farmbench/tools/registry/finance.ts` lines 663–679).
+- **EM-04 (resolved):** the draw id includes a persisted sequence and refuses ids of repaid loans (`src/farmbench/engine/finance.ts` lines 816–837).
+
+## Verified as correct (no finding)
+
+- Cap `EMERGENCY_MICRO_LOAN_CAP_CENTS = 500_000c` is single-sourced and clamped in both the handler and engine.
+- `emergency_micro` is excluded from `REQUESTABLE_CREDIT_PRODUCTS`, so `request_credit` cannot mint a parallel microloan.
+- The 10-day flat period is enforced once per period by `microInterestChargedThroughDay`, not per tick and not from a caller rate.
+- `accrueEmergencyMicroInterest` uses only the engine rate, and the Night pass is the only caller; a defaulted loan is skipped.
+- The due date rolls across the crop-year boundary and emits a cross-year notice; the finance Night compares year and day.
+- Observation exposes balance, due day, next-charge day/amount, defaults, and the enabling read tool; alerts/notices and the payable wall include the loan.
+- Repayment posts once, clears the loan and stamps `term_loan_repaid:<id>`; a second repayment returns `ALREADY_CLOSED`.
+- Ledger `term_loan` equals the sum of term loan balances; NAV includes the micro debt in the debt bucket.
+- The stale-sequence unit test covers prevented id reuse.
+

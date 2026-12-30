@@ -1,41 +1,42 @@
-# Stage 4 - Weather and thermal conditions: good and bad
+# Stage 04 — Weather and thermal conditions: good and bad
 
-**Verdict: partially functional.** Heat does reach intake, gain and mortality, and a 3-day heat-window alert exists - but the alert's day arithmetic throws at year end, and the brooder path (stage 2) is where a warm-vs-cold comparison really lives. Findings: **BR-16 (Critical), BR-01 (High, cross-referenced)**.
+## Scope
 
-Run identity as in `README.md`; no run was executed.
+Broilers are highly heat-sensitive. Verify daily temperature and humidity reach `heatIntakeFactor` and are consumed by `advanceHerdForTick` so a hot spell cuts intake and gain and raises mortality; that good conditions are warm-but-moderated with ample water and bad conditions are a heatwave, cold brooder or ventilation failure; that `buildObservation` discloses an approaching heat window early enough to act; and that thermal stress shows up in the final carcass weight at sale rather than being cosmetic.
+
+**Stage verdict: partially functional (source-verified).** Heat cuts gain and raises mortality, but the early heat-window alert omits broilers (**F-02**) and the heat bands are not species-scaled (**F-03**).
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | pass | Weather is exogenous; no tool needed. Thermal remediation: `manage_livestock action=shelter/microclimate`, `manage_water_ops`, trough heaters. |
-| Reachable | pass | `runWx = weatherForRunDay(...)` is resolved once per livestock tick from seed, climate and day. |
-| Executed | pass | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` calls `herdDiscipline` (heat factor) and `thermalReserveForHerd` (thermal mortality/health, heat factor), both using `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`. |
-| Effective | pass | Intake slides from 32 C (`HEAT_BANDS.intakeOnsetC`) to the 0.35 floor at 38 C; humidity compounds it; airflow relieves; crowding and no water deepen it. The gain multiplier carries it, and `thermalMortality` reaches `settleMortality`. |
-| Observable | partial | `domainObservationAlerts` raises `broiler:heat_window:<herd>` when a forecast within 3 days is >= 32 C, which is early enough to act - but on days 363-365 the probe reads day 366+ and fails with a harness-classified error (BR-16). |
-| Settled | pass | Heat mortality settles through `settleMortality`; heat loss is published as `realizedLossCents` and `HERD_ATTRITION`; thermal factor is persisted on the herd (`thermalFactor`) for the next read. |
-| Repeatable | pass | Thermal effects are deterministic per seed/day and re-derived each tick. |
+| Check | Public tool/action — schema | Handler | Engine mutation / state | Observation / alert | Ledger / NAV | Exact source symbol | Evidence |
+|---|---|---|---|---|---|---|---|
+| Daily temp/humidity reach the heat factor | n/a (weather) | `dailyWeather`, `weatherForRunDay` | `DailyWeather.tMaxC`, `relativeHumidityPct` | `get_observation` weather | n/a | `src/farmbench/engine/weather.ts#dailyWeather`, `#weatherForRunDay` | source-verified |
+| Heat intake factor computed from temp + humidity | `manage_livestock action=reserves` readout | `heatIntakeFactor` | `HEAT_BANDS` 32 °C onset, 38 °C floor, humidity uplift at 55/70/80% | `get_herd_status` | n/a | `src/farmbench/engine/livestock-ration.ts#heatIntakeFactor`, `#HEAT_BANDS` | source-verified |
+| Consumed on the tick for gain | tick | `herdDiscipline` -> `heatFactorForHerd`; `advanceHerdForTick` blends `discipline.gainMultiplier` with `thermalFactor` | `effectiveDiscipline.gainMultiplier` | `HUSBANDRY_DISCIPLINE` heat notice at tMax ≥ 32 | via lower weight gain | `src/farmbench/engine/livestock-husbandry.ts#herdDiscipline`, `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | source-verified |
+| Heat increases mortality | tick | `thermalReserveForHerd` (mortality 0.02/365 at ≥35 °C, health penalty 1), `consequenceMortality = (1-thermalFactor)*HEAT_CONSEQUENCE_MORTALITY_SHARE` | `thermalMortality`, `dHealth` | `HERD_ATTRITION` realised-loss notice | mortality write-down | `src/farmbench/engine/livestock-ration.ts#thermalBandsForDay`, `src/farmbench/engine/livestock-tick.ts#thermalReserveForHerd` | source-verified |
+| Humidity compounds heat | tick | `thermalBandsForDay` humidity uplift; `heatIntakeFactor` humidity uplift | `thermalHealthPenalty += 1 / 0.6 / 0.2`; intake cut | heat notice | n/a | `thermalBandsForDay`, `heatIntakeFactor` | source-verified |
+| Panting/ventilation relief | `manage_livestock action=microclimate {airflowHours}` | `microclimateFollowup` | `herd.ventilationAirflowHours` subtracted from heat factor (up to 0.12) | readout | n/a | `heatIntakeFactor` (`airflowHours`), `registry-livestock-husbandry.ts#microclimateFollowup` | source-verified |
+| Shelter / shelterKind relief | `manage_livestock action=shelter {shelterKind}`; `create_housing` kind | `shelterFollowup`, `herdHousingSeams` | `herd.shelterKind` | `THERMAL_SHELTERED` notice | n/a | `src/farmbench/engine/livestock-ration.ts#heatFactorForHerd`, `#shelterThermalRelief` | source-verified |
+| Approaching heat window disclosed | `get_observation` | `observe-alerts.ts` `herd:heat_window` | n/a | **layer only** (1-day lookahead); feedlot 5-day | n/a | `src/farmbench/engine/observe-alerts.ts#herdObservation` (lines 2018–2080) | source-verified |
+| Thermal stress reaches the carcass weight at sale | `send_to_processing`, `process_livestock` | `meatChickenGrade` (weight/is health/FCR), `avgWeightKg` cap from gain | persisted `avgWeightKg`, `healthPct` | grade A/B/C/processing | payout difference | `src/farmbench/engine/livestock-processing.ts#meatChickenGrade`, `#livestockProductLotAmounts` | source-verified |
 
 ## Trace
 
-| Step | Exact source symbol | Evidence class | Detail |
-|---|---|---|---|
-| Tool/schema | `manage_livestock` actions `shelter`, `microclimate`; `manage_water_ops` | source-verified | `shelterKind` closed to open/windbreak/shelter/barn; airflow 0-24 h. |
-| Availability | livestock domain active. | source-verified | - |
-| Handler | `src/farmbench/tools/livestock/registry-livestock-husbandry.ts` (`shelter`/`microclimate`), `src/farmbench/engine/water-operations.ts#waterSystemStatus` for water. | source-verified | Paid changes post to repairs/cash. |
-| Engine mutation | `thermalFactor`, `realizedLossCents`, `healthPct`, `head`, `waterQuality.frozenFraction` | source-verified | `thermalLoadMultiplier = 1/thermalFactor` raises mortality while heat lowers intake. |
-| Scheduler/Night caller | livestock tick; heat notice `HERD_ATTRITION` | source-verified | `heatLossCents` is a Night-only notice. |
-| Persisted state/invariants | `thermalFactor`, `tickMortalityDebt`, `healthPct` bounds | source-verified | `assertLivestock` bounds health and reserves. |
-| Observation | `broiler:heat_window` alert; herd `welfare` and `nutrition` views | source-verified | Alert exists but BR-16 breaks it at year end. |
-| Ledger/NAV | `livestockWriteOffEntries` for heat deaths; `realizedLossCents` is a readout, not a posting | source-verified | Book value falls with head. |
+- **Exposed:** no new tool; heat is exogenous weather consumed by the tick. `manage_livestock action=microclimate` (airflowHours) and `action=shelter` are the mitigation levers; `create_housing` kind `brooder` yields `shelterKind: 'barn'`.
+- **Reachable:** levers accept validated values; heat at ≥32 °C always applies to every species via the always-on `herdDiscipline` leg (`gainMultiplier: heatFactor` even for unmanaged herds).
+- **Executed:** `heatFactorForHerd` → `heatIntakeFactor` → `discipline.gainMultiplier` and `thermalFactor`; `thermalReserveForHerd` also feeds `thermalMortality`, `thermalHealthPenalty` and `consequenceMortality`.
+- **Effective:** a hot day cuts daily gain (0.06 kg/day cap × factor), reduces `avgWeightKg` and raises Night mortality. `avgWeightKg` is what the processing grade and payout use, so the effect is real, not cosmetic.
+- **Observable and recoverable:** the tick emits `HUSBANDRY_DISCIPLINE` heat notices at tMax ≥ 32 with the factor and relief note; `get_herd_status` shows health; `manage_livestock action=microclimate` and `create_housing` can mitigate.
+- **Settled and durable:** thermal stress alters persisted head (mortality) and persisted weight; nothing is cosmetically reset.
+- **Repeatable:** the heat path is a pure function of the seeded day's weather, so any hot day repeats identically from the seed.
 
 ## Findings
 
-- **BR-16 (Critical)** - heat-window probe reads day 366+ at year end and throws a HARNESS_ERROR.
-- **BR-01 (High)** - the brooder chore's stamped temperature is treated as cold; see stage 2.
+- **F-02 (Medium):** the forward-looking `herd:heat_window` alert is emitted only for `layer` (1-day lookahead, message about egg output) and `feedlot` (5-day lookahead). Broilers share the 32 °C intake band but get no early warning; the agent must notice temperature through `get_observation` weather/`get_crop_guide` or predict it, so an approaching heat window can cost weight and lives before the agent acts.
+- **F-03 (Medium):** `HEAT_BANDS` (intake onset 32 °C, mortality onset 35 °C) and `thermalBandsForDay` are species-agnostic; `heatIntakeFactor` takes no species. Broilers share the cattle thresholds and only differ through `SPECIES_HEAT_RECOVERY_SHARE.broiler = 0.35` (shelter relief), so the model does not reflect broilers' real heat sensitivity.
+- **Note (not a finding):** `baselineHeatFactor` in `advanceHerdForTick` only applies to layers without a management seam; for broilers the heat factor already comes from `herdDiscipline`, so it is not double-counted.
 
-## Notes
+## Regression scenarios
 
-- Thermal stress reaches the final carcass weight because gain is capped by the heat-scaled discipline multiplier and `avgWeightKg` is what `meatChickenGrade` and the processor payout read - so it is not cosmetic, subject to the caveat that the `1/thermalFactor` and `* thermalFactor` legs cancel in the gain multiplier and heat therefore acts on gain chiefly through `herdDiscipline.heatFactor`.
-- Cold: wind chill below the danger band adds health penalty and mortality, mitigated by shelter/windbreak (`shelterThermalRelief`).
-- Not re-probed: actual hot-spell outcomes.
+- **Positive:** same seed with a 36 °C day -> broiler `effectiveDiscipline.gainMultiplier < 1` and the day's weight gain is lower than the same herd on a 25 °C day; `get_observation` includes the `HUSBANDRY_DISCIPLINE` heat notice.
+- **Negative:** setting `ventilationAirflowHours: 16` on the hot day raises `heatIntakeFactor` toward 1 and lowers the gain cut; a hot-day `thermals` test asserts broilers receive a `herd:heat_window` alert (fails today -> F-02 regression).

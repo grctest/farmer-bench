@@ -1,70 +1,70 @@
-# Stage 6 — Coverage cap
+# 06 — Coverage cap
 
-**Question:** push a pass past `WORK_ORDER_MASK_CELL_CAP`; does coverage return null with a logged fallback
-rather than silently claiming full cover?
+**Question:** push a pass past `WORK_ORDER_MASK_CELL_CAP`; does coverage return
+null with a logged fallback rather than silently claiming full cover?
 
-## What works (source-verified — engine path)
+## Source
 
-- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP = 100_000` (:896),
-  `#WORK_ORDER_MASK_RUN_CAP = 512` (:899), `#MAX_COVERAGE_COLS = floor(sqrt(cap))` (:905) and
-  `#WORK_ORDER_MASK_FALLBACK_NOTE` (:909). This matches `lat.md/scheduler.md#Coverage and zones` and
-  `#Coverage encoding and zone commits`.
-- `#coverageGridForOrder` (:930–978) returns `null` when `grid.cells > cap` (:976). `advanceWorkOrder`
-  (:1146–1329) then keeps acres-exact `doneAcres`, emits permille bands (`permilleBandsForProgress`), sets
-  `maskDetail = 'cell-cap'` (:1301–1304) and calls `noteMaskFallback` (:917–923) with the reason.
-  It also falls back on run-cap (:1283–1287) and unsupported resolution (:1298–1300). It never silently
-  claims a full cell mask.
-- **Live note sink:** `src/farmbench/engine/scheduler/index.ts:1119–1133` passes an `onNote` callback that
-  pushes `{ type: 'emit', code: 'WORK_ORDER_MASK_FALLBACK', message }`; `effects.ts#applyEffects` case
-  `'emit'` (:165–182) turns it into a state notice. This was added since the earlier audit's "only tests
-  passed the sink" seam.
-- **Committed test:** `tests/unit/engine/work-orders-zones.test.ts:716–763` builds a 40-acre two-zone order
-  with `cellM: 1`, asserts `coverageGridForOrder(...) === null`, a fallback note, `maskDetail ===
-  'cell-cap'`, `workOrderCoverageNote` = `{mapState:'unavailable', reason:'cell-cap', capValue:100000}`,
-  acres-exact progress and passing invariants. (Test file read statically, not run.)
+- `src/farmbench/engine/scheduler/work-orders.ts#WORK_ORDER_MASK_CELL_CAP` =
+  100,000 (line 932); `WORK_ORDER_MASK_RUN_CAP` = 512 (line 935).
+- `coverageGridForOrder` (line 966) synthesizes a square grid from `order.acres`
+  at `order.coverage.cellM` (default 10) and returns `null` once
+  `cells > WORK_ORDER_MASK_CELL_CAP`.
+- `advanceWorkOrder` (line 1182) uses the mask when `order.zones` and
+  `order.coverage` exist; when the grid is null it takes the legacy
+  `permilleBandsForProgress` path, sets `maskDetail`, and calls
+  `noteMaskFallback` → `WORK_ORDER_MASK_FALLBACK_NOTE` (line 945) through the
+  caller-supplied `onNote` sink. Progress stays acres-exact (`doneAcres`).
+- The live scheduler passes the sink
+  (`src/farmbench/engine/scheduler/index.ts:1135-1146`), turning each note into
+  a state notice: `{ type: 'emit', code: 'WORK_ORDER_MASK_FALLBACK', message }`.
+- `workOrderCoverageNote` (line 1462) converts `maskDetail` into the bounded
+  `coverageNote` the observation publishes.
 
-## What is broken / missing for an AI agent
+### Resolution and geometry notes
 
-- **The agent cannot set `cellM: 1`, so the cap is unreachable through the public surface.** The handler
-  reads `input['cellM']` in `src/farmbench/tools/registry-work-order-zones.ts#planForZoneRequest`
-  (:262–264, defaults to 10) and `registry-work-orders.ts` stamps `cellM` onto zoned orders (:1285), but:
-  - `src/farmbench/tools/input-schema-fallbacks.ts#ALL_TOOL_ARG_KEYS` (:1168–1191),
-    `#COMMON_TOOL_ARG_KEYS` (:1199+) and `#TOOL_ARG_KEYS_BY_NAME` (:297+) contain no `cellM`/`cell_m`;
-  - work-order creation tools use closed hand-written schemas via
-    `src/farmbench/tools/registry/field-work.ts#ZONE_SCOPE_PROPERTIES` (:240–278) +
-    `registry/schema-extras.ts#schemaWithExtraArgs` (:17–43, `additionalProperties: false`), and those
-    properties are `zoneId`/`zones`/`zoneAcres` only — no `cellM`;
-  - dispatch validation uses `tool.validationInputSchema ?? tool.inputSchema`
-    (`runner/tool-validation.ts:290`) and `registry.ts#VALIDATION_ARG_KEYS` (:638–649) likewise omits
-    `cellM`.
-  Therefore a native `plant_field`/`spray_field`/`harvest_field`/etc. call carrying `cellM` is rejected as
-  an unknown argument; the agent cannot reproduce the test's `cellM: 1` order.
-- **Even ignoring the cap, coverage truth is not 1 m.** `createWorkOrder` defaults `coverage.cellM = 10`
-  (`work-orders.ts:634`) and `coverageGridForOrder` synthesizes a *square* from `order.acres`
-  (:956–967), not the field's real 200×809 m geometry. For the 40-acre field that is ~402.3 m per side:
-  - at 10 m: 41×41 ≈ 1,681 cells (60× under the 100,000 cap);
-  - at 1 m (if it were reachable): 403×403 ≈ 162,409 cells (over the cap).
-  So on the benchmark's canonical farm the cap and run-cap can never fire through the agent, and coverage
-  masks never describe the same 1 m raster cells as the grid world.
-- `src/farmbench/engine/run-config.ts#coverageGeometryFromFieldEnabledFor` / polygon masking flags exist,
-  but `lat.md/spatial-internals.md#Coverage masks` states they are "not passed by any live
-  `advanceWorkOrder` caller" — confirmed: `scheduler/index.ts:1119` passes no `coverageOptions`.
+- The work-order coverage `cellM` is **not** taken from the field's 1 m grid:
+  `planForZoneRequest` (`src/farmbench/tools/registry-work-order-zones.ts:262-265`)
+  reads `cellM`/`cell_m` from the tool args and defaults to **10**. On a 40-acre
+  field the default mask is 1,681 cells (10 m), not 161,800 (1 m).
+- The mask grid is a synthetic square from `order.acres`
+  (`coverageGridForOrder`, line 1011) — not the field's real 200×809 geometry.
+  The optional field-geometry path exists (`AdvanceCoverageOptions.coverageGeometryFromFieldEnabled`,
+  line 448) but the live scheduler call passes no options, and
+  `coverageGeometryFromFieldEnabledFor`/`polygonCoverageMaskingEnabledFor`
+  (`src/farmbench/engine/run-config.ts:320,326`) have zero callers (finding F1).
 
-## How to fix
+## Runtime evidence (`--seed 1`)
 
-- Expose `cellM` (and `cell_m` alias) in `input-schema-fallbacks.ts#TOOL_ARG_KEYS_BY_NAME` for the
-  field-work/work-order creation tools and add it to `field-work.ts#ZONE_SCOPE_PROPERTIES` as a bounded
-  enum `[1,5,10]` (default 10). Then add it to `registry.ts#VALIDATION_ARG_KEYS` via the per-tool table.
-- Pass the field's real `widthM`/`lengthM` into `advanceWorkOrder` through `coverageOptions.geometry` from
-  `scheduler/index.ts` (the flag `coverageGeometryFromFieldEnabled` already exists), so work-order
-  coverage and the grid world share geometry.
-- Add a fixed-seed end-to-end assertion (operator permitting) that a zoned `cellM: 1` order on the 40-acre
-  field returns `maskDetail: 'cell-cap'` and a `WORK_ORDER_MASK_FALLBACK` notice through the dispatcher.
+From `probes/probe-03-coverage-cap.seed1.out` (F-001 = 40 ac, 200×809 m =
+161,800 cells at 1 m; zones Z-01 20 ac, Z-02 20 ac):
 
-## Evidence chain
+| Case | coverage cellM | cells at create | `maskDetail` | `coverageNote` | fallback notices |
+|---|---|---|---|---|---|
+| whole-field 1 m | 1 | `null` (161,874 > cap) | `cell-cap` | `{mapState:'unavailable', reason:'cell-cap', capValue:100000}` | 1 |
+| whole-field 5 m | 5 | 6,561 | `full` | `{mapState:'full'}` | 0 |
+| whole-field default | 10 | 1,681 | `full` | `{mapState:'full'}` | 0 |
+| one-zone 1 m (Z-01) | 1 | 81,225 | `full` | `{mapState:'full'}` | 0 |
 
-`cellM` absent from `input-schema-fallbacks.ts` + closed `field-work.ts#ZONE_SCOPE_PROPERTIES` →
-`registry-work-order-zones.ts#planForZoneRequest:262` (handler reads it) →
-`work-orders.ts#coverageGridForOrder:949/976` → `tests/.../work-orders-zones.test.ts:716` (test-only
-`cellM: 1`). **source-verified**; cap numbers arithmetic from `scenario.ts:711–712` and
-`parcels.ts#STARTING_LEASED_ACRES`.
+The whole-field 1 m order's captured notice:
+
+> `[work-orders] mask cap exceeded; falling back to permille bands: WO-001 (161874 cells over cap)`
+
+After the fallback the order kept 2 `doneRuns` (permille bands for its 2 zones)
+and acres-exact `progressPct` (72.05%). The 1 m mask path is reachable, the cap
+returns null, and the fallback is logged rather than silently claiming full
+cover.
+
+## Verdict
+
+**Pass for the cap itself, with two seam defects.**
+
+- The cap behaves exactly as documented: at 1 m over 100,000 cells coverage
+  returns null, a note fires, and progress remains acres-exact.
+- **Defect F1:** the 1 m resolution is opt-in per order (`cellM: 1` arg); the
+  default is 10 m and the mask geometry is a synthetic square, not the field
+  grid. The two run-config toggles that would bind the mask to the real field
+  geometry/polygon are dead.
+- **Defect F4:** the `cell-cap` note is labelled `mapState: 'unavailable'` even
+  though it degrades to the same permille bands as `run-cap`
+  (`mapState: 'simplified'`).

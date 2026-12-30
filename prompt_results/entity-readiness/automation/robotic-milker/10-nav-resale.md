@@ -1,46 +1,90 @@
-# Stage 10 — NAV, resale and repeatability
+# 10. NAV, resale and repeatability
 
-**Verdict: Partially functional.** Capital is valued once in a dedicated automation NAV bucket and resale is implemented, but a change in installed load from buying, servicing or wearing an asset does not re-derive the opt-in power-availability bucket, so the invariant can reject the call (RM-12).
+## Scope
 
-## NAV
+Capital and maintenance appear once in NAV and cash, are not double-counted
+with structure or power buckets, and a second season shows persisted condition,
+service due and rule binding.
 
-`src/farmbench/engine/scoring.ts#automationCapitalCents` sums, per installed asset, `round(capitalCents × clamp(conditionPct, 0, 100) / 100)`. That value becomes the `automation` raw bucket (`collectRawSums`) and is assembled into `NavBreakdown.automation` / `automationAssets`. It is separate from:
+## Stage verdict
 
-- `machinery` (resale value of `state.machinery.machines`),
-- `structures` (structures plus infrastructure and manure facility sub-buckets),
-- `cash` (`state.finance.cashCents`).
-
-`equipment` is a ledger account used for capital bookkeeping and is **not** a NAV bucket, so the 18,000,000¢ purchase cannot be double-counted with the automation bucket. Purchase: cash −18,000,000, automation +18,000,000 → NAV neutral at condition 100. Maintenance and labour upkeep: cash expense → NAV −cost. Service: cash −repair, automation +repair → NAV neutral. Sale: cash +proceeds, automation −proceeds → NAV neutral at the same condition.
-
-Forced liquidation applies the `automation: 0.6` haircut (`FORCED_LIQUIDATION_HAIRCUTS`); holding basis uses 1. The terminal-settlement insolvency view groups `automationAssets` with machinery and sensors under `equipment` recoveries.
-
-## Resale
-
-`sellAutomationAsset` (`automation-assets.ts`) prices proceeds as `round(capitalCents × condition / 100)` with no caller price, posts debit `cash` / credit `equipment`, removes the asset (and the collection when it was the last), clears generator capacity when selling an automatic-transfer generator, and calls `applyPowerAvailabilityBucket`. A condition-0 asset returns `PRECONDITION_FAILED` (proceeds 0); servicing first is the recovery path.
-
-## RM-12: stale power-availability bucket
-
-`power-system.ts#applyPowerAvailabilityBucket` persists `power.availabilityFactor = derivePowerAvailabilityFactor(state)` only when the run config opts in (`runConfig.enablePowerAvailabilityBucket === true`). It is called by `reportGridOutage`, `installGenerator`, `sellAutomationAsset` and at Night, but **not** by `buyAutomationAsset` (non-generator path), `serviceAutomationAsset` or `useAutomationAsset`.
-
-`state/invariants-extra.ts#assertPowerAvailabilityParity` (always in `assertStateInvariants`, but early-returns unless the bucket is enabled) requires the persisted factor to equal the derived factor. Buying a milker raises `installedAutomationLoadKw` by 6; during an outage where the generator capacity now falls below the new load, the derived coverage changes while the persisted factor does not. The dispatcher runs `assertStateInvariants` after every mutating tool, so the purchase/service is rejected with `VALIDATION_ERROR` / `INVARIANT_VIOLATION` (“power availabilityFactor disagrees with power state”). The agent cannot re-derive it easily in the same phase: `report_grid_outage` refuses `ALREADY_OUT`, and its `extend` argument is rejected at the boundary (RM-13); the Night pass eventually re-derives it. This is opt-in, but it blocks a legitimate action.
-
-## Second season
-
-Nothing in the year roll clears `extendedSystems.automationAssets`, `automation.rules`, `lastMaintenanceYearIndex` or `power`. `clock.ts#advancePhase` only changes `yearIndex`, `day` and `phase`, so condition, service due, rule binding and the maintenance stamp persist into year 1. `lastAutomationNight` is overwritten on the next executing Night and is not cleared on sale, so it can be stale until then (folded into RM-11).
+**Pass (source-verified).** The asset has one NAV bucket, one ledger entry per
+purchase and one maintenance charge per year; resale removes the asset and
+credits cash; the state survives across the year boundary.
 
 ## Evidence matrix
 
-| Claim | Class | Exact source |
-|---|---|---|
-| Automation capital is a distinct condition-scaled NAV bucket | source-verified | `scoring.ts#automationCapitalCents`, `#collectRawSums`, `#assembleNav` |
-| Equipment ledger is not a NAV bucket | source-verified | `scoring.ts` bucket list (no `equipment` asset) |
-| Purchase/service/sale are NAV-neutral at equal condition | source-verified (arithmetic) | `automation-assets.ts#buyAutomationAsset`, `#serviceAutomationAsset`, `#sellAutomationAsset`; `scoring.ts` |
-| Forced-liquidation automation haircut is 0.6 | source-verified | `scoring.ts#FORCED_LIQUIDATION_HAIRCUTS` |
-| Sale is implemented with condition-scaled proceeds | source-verified | `automation-assets.ts#sellAutomationAsset`; `operations.ts#sell_automation` |
-| Power bucket is not re-derived on buy/service/wear | source-verified | `automation-assets.ts` (only sale calls `applyPowerAvailabilityBucket`; generator install calls it); `power-system.ts#applyPowerAvailabilityBucket` |
-| Parity invariant rejects a mismatch | source-verified | `invariants-extra.ts#assertPowerAvailabilityParity`; `invariants.ts#assertStateInvariants` |
-| Automation state survives the year boundary | source-verified | `clock.ts#advancePhase` (no state reset) |
+| Check | Source | Evidence class | Result |
+|---|---|---|---|
+| Condition-scaled capital in NAV | `scoring.ts#automationCapitalCents` | source-verified | Pass (`capital × condition / 100`) |
+| One bucket in NAV total | `scoring.ts#computeDetailedNav` / `computeNav` | source-verified | Pass (listed once as `automationAssets`) |
+| Not in structures/power | separate buckets; `structures`/`power` do not include automation | source-verified | Pass |
+| Power continuity overlay | `scoring.ts#environmentalQualityBreakdown` | source-verified | Pass (opt-in signed write-down, not a second asset) |
+| Maintenance once per year | `automation-assets.ts#chargeAutomationAnnualMaintenance` | source-verified | Pass (per-asset year stamp, pro-rated install year) |
+| Purchase cash once | `buyAutomationAsset` ledger | source-verified | Pass |
+| Resale tool + pricing | `operations.ts#sell_automation`, `automation-assets.ts#sellAutomationAsset` | source-verified | Pass (`capital × condition / 100`) |
+| Resale removes asset | `sellAutomationAsset` | source-verified | Pass (and rebuilds power for generators) |
+| Exchange advertises resale | `AUTOMATION_EXCHANGE_CAPABILITIES` | source-verified | Pass (`true`); no reassignment |
+| Second season persists condition/rule | persisted state | source-verified | Pass (static) |
+
+## Full trace
+
+- **Public tool/action**: `sell_automation` (order 76.5, domain `operations`,
+  phase `M/A/E`); `get_nav_breakdown` reads NAV.
+- **Exact schema**: `sell_automation` declares `assetId` via
+  `schemaWithExtraArgs`; handler reads `assetId`/`asset_id`.
+- **Registration / availability predicate**: any installed asset id; engine
+  refuses unknown id. `AUTOMATION_EXCHANGE_CAPABILITIES.automationAssetResale`
+  is `true`.
+- **Engine mutation / sale**:
+  - `sellAutomationAsset` computes proceeds
+    `round(capitalCents × condition / 100)`, refuses `PRECONDITION_FAILED` when
+    proceeds ≤ 0, posts a balanced `cash` debit / `equipment` credit, removes
+    the asset, and (for a generator) rebuilds the power seam from remaining
+    sources. The handler bounces no caller price.
+  - `buyAutomationAsset` posts the mirrored `equipment` debit / `cash` credit.
+  - `chargeAutomationAnnualMaintenance` posts `utilities` debit / `cash` credit
+    once per asset-year, with a day-based pro-rate for the install year.
+- **Scheduler / Night caller**: maintenance is charged inside
+  `runNightAutomations`; the sale is a direct tool action.
+- **Persisted state / invariants**: `extendedSystems.automationAssets` and
+  `programsState.funds.automation_asset_seq`; `assertLeverageState` validates
+  condition and dates; the maintenance stamp `lastMaintenanceYearIndex` bounds
+  re-billing.
+- **Observation / alert**: `get_automation_status` returns the reduced
+  `service` list and new `totalLoadKw`; `get_power_status` reflects generator
+  changes.
+- **NAV settlement**:
+  - `automationCapitalCents` = Σ `profile.capitalCents × condition / 100`.
+  - `computeNav` adds `automationAssets` exactly once; `structures` comes from
+    structures and `power` only contributes an opt-in availability write-down
+    (`powerContinuityCents` = `−automationCapital × (1 − availability)`) in
+    `environmentalQuality`.
+  - `FORCED_LIQUIDATION_HAIRCUTS.automation = 0.6`; `RAW` (holding) factor = 1.
+  - At terminal settlement, the automation bucket is included in the forced
+    liquidation total once.
+- **Second season**: the ledger/cash, asset condition, `lastMaintenanceYearIndex`
+  and `state.automation.rules` are persisted in `FarmState`; the invariant hub
+  accepts the carry-over; maintenance is re-charged at the next year boundary
+  once.
+- **Exact source symbols**:
+  `src/farmbench/engine/scoring.ts#automationCapitalCents`, `#computeNav`,
+  `#computeDetailedNav`, `#FORCED_LIQUIDATION_HAIRCUTS`,
+  `src/farmbench/engine/automation-assets.ts#sellAutomationAsset`,
+  `#chargeAutomationAnnualMaintenance`,
+  `src/farmbench/tools/registry/operations.ts#sell_automation`.
+- **Evidence class**: `source-verified`.
 
 ## Findings
 
-- **RM-12 (Medium)** — stale power-availability bucket after buy/service/wear (opt-in).
+None open for NAV/resale. The `powerContinuityCents` overlay is a documented
+opt-in write-down, not a duplicate asset bucket.
+
+## Regression scenarios
+
+- Positive: buying at 18,000,000¢ moves cash −18,000,000¢ and automation NAV
+  +18,000,000¢ (net zero); selling at 50% condition returns 9,000,000¢ cash and
+  removes the bucket.
+- Negative: a second sale of the same `assetId` returns `UNKNOWN_ID` and posts
+  nothing; the year-boundary maintenance post appears once per asset-year even
+  if the Night is replayed.

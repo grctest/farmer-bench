@@ -1,34 +1,115 @@
 # Stage 3 — Honest error band
 
-Verdict: **Partial**. Evidence class: **source-verified**. Frame `rain-gauge-audit-2026` / `standard` / default opening / 365 days — recorded, not executed.
+## Scope
 
-Claim: `sensorNoiseMultiplier` derives the field-sensor band from published accuracy and `sensorKindsForFocus` confirms the gauge covers pest, weed and stand scouting but not moisture or weather truth.
+`sensorNoiseMultiplier` derives the field-sensor band from the published
+accuracy, and `sensorKindsForFocus` confirms which scouting focuses the gauge
+covers (pest, weed, stand) versus what it cannot affect (weather or market
+truth).
 
-## Complete trace
+## Trace
 
-| Link | Exact source | Current behavior | Evidence class |
-|---|---|---|---|
-| Catalog band | `info-sensors.ts#SENSOR_CATALOG` (`:34-95`, `rain_gauge` `:35-46`) | Published `noiseMultiplier: 0.72`; nothing in the tool surface accepts a caller-supplied multiplier (`buy_sensor` reads none; `subscribe` explicitly rejects `noiseMultiplier` at `info-economy.ts:477-489`). | source-verified |
-| Multiplier helper | `#sensorNoiseMultiplier` (`:203-220`) | Multiplies active sensors of the requested kinds for the field, de-dupes by `sensorId:fieldId`, clamps to 0.15–1. One gauge contributes exactly 0.72. | source-verified |
-| Published-baseline helper | `#publishedSensorNoiseMultiplier` (`:101-105`) | Catalog lookup by `sensorId`; consumed by `sensor-irrigation.ts#moistureNoiseMultiplier` (`:215-235`) and `#recalibrateSensor` (`:352-354`). The old separate 0.92 constant is absent. | source-verified |
-| Focus map | `#sensorKindsForFocus` (`:223-234`) | `pest/weed/stand → ['field_sensor']` (gauge included); `nutrient → ['soil_probe']`; **`moisture → ['weather_station','soil_probe','field_sensor']` (gauge included)**; weather truth uses `weather_station` only via `#weatherSensorMultiplier` (`:252-257`). | source-verified |
-| Second moisture authority | `info-economy.ts#scout_field_visit` (`:679-688`) | Inline map: `moisture → ['weather_station','soil_probe']` — **excludes** `field_sensor`; pest/weed/stand → `['field_sensor']`. | source-verified |
-| Third moisture authority | `sensor-irrigation.ts#moistureNoiseMultiplier` (`:189-236`) | Accepts public `SensorState[]`; includes kinds `soil_probe`, `soil_moisture`, `weather_station`. `info-records.ts#toSensorState` (`:28-55`) files `rain_gauge` as public kind **`soil_moisture`**, so the gauge **is** counted in irrigation advice using the published 0.72 baseline. | source-verified |
-| Live reach of focus map | `src/farmbench/tools/registry/field-work.ts:848-859` | Only live caller of `scoutingSensorMultiplier` is `pest` epidemiology advice; `sensorKindsForFocus('moisture')` has no live caller, so its divergence is latent rather than observed. | source-verified |
-| Drift / recalibration | `sensor-irrigation.ts#advanceSensorDriftNight` (`:101-155`, called by `src/farmbench/engine/machinery-system.ts:682`), `#recalibrateSensor` (`:326-...`) | Night drift and paid recalibration mutate only `state.sensors` (public mirror). The scouting path reads `info.sensors` (`InstalledSensor.noiseMultiplier`), which stays the static 0.72. Same device exposes two fidelity curves. | source-verified |
-| No hidden truth | `#sensorIrrigationAdvice` (`:239-268`); `scouting.ts#scoutingObservation` (via `info-economy.ts:698-705`); `observe.ts#ADVISORY_PROJECTION_BASIS` (`:889`, used at `:4124`) | Noisy observed value and published error band; scouting record omits engine truth; info observation slice is labelled advisory with `settlementInput: false`. | source-verified |
-| Registration / availability | `registry.ts#TOOL_REGISTRY` (`:844`), `providerVisibleTools` (`:968`), `availableToolsForState` (`:1054`) | `get_sensors` (order 79.5, observe, `'*'`), `scout_field_visit` (81), `schedule_irrigation` (crop-animal-expansion `'M/A/E'`) are single, provider-visible entries. | source-verified |
-| Observation / alert | `get_sensors` (`:436-462`) | Advertises "the current observation-noise multiplier by focus" but returns only `sensors`, `expired`, `catalogue`, `catalogAuthority`, `residualBySensorId` — no per-focus field. → F-02. | source-verified |
-| Ledger / NAV | None; band helpers are pure reads. | No settlement from a band. | source-verified |
+### Exposed
 
-## Evidence / gate matrix
+The published accuracy is `noiseMultiplier: 0.72` on the `rain_gauge` row
+(`engine/info-sensors.ts#SENSOR_CATALOG`) and is re-published by
+`get_sensors.catalogue`, by the observation catalogue and by `get_sensors`
+echo on the installed record. No hidden constant overrides it (RG-01 resolved).
 
-| Gate | Status | Evidence |
+### Executed — the band
+
+`src/farmbench/engine/info-sensors.ts#sensorNoiseMultiplier(sensors, kinds,
+fieldId, current)`:
+
+- iterates `activeSensors(...)` (expiry-aware);
+- keeps only sensors whose `kind` is in the requested `kinds` and whose
+  `fieldId` is either `null` (farm-wide) or equal to the requested field;
+- de-duplicates by `sensorId:fieldId`, so a duplicated record cannot multiply
+  the same device twice;
+- multiplies the catalog `noiseMultiplier` values and clamps the product to
+  `[0.15, 1]`.
+
+For a single rain gauge on a field this yields `0.72`.
+
+`src/farmbench/engine/info-sensors.ts#sensorKindsForFocus`:
+
+| Focus | Kinds | Rain gauge covers? |
 |---|---|---|
-| Exposed | Partial | `get_sensors` description promises a per-focus multiplier it never returns (F-02). |
-| Reachable | Pass | All band-consuming tools are single, phase-appropriate, provider-visible entries. |
-| Executed | Pass | Real helpers feed `createScoutingRecord` and `sensorIrrigationAdvice` with 0.72. |
-| Effective | Partial | Band is honest (catalog-derived, clamped, no truth leak), but three authorities disagree on moisture scope and two on drift (F-01, F-04). |
-| Observable / recoverable | Partial | `sensorMultiplier` and `subscriptionMultiplier` are returned by `scout_field_visit` (`:780-784`), but the advertised per-focus `get_sensors` field is absent (F-02). |
-| Settled / durable | Pass | Bands never write settlement state. |
-| Repeatable / economical | Technical pass; economics not established | Static and drifting curves are deterministic; no 365-day run. |
+| `pest` | `['field_sensor']` | yes |
+| `weed` | `['field_sensor']` | yes |
+| `stand` | `['field_sensor']` | yes |
+| `nutrient` | `['soil_probe']` | no |
+| `moisture` | `['weather_station', 'soil_probe', 'field_sensor']` | **yes** (see RG-04) |
+| anything else | `[]` | no |
+
+`src/farmbench/engine/info-sensors.ts#scoutingSensorMultiplier` is the only
+caller of `sensorKindsForFocus`. Its only live caller is the pest scouting path
+in `src/farmbench/tools/registry/field-work.ts` (`scoutingSensorMultiplier(...,
+'pest', ...)`). The `moisture` branch of `sensorKindsForFocus` therefore has no
+live caller.
+
+Weather and market truth are explicitly out of scope for the gauge:
+`weatherSensorMultiplier` requests only `['weather_station']` and
+`marketSensorMultiplier` only `['market_terminal']`; `sensorNoiseMultiplier`
+skips a field-bound device when `fieldId` is `null`. A rain gauge cannot change
+weather advice or price advice.
+
+### The three moisture authorities (RG-04)
+
+| Authority | Rain gauge counts? |
+|---|---|
+| `info-sensors.ts#sensorKindsForFocus('moisture')` → `['weather_station','soil_probe','field_sensor']` | yes |
+| `info-economy.ts` `scout_field_visit` inline focus map (`moisture` → `['weather_station','soil_probe']`) | no |
+| `sensor-irrigation.ts#moistureNoiseMultiplier` (via `sensorLive`, kinds `soil_probe|soil_moisture|weather_station`) | yes — only because `toSensorState` mirrored the gauge as `soil_moisture` |
+
+The same purchase therefore tightens a `schedule_irrigation` reading and the
+field-observation `irrigationAdvice`, but does not tighten a paid `moisture`
+scouting visit. This is invisible to the agent: the `schedule_irrigation`
+description says "An installed soil probe narrows the error", and the
+`scout_field_visit` description only says "Sensors and subscriptions reduce
+noise". Neither states which hardware covers which focus.
+
+### Effective
+
+The band flows into:
+
+- scouting record precision (`engine/scouting.ts#createScoutingRecord`,
+  `precision = max(0.05, 1 - 0.55 * multiplier)`);
+- irrigation advice error
+  (`sensor-irrigation.ts#sensorIrrigationAdvice`,
+  `errorMm = (draw*2-1) * BASE_MOISTURE_ERROR_MM * noise`), which drives
+  `advisedMm` and `confidencePct`;
+- strip-trial plot noise (`info-economy.ts` create_strip_trial path passes
+  `sensorNoiseMultiplier(info.sensors, ['field_sensor'], field.id, current)`).
+
+### Observable and recoverable
+
+- Each scouting record returns the `noiseMultiplier` actually applied and a
+  `precision`, and `scout_field_visit` returns `sensorMultiplier` and
+  `subscriptionMultiplier`.
+- `schedule_irrigation` and the field observation return
+  `noiseMultiplier` and `confidencePct` plus `sensorDerived` / `sensorCount`.
+- `get_sensors` description claims a per-focus multiplier readout (RG-05): the
+  handler does not return one, so a pre-purchase comparison is not observable.
+
+### Settled and durable
+
+The band is recomputed from persisted installs on every read; it is not stored
+as a settlement input.
+
+## Evidence matrix
+
+| Claim | Class | Source |
+|---|---|---|
+| Band is derived from the published 0.72 over active, field-matching, de-duplicated devices | source-verified | `engine/info-sensors.ts#sensorNoiseMultiplier` |
+| Gauge covers pest, weed and stand | source-verified | `#sensorKindsForFocus` |
+| Gauge does not affect weather or market multipliers | source-verified | `#weatherSensorMultiplier`, `#marketSensorMultiplier` |
+| Moisture scoping has three conflicting authorities | source-verified | `#sensorKindsForFocus`, `info-economy.ts` order 81, `sensor-irrigation.ts#moistureNoiseMultiplier` (`sensorLive`) |
+| `sensorKindsForFocus` moisture branch has no live caller | source-verified | grep of `scoutingSensorMultiplier` callers |
+| RG-01 (previously a separate 0.92 constant in irrigation advice) is resolved | source-verified | `sensor-irrigation.ts` uses `publishedSensorNoiseMultiplier` |
+
+## Status
+
+**Partially functional** (source-verified). The published band itself is honest
+and live; moisture scope is contradictory and the gauge's mirrored kind is a
+re-labelling rather than a real moisture probe. Not runtime-probed.

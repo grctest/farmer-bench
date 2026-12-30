@@ -1,86 +1,39 @@
-# Stage 1 — Orientation
+# 01 — Orientation
 
-Can the agent see the futures tools, its margin balance and its cash before opening a
-position?
-
-## What the docs promise
-
-`lat.md/marketing-channels.md` and `lat.md/events-markets.md` describe futures as a
-hedge opened, marked and closed through the public tool surface, priced from engine
-state. `lat.md/finance.md` says the ledger's `margin` account is the futures margin
-asset, and `lat.md/tools.md` says observations project farm truth (cash, positions,
-payable wall) without leaking operator-only state.
-
-## What the code does
-
-`availableToolsForState` (`src/farmbench/tools/registry.ts#availableToolsForState`)
-exposes the futures group in every interactive phase. A seed-1 probe of a fresh run
-printed:
-
-```
-morning   => buy_futures, close_position, deposit_futures_margin, get_futures_curve,
-             get_option_contracts, get_futures_positions, get_options, open_option,
-             settle_option, roll_futures
-afternoon => (same)
-evening   => (same)
-night     => deposit_futures_margin, get_futures_curve, get_option_contracts,
-             get_futures_positions, get_options, open_option, settle_option, roll_futures
-```
-
-Reads available before a position exists:
-
-- `get_futures_curve` (`src/farmbench/tools/registry/quotes.ts#getFuturesCurve`,
-  order 74.3, phase `*`) returns spot and term-structure quotes with
-  `enablingTool: 'buy_futures'`.
-- `get_futures_positions` (`src/farmbench/tools/registry/quotes.ts#getFuturesPositions`,
-  order 75, phase `*`) returns an empty book before opening.
-- `get_nav_breakdown` publishes the `margin` bucket
-  (`src/farmbench/tools/registry/observability.ts`, line 1417: `margin: nav.margin ?? 0`).
-- The observation's `marketPositions` slice appears only once a position exists
-  (`src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, lines
-  1368–1424), but it carries `marginAssetCents`, `equityCents`,
-  `maintenanceFloorCents`, `marginCallAmountCents` and `marginCallRisk` once it does.
-- `hedge_futures` is a published profit opportunity pointing at `buy_futures`
-  (`src/farmbench/engine/profit-opportunities.ts`, line 288).
-- Cash is on the core finance summary and in `get_observation`.
+Can an agent see futures tools, margin balances and cash before opening a position?
 
 ## What works
 
-- The tools are exposed before any position exists, in the phases where they can act.
-- Margin and cash are both readable: cash from finance/observation, margin from the NAV
-  breakdown and the position slice.
-- `buy_futures` rejection paths name an enabling tool: `INSUFFICIENT_FUNDS` returns
-  `enablingTool: 'borrow_operating_line'` with `requiredCents`
-  (`src/farmbench/tools/registry/markets.ts#buy_futures`).
+- The public registry exposes the complete futures surface: `get_futures_curve`, `get_futures_positions`, `buy_futures`, `close_position`, `deposit_futures_margin` and `roll_futures` (`availableToolsForState` in the probe; `src/farmbench/tools/registry/markets.ts:1601`, `:1759`, `:1846`; `src/farmbench/tools/registry/quotes.ts:148`, `:709`).
+- Cash and NAV are immediately visible: `get_observation` returns `cashCents`, `finance.cashCents` and `finance.navCents`. The seed-1 probe opens with `cashCents: 10000000`, `debtCents: 0`, `navCents: 22143014`.
+- `get_futures_curve` returns the live close (`spotCents: 460`) plus six term-structure quotes and an `enablingTool: 'buy_futures'` link, so the agent can price a hedge before opening it (`src/farmbench/engine/markets.ts#futuresQuoteCents`, `src/farmbench/tools/registry/quotes.ts#getFuturesCurve`).
+- After a position exists, `get_futures_positions` returns each position with mark, unrealized P&L and `maintenanceFloorCents`, and `enablingTool: 'close_position'` (`src/farmbench/tools/registry/quotes.ts#getFuturesPositions`).
+- A margin call is discoverable from the `MARGIN_CALL` notice, which names `deposit_futures_margin` as its enabling tool (`src/farmbench/engine/market-system.ts#enforceFuturesMaintenance`).
 
-## What is broken or misleading
+## What is broken or missing for an AI agent
 
-1. **`get_futures_curve` advertises `days` but reads `deliveryDays`, and `deliveryDays`
-   is not in the provider schema.** The handler reads only `input['deliveryDays']`
-   (`quotes.ts#getFuturesCurve`), yet the provider surface is
-   `["crop_id","days","fromDay","limit","structure_id","toDay","yearIndex","zone_id"]`.
-   `validateToolArgs` rejects `deliveryDays` with
-   `/ : must NOT have additional properties`, while `days` (typed as a number),
-   `fromDay`, `toDay`, `limit`, `yearIndex`, `zone_id` and `structure_id` validate and are
-   silently ignored. The agent can only get the six default delivery days.
-   (See F5.)
-2. **The curve has no unit and no contract year.** Rows are
-   `{crop, deliveryDay, quoteCents}` with no `unit`, and `spotCents` has no unit. For
-   sunflower (`marketPriceUnit` = `lb`), hay/silage (`kg`) and livestock the number is
-   not per bushel, but the tool is the futures board. A delivery day behind today prices
-   next year's contract through `futuresQuoteCents` without saying so. (See F6.)
-3. **`get_futures_positions` always points at `close_position`**, even with an empty
-   book or an active margin call where `deposit_futures_margin` is the curing action
-   (`quotes.ts#getFuturesPositions`, line 715). (See F15.)
-4. **The observation slice points at `buy_futures` for positions already open**, including
-   rows with `marginCallRisk: true` (`observe-views.ts`, line 1422). (See F16.)
+1. **The default observation prunes the futures position slice.** `buildSalesObservationSlices` builds `slices.marketPositions` with margin, unrealized P&L, maintenance floor, `marginCallRisk`, the amount due and the deadline (`src/farmbench/engine/observe-views.ts:1846`), but `boundSalesSlices` applies a hard 900-character budget and prunes `marketPositions` near the top of the prune order (`src/farmbench/engine/observe-views-slices.ts:116`, `:119`, `:164`). In the probe:
+   - `OBSERVATION_AFTER_OPEN` with four open positions returned `marketPositions: null`.
+   - `MARGIN_CALL_OBSERVATION` while two positions were below maintenance likewise returned `marketPositions: null`.
+   - Calling `buildSalesObservationSlices(state, false)` directly returns the slice, so it is a budget-prune, not a missing builder.
+2. **`get_futures_positions` on an empty book advertises the wrong enabling tool.** It returns `{positions: [], enablingTool: 'close_position'}`; an agent cannot close nothing. It should point to `buy_futures` when the book is empty.
+3. **`get_futures_curve` rejects the handler's own arguments.** The handler reads `crop`/`cropId` and `deliveryDays`, but the dispatcher schema only declares `crop_id` (and `days`, which the handler ignores). The probe:
+   - `{ crop_id: 'corn' }` → `OK`
+   - `{ crop: 'corn' }` → `VALIDATION_ERROR` (`must NOT have additional properties`)
+   - `{ crop_id: 'corn', deliveryDays: [60, 120] }` → `VALIDATION_ERROR`
+   The agent cannot request specific delivery days through the public tool, despite `futuresQuoteCents` supporting any day.
+4. **Margin calls are absent from the deadline/payable surfaces.** `get_upcoming_obligations` and `Observation.deadlines` list `futures_expiry:<id>` pointing at `close_position` (`src/farmbench/tools/registry/finance.ts:298`), but no `marginCallDeadlineDay` row exists. The only discovery path is the `MARGIN_CALL` notice and the (pruned) observation slice.
 
-## Fix
+## Fixes
 
-- Give `get_futures_curve` a closed hand-written schema `{cropId|crop, deliveryDays?}`
-  and drop the generic read filters it does not read; or add `deliveryDays` to
-  `READ_ARG_ALLOWLIST` and make the handler read `days` as an alias.
-- Add `unit: marketPriceUnit(crop, market.priceProfiles)` and
-  `expiryYearIndex` to each curve row and to `spotCents`.
-- Make `enablingTool` state-dependent: `deposit_futures_margin` when
-  `marginCallRisk`, `close_position` when a position exists, `buy_futures` when flat.
+- Add `marketPositions` to `SALES_SLICE_FLOOR` in `src/farmbench/engine/observe-views-slices.ts`, or emit a compact prefix (`id`, `marginCents`, `unrealizedCents`, `maintenanceFloorCents`, `marginCallRisk`, `marginCallDaysLeft`) outside the budgeted slice.
+- In `src/farmbench/tools/registry/quotes.ts#getFuturesPositions`, derive `enablingTool` from `positions.length === 0 ? 'buy_futures' : 'close_position'`.
+- Align the generated schema for `get_futures_curve` with the handler (`crop`/`cropId`/`crop_id`, `deliveryDays`) and remove the unused `days` declaration.
+- Add an `add('futures_margin_call:<id>', deadlineDay, 'deposit_futures_margin')` row in `src/farmbench/tools/registry/finance.ts` for positions carrying a call, with the year-aware deadline.
+
+## Evidence
+
+- Probe: `OPENING`, `OBSERVATION_BEFORE_POSITION`, `FUTURES_CURVE_CROP_ID`, `FUTURES_CURVE_CROP_ALIAS`, `FUTURES_CURVE_DELIVERY_DAYS`, `POSITIONS_BEFORE_OPEN`, `OBSERVATION_AFTER_OPEN`, `MARGIN_CALL_OBSERVATION` in [probes/probe-futures-margin.seed1.out](probes/probe-futures-margin.seed1.out).
+- Source: `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices`, `src/farmbench/engine/observe-views-slices.ts#boundSalesSlices`, `src/farmbench/tools/registry/quotes.ts#getFuturesCurve`, `src/farmbench/tools/registry/finance.ts` (deadline builder).
+- Docs: `lat.md/marketing-channels.md` (futures curve/positions), `lat.md/finance.md` (Night settlement), `lat.md/events-markets.md#Contracts and futures`.
+

@@ -1,25 +1,26 @@
-# Stage 5 - Interrupt modes
+# 05 — Interrupt modes
 
-**Verdict:** WORKS
-**Evidence:** source-verified; runtime-probed: none.
-**Contracts:** `lat.md/simulation.md#Sleep and multi-day advance` ("`interrupt` is `critical` unless explicitly `none`"), `lat.md/runner-internals.md#Phase control and reflection` (single-phase sleeps never consult wake alerts).
+Question: does `critical` wake for critical alerts while `none` never wakes, and are single-phase sleeps unchanged?
 
-## What works
+Evidence class: `source-verified` + `runtime-probed` (seed 1, `/tmp/pw_probes/p04-sleep.ts`, `/tmp/pw_probes/p08-single-phase-stressed.ts`).
 
-- `src/farmbench/runner/phase-controller.ts#parseSleepRequest` reads `wake_in_days` or `wakeInDays`; it returns `null` unless the value is a safe integer in `(1, 30]` (41-52). `interrupt` is `'none'` only for the exact string, otherwise `'critical'` (53-57).
-- `src/farmbench/tools/registry/clock.ts` validates the same surface before preview: `wake_in_days` must be an integer 1-30 (38-50), `interrupt` must be `critical` or `none` (51-64). An invalid interrupt is rejected with `VALIDATION_ERROR`, so the parser's normalize-to-critical branch is never reached from a live tool call.
-- `advanceSleepDays` gates both wake checks on `interrupt === 'critical'` (phase-advance.ts 293, 335). With `interrupt: 'none'` the loop always runs to `wakeInDays` mornings (or bankruptcy), and `wakeReason` is `completed`/`bankrupt`.
-- Single-phase sleeps are unchanged: `wake_in_days` absent or `<= 1` makes `parseSleepRequest` return `null`, and the dispatcher falls through to `advanceInteractivePhase` (dispatcher.ts 1681-1691). No wake helper is consulted on that path.
-- Immediate wake with a critical alert present leaves the run untouched (`simulatedDays: 0`), matching the tool preview's `wouldWakeNow`.
+## Contract
 
-## What is broken or missing
+- `parseSleepRequest` (`src/farmbench/runner/phase-controller.ts:41-58`) defaults `interrupt` to `'critical'` unless the argument is exactly `'none'`.
+- `shouldWakeEarlyForAlerts(alerts, 'none')` returns `false` unconditionally (`src/farmbench/engine/realism/zone-observation.ts:122-129`).
+- With `interrupt: 'none'` and a critical alert present, `advanceSleepDays` skips both wake checks (they are guarded by `request.interrupt === 'critical'`) and simulates the full `wakeInDays`.
+- Single-phase calls carry no `wake_in_days`, so `parseSleepRequest` returns `null` and the dispatcher uses the plain `advanceInteractivePhase` path (`dispatcher.ts:1722-1732`).
 
-- **F11 - `wake_in_days: 1` is accepted and previewed as a sleep but behaves as a single-phase advance.** The handler's 1-30 range and `parseSleepRequest`'s `(1, 30]` range disagree (clock.ts 38-50 vs phase-controller.ts 44-52). With `interrupt: critical` the preview still computes `wouldWakeNow: false` for `wakeInDays <= 1` (clock.ts 71-78), so the response is internally consistent but the word "sleep" is wrong.
-- **F12 - `reflect: true` is silently discarded when `wake_in_days` is also present** (dispatcher.ts 1589-1597 then 1651-1680). There is no argument-conflict rejection.
-- Note, not a finding: the parser normalizes an unknown `interrupt` to `critical`, but `end_phase`'s handler rejects unknown values first, and no other live caller passes unvalidated args. Defensive depth would still prefer a closed parser.
+## Probe result (seed 1)
 
-## Fixes
+| Scenario | Result |
+|---|---|
+| `interrupt: 'critical'` + `WITHDRAWAL_ACTIVE` | `wakeReason: critical_alert`, `simulatedDays: 0` |
+| `interrupt: 'none'` + `WITHDRAWAL_ACTIVE` (same session) | `wouldWakeNow: false`, `simulatedDays: 2`, `wakeReason: completed`, clock day 3 / 8 ticks, alert cleared |
+| `interrupt: 'none'` + critical zone stress 0.85 | `wouldWakeNow: false`, `simulatedDays: 2`, `wakeReason: completed` |
+| No wake args, critical zone stress 0.85 | `code: OK`, no `sleep` block, clock morning→afternoon (1 tick) |
 
-- Align the two ranges: either reject `wake_in_days: 1` in the handler or treat it as a one-day sleep in the parser.
-- Reject `reflect: true` with `wake_in_days` (or define sleep-with-reflection semantics explicitly).
-- Keep the two ranges as shared constants so they cannot drift.
+## Verdict
+
+**PASS.** `critical` wakes and `none` never wakes (even with a critical alert present), and single-phase sleeps are unchanged.
+

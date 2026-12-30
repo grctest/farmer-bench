@@ -1,25 +1,74 @@
 # Stage 1 — Orientation
 
-**Stage verdict:** **Technically supported (source-verified); runtime not re-probed.** All four orientation reads are registered once, provider-visible, phase `'*'`, and their data comes from the same persisted authorities. Applicability uses `max(design+storage AU, live herd AU)` as required. Fill/fee/application/field-nutrient reads agree in the sense that they read the same persisted fields, but the *cadence* readout has a known grace mismatch (MF-01) and the annual path is beyond the horizon (MF-09).
+Goal: prove an agent can ground itself before acting: read MMP applicability, retained
+applications, storage fill and field nutrients from the public surface, all agreeing
+with each other.
+
+## Tools traced
+
+| Tool | Order / domain / phase | Handler | Availability | Evidence |
+|---|---|---|---|---|
+| `get_mmp_status` | 41 / `compliance` / `*` | `src/farmbench/tools/registry/compliance.ts#complianceToolEntries` → `manureManagementStatus` | unconditional, no `available` predicate | source-verified |
+| `get_manure_applications` | 21 / `observe` / `*` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` | unconditional | source-verified |
+| `manage_manure` (`status`) | 19.1 / `field_work` / `M/A/E` | `src/farmbench/tools/registry/manure-storage.ts#manureStorageToolEntries` | unconditional in `M/A/E`; there is no `available` gate | source-verified |
+| `get_field_status` | 1.5 / `observability` / `*` | `src/farmbench/tools/registry/observability.ts#observabilityToolEntries` | unconditional | source-verified |
+
+All four resolve as single registry entries; `TOOL_BY_NAME` throws on duplicates, so no
+shadow registration exists.
+
+## Applicability arithmetic (source-verified)
+
+`src/farmbench/engine/manure-management.ts#manureManagementStatus`:
+
+1. `configuredFacilities` = `state.extendedSystems.compliance.manureFacilities` (or the
+   `standard` default from `STARTING_FACILITIES_BY_CONFIG`) plus every `state.housings`
+   entry carrying a catalog `facilityId`. Unknown ids become
+   `facilityWarnings: unknown_manure_facility:<id>` and are skipped (no throw).
+2. `contributingAu = design_head_capacity × au_factor` for `is_cfo` facilities only.
+3. `animalUnitCapacity = Σ contributingAu + manureStorageAnimalUnits(state)`.
+   `manureStorageAnimalUnits` = `round(Σ facility.capacityKg × (1 / 25) × 100) / 100`
+   because `SPECIES_LIFECYCLE_BASELINES.beef_cow_calf.manureKgPerHeadPerDay = 25`
+   (`src/farmbench/engine/calibrated-livestock.ts`).
+4. `herdAnimalUnits = Σ max(0, herd.head) × auPerHeadForSpecies(herd.speciesId)`.
+5. `effectiveAnimalUnits = max(animalUnitCapacity, herdAnimalUnits)` — **the greater of
+   design-plus-storage capacity and live herd is what `mmpRequired` and every fee use.**
+6. `mmpApplicable` = `effectiveAnimalUnits > MMP_ANIMAL_UNIT_THRESHOLD` (500).
+7. `animalUnitCapacity` (not effective) is what the winter-spread gate receives in the
+   application path.
+
+Opening `standard` state: 400 AU swine facility + 0 AU apiary + 0.3 AU layers ⇒
+`effectiveAnimalUnits = 400`, `mmpRequired = false`, `classification = safo_exempt`,
+`initialFilingStatus = not_required`. The persona must either add livestock or register
+storage: at 0.04 AU per kg of storage design capacity, a 2,501 kg pit crosses 500 AU and
+a 15,000 kg pit reaches the 1,000 AU construction-permit threshold (see F-07).
+
+## Read agreement
+
+| Read | Published from | Agrees? |
+|---|---|---|
+| `get_mmp_status` | `manureManagementStatus(state, catalog.animals)` | baseline |
+| `manage_manure status` → `mmpCadence` | `mmpCadenceView(state)` (`mmpCadenceWindow` with grace 30) | **disagrees** with `get_mmp_status` on due-vs-overdue timing (F-01) |
+| `get_manure_applications` | `state.extendedSystems.compliance.manureApplicationRecords` | yes — same array written by `apply_manure` |
+| `get_field_status` | `field.soil.nitrogenKgHa` / `phosphorusKgHa` (`observability.ts:628-629`) | yes — `apply_manure` writes via `applyNutrients` |
+| `manage_manure status` fill | `facility.levelKg`, `daysToFull` | yes, but `alerts` returns id strings only (F-06) |
+| observation `manureReadiness` | `manureReadinessObservation` in `observe.ts` | yes; included only once a plan, storage or application record exists |
 
 ## Evidence matrix
 
-| Gate | Public tool / exact schema | Registration & availability | Handler | Engine mutation | Scheduler / Night caller | Persisted state & invariants | Observation / alert | Ledger / NAV | Exact source symbol | Evidence class |
-|---|---|---|---|---|---|---|---|---|---|---|
-| Exposed | `get_mmp_status` (`*`, read), `get_manure_applications` (`*`, read), `manage_manure action=status` (M/A/E), `get_field_status` (`*`, read) | Single entries; `compliance.ts#complianceToolEntries` order 38 (`get_mmp_status`), `observe.ts#observeToolEntries` order 21 (`get_manure_applications`), `manure-storage.ts#manureStorageToolEntries` order 19.1 (`manage_manure`), `observability.ts#observabilityToolEntries` order 1.5 (`get_field_status`). None are `placeholder`, none in `LIVESTOCK_ONLY_TOOLS`; `providerVisibleTools()` admits all | `get_mmp_status` → `manureManagementStatus(state, context.catalog.animals)`; `get_manure_applications` → filter `compliance.manureApplicationRecords` by `year_index`/`yearIndex`; `manage_manure status` → `manureAlerts` + `manureReconciliation` + `daysToFull` + `mmpCadenceView`; `get_field_status` → soil/N/P/K projection | None (all read-only) | n/a | `extendedSystems.compliance.manureManagementPlan`, `manureApplicationRecords`, `extendedSystems.manureStorage`, `fields[].soil` | `get_mmp_status` data includes `mmpRequired`, `effectiveAnimalUnits`, `annualUpdateStatus`, `feeCollection: 'implemented_provisional_simulation_only'`, `externalSubmission: 'not_performed'`; `manage_manure status` includes per-facility `fillFraction`, `freeboardKg`, `daysToFull`, `mmpCadence`, alerts | None (reads only); NAV sees `manureFacilityNavCents`, `complianceLiabilityNavCents` | `tools/registry/compliance.ts#complianceToolEntries` (`get_mmp_status` ~777), `tools/registry/observe.ts#observeToolEntries` (~1143), `tools/registry/manure-storage.ts#manureStorageToolEntries#status` (~210), `engine/manure-management.ts#manureManagementStatus` (~204), `engine/manure-storage.ts#manureAlerts/mmCadenceView/manureReconciliation` | source-verified |
-| Reachable | No hidden prerequisites. `apply_manure` is advertised even with no herd (handler returns `UNKNOWN_ID`); orientation reads need no herd | `availableToolsForState` filters by phase/domain; `get_*` are phase `'*'` so always callable; `manage_manure` is `field_work` phase M/A/E | Catalog required for `get_mmp_status`: absent `context.catalog.animals` returns `VALIDATION_ERROR` | — | — | Opening state has one layer herd and scenario-installed CFO facility (source-verified) | `get_mmp_status` advertises `statusTool: 'get_mmp_status'` pointers in filing results | — | `tools/registry.ts#availableToolsForState` (~1054), `engine/scenario.ts#LIVESTOCK`, `catalog/data/animals/animals.json#facility_swine_finisher_small` | source-verified |
-| Executed | `normalizeToolArgKeys` then `validateToolArgs`; Night blocks mutations (`PHASE_NOT_ALLOWED`), reads remain callable | Dispatcher guard at `dispatcher.ts#invokeToolCore` (~1242) | Read handlers return `{state, code:'OK', data}` unchanged | — | — | — | — | — | `runner/dispatcher.ts#invokeToolCore`, `runner/tool-validation.ts#validateToolArgs` | source-verified |
-| Effective | `effectiveAnimalUnits = max(animalUnitCapacity, herdAnimalUnits)` where `animalUnitCapacity` includes `manureStorageAnimalUnits(state)`; threshold `> 500` AU. Fill/fee/application/field reads all read persisted truth | — | — | — | — | `manureManagementStatus` reads plan, facilities, herds, applications; `get_field_status` reads `field.soil` after `apply_manure`/`applyFinishedCompost` wrote scaled nutrients | `manureAlerts` ids (`manure:*`) mapped by `noticeEnablingTool` | — | `engine/manure-management.ts#manureManagementStatus` (238–260), `engine/manure-storage.ts#manureStorageAnimalUnits` (via `manure-management.ts#45`), `engine/observe-alerts.ts#noticeEnablingTool` (4512) | source-verified |
-| Observable/recoverable | Status discloses `thresholdAu`, `classification`, `initialFilingStatus`, fee quotes, `annualUpdateStatus`, `annualUpdateCadence`, `facilityWarnings`, `constructionPermitReviewRequired`; applications tool filters by year; `manage_manure status` discloses `turnDue`, `alerts`, `haulsThisYear` | — | — | — | — | — | `engine/observe.ts#manureReadinessObservation` (~3847) publishes `mmap` planFiled/due/overdue, storage fill%, windrow stage, mass ledger, application rows with `efficacyFactor`/`setbackBreach` | — | `engine/observe.ts#manureReadinessObservation`, `engine/manure-storage.ts#mmpCadenceView` (1290) | source-verified |
-| Settled/durable | Orientation reads do not post; NAV bucket `complianceLiabilityNavCents` is keyed to filings and survives ticks | — | — | — | Night settlement (`settlementSweepsNight`, `advanceManureStorageNight`) writes the truth these reads project | `assertStateInvariants` → `assertManureApplicationRecords`, `assertManureManagementPlanState`, `assertManureStorageState`, `assertManureStorageMassConservation`, `assertLedgerBalanced` | — | `postLedgerEntry` used by all mutation paths; `computeNav` folds `manureFacilityNavCents` and `complianceLiabilityNavCents` | `engine/state/manure-invariants.ts`, `engine/state/invariants-extra.ts#assertManureStorageState`, `engine/state/invariants.ts#assertStateInvariants`, `engine/scoring.ts#computeNav` | source-verified |
-| Repeatable/economical | Re-reading is idempotent; no fee charged by reads | — | — | — | — | — | — | — | `tools/registry/compliance.ts#get_mmp_status` returns state unchanged | source-verified |
+| Gate | Result | Evidence |
+|---|---|---|
+| Exposed — one registry entry, correct phase/domain | Pass | `complianceToolEntries`, `observeToolEntries`, `manureStorageToolEntries`, `observabilityToolEntries` |
+| Reachable — no hidden state to call | Pass | no `available` predicate, no prerequisite domain; `get_field_status` is `*` |
+| Executed — handler mutates/reads real state | Pass | handlers call `manureManagementStatus`, `manureAlerts`, `manureReconciliation` |
+| Effective — reads consume persisted truth | Pass with caveat | `get_mmp_status` uses state-derived AU; status-with-storage readout only |
+| Observable — state, prerequisites, next tool | Partial | `enablingTool: get_mmp_status` in `file_report` refusals; `manage_manure status` drops alert text |
+| Settled / durable | n/a (read stage) | — |
+| Repeatable | Pass | pure reads |
 
-## Complete trace
+## Outcome
 
-- **Orientation sequence the agent would run:** `get_mmp_status()` → `get_manure_applications()` → `manage_manure action=status` → `get_field_status(field_id)`. All four are phase `'*'` except `manage_manure` (M/A/E), so Morning is sufficient.
-- **Applicability:** `manureManagementStatus` builds `configuredFacilities` from `compliance.manureFacilities` (opening: swine finisher small = 1,000 × 0.4 = 400 AU; apiary yard), plus any housing with a `facilityId`. `animalUnitCapacity = Σ contributingAu + manureStorageAnimalUnits(state)`; `herdAnimalUnits` sums live `head × auPerHeadForSpecies`; `effectiveAnimalUnits = max(...)`; `mmpRequired = effectiveAnimalUnits > 500`. **This matches the required greater-of rule (source-verified).**
-- **Fee/application/field agreement:** `annualFeeQuoteCents = manureManagementAnnualFeeCents(effectiveAnimalUnits)` (min 1,500c, cap 50,000c, 15c/AU); `manureApplicationRecordCount` from the same records `get_manure_applications` and `manage_manure status` read; `get_field_status` soil N/P/K is the same `field.soil` that `apply_manure` and `applyFinishedCompost` mutate. No second authority found.
-- **Known divergence (MF-01):** `manureManagementStatus` calls `mmpCadenceWindow(mmpState, state.clock, 0, mmpRequired)` (grace 0), while `sweepMmpDeadlines` and `mmpCadenceView`/`complianceRequirements` use `MMP_ANNUAL_UPDATE_GRACE_DAYS = 30`. Status `annualUpdateStatus` therefore flips at the anniversary, 30 days before Night enforcement calls it late.
-- **Horizon limit (MF-09):** a filing stamps `anniversaryDayOfCropYear = state.clock.day` in year 0; `mmpCadenceWindow` iterates years `filedAt.yearIndex + 1 … clock.yearIndex`, which is empty for a 365-day (yearIndex 0) run. Invariant `initialFiledAt.yearIndex >= 0` forbids a pre-filed prior-year plan. Annual update/due/overdue inside a single season is therefore impossible from any tool-minted state.
+Fully functional as a read/orientation surface, with two defects: the MMP cadence
+grace-window disagreement (F-01) and the status read's id-only alerts (F-06).
 
-**Findings referenced:** MF-01 (Medium), MF-09 (High), MF-15 (High, economic context).
+Evidence classes: `source-verified` for every row; runtime behaviour not re-probed.
+

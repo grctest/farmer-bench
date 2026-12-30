@@ -1,20 +1,30 @@
-# Spray-hand stage 3 — Skill, certification and training
+# Stage 3 — Skill, certification and training
 
-**Result: Pass.** Evidence: source-verified.
+## Scope
+
+Spraying requires both `sprayer_applicator` and `wps_handler`. Verify both exam IDs, the 6,000¢ fee, 0.7 base pass probability scaled by skill, `MAX_CERT_ATTEMPTS = 12`, the 7-day cooldown, +0.1 skill on pass, persistence/observability, `SPECIALTY_FOR_OPERATION.spray = spray_hand`, and the two certification gates.
+
+## Stage verdict
+
+**Partially functional** — the certification loop is implemented and persisted end to end; the RUP label gate accepts either certificate (SPRAY-05).
 
 ## Evidence matrix
 
-| Requirement | Source | Class |
-|---|---|---|
-| Both cert ids present | `engine/workforce.ts#CERT_EXAM_IDS` :1180–1187 (`sprayer_applicator`, `wps_handler`) | source-verified |
-| Cost 6,000¢ per attempt | `CERT_EXAM_COST_CENTS = 6_000` :59; ledger post :1083–1099 | source-verified |
-| Base pass 0.7 scaled by skill | `CERT_EXAM_BASE_PASS_PROB = 0.7` :60; `certExamPassProbability` :1013–1026 (`0.7 * min(1, skill/floor)`, floor 0.6 for the two spray certs) | source-verified |
-| Max 12 attempts, 7-day cooldown | `MAX_CERT_ATTEMPTS = 12` :61, `CERT_RETRY_COOLDOWN_DAYS = 7` :62; enforcement :1053–1079 | source-verified |
-| +0.1 skill on pass | `TRAINING_SKILL_GAIN = 0.1` :56, applied :1150–1156 | source-verified |
-| Failures/cooldown/cost persisted and observable | `workerSeams.certAttempts/nextAttemptDay/nextAttemptYearIndex`; `observe.ts#CrewReadinessObservation.certAttempts/nextAttemptDay` | source-verified |
-| `SPECIALTY_FOR_OPERATION.spray = spray_hand` | `scheduler/index.ts` :251 | source-verified |
-| Both certs block an uncertified spray binding | `SPRAY_REQUIRED_CERTIFICATION`/`WPS_REQUIRED_CERTIFICATION` :197,203; `operatorQualifiedForOperation` :367–372; `TASK_KIND_SPECS.spray.requiredCertifications` (`task-assignments.ts:109–115`) | source-verified |
+| Layer | Detail | Source symbol | Evidence class |
+|---|---|---|---|
+| Public tool / schema | `manage_workforce action=certify` (workerId, certification/cert). | `tools/registry/workforce.ts#workforceToolEntries` `certify` | source-verified |
+| Exam IDs | `CERT_EXAM_IDS = ['sprayer_applicator','wps_handler','cdl','equipment_training','livestock_safety','vet_assistant']`. | `engine/workforce.ts#CERT_EXAM_IDS` | source-verified |
+| Cost / pass / cap / cooldown | `CERT_EXAM_COST_CENTS = 6_000`, `CERT_EXAM_BASE_PASS_PROB = 0.7`, `MAX_CERT_ATTEMPTS = 12`, `CERT_RETRY_COOLDOWN_DAYS = 7`. `certExamPassProbability` scales by `skill / minSkill` for the relevant specialty floor (0.6 for spray). | `engine/workforce.ts#attemptCertification`, `certExamPassProbability` | source-verified |
+| Handler / mutation | `attemptCertification`: rejects unknown worker/unemployed/unknown cert/already-held/attempts≥12/cooldown/cash; posts a balanced `professional_fees`/`cash` ledger entry; increments `certAttempts`; rolls seeded Bernoulli on `labour.cert`; on failure stamps `nextAttemptDay`/`nextAttemptYearIndex`; on pass adds cert and +0.1 skill (cap 2). | `engine/workforce.ts#attemptCertification` | source-verified |
+| Persistence | `WorkerSeamState.certAttempts`, `nextAttemptDay`, `nextAttemptYearIndex`; `WorkerState.certifications`, `skill`, `training`. | `engine/state/foundation-seams.ts`; `engine/labor.ts#WorkerState` | source-verified |
+| Observation | `manage_workforce action=status` reports `certAttempts`; `CERT_EXAM_FAILED` data includes `costCents`, `passProbability`, `attempts`, `nextAttemptDay`. | `tools/registry/workforce.ts` `status`/`certify` | source-verified |
+| Scheduler mapping | `SPECIALTY_FOR_OPERATION.spray = 'spray_hand'`; `operatorQualifiedForOperation` requires both `SPRAY_REQUIRED_CERTIFICATION='sprayer_applicator'` and `WPS_REQUIRED_CERTIFICATION='wps_handler'`; earned spray creds satisfy the `spray_hand` mapping. | `engine/scheduler/index.ts#SPECIALTY_FOR_OPERATION`, `operatorQualifiedForOperation` | source-verified |
+| Label RUP gate | `applicatorCertifiedFor` returns true when either certificate is present; `checkApplicationLabel` calls `rupPermitted(label.restrictedUse, applicatorCertified)`. | `tools/work-order-label-checks.ts#applicatorCertifiedFor`; `engine/application-constraints.ts#rupPermitted` | source-verified |
 
-## Trace
+## Trace summary
 
-`manage_workforce action=certify` (or `train_worker` with certification) → dispatcher batch isolation (`dispatcher.ts#invokeBatch:1785–1798`) → `workforce.ts#attemptCertification`: validate employed/id/cooldown/cash → `postLedgerEntry(professional_fees debit, cash credit)` → seeded `bernoulli(..., 'labour.cert', ...)` → pass writes cert + skill + training, fail writes attempts + absolute-day cooldown. Note SPRAY-04: the label rate unit is misnamed in `application-constraints.ts#protectionProductLabel` (L/ac copied into an `lb/ac` field); numerically the gate is consistent.
+The certification loop is complete: cost, seeded pass, cooldown, attempt cap and skill increase are all persisted and the scheduler hard-blocks a spray order for a hand missing either certificate until activation, where `operatorQualifiedForOperation` re-checks. The only gap is that the restricted-use label gate accepts a worker holding only one of the two certificates (SPRAY-05), which can let an order book while activation then refuses it.
+
+## Findings referenced
+
+- SPRAY-05.

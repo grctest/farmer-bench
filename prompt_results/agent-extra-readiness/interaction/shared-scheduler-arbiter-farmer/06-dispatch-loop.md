@@ -1,75 +1,63 @@
-# Stage 6 — Dispatch loop
+# 06 — Dispatch loop
 
-**Question:** does `runScheduler` call the sort/preempt/select helpers, and are
-chosen orders actually settled (real mutation, not a notice)?
+## Scope
 
-## Entry point and tick placement
+Trace `runScheduler`; does the live loop call the sort/preempt/select helpers, and are chosen orders actually settled?
 
-`src/farmbench/engine/scheduler/index.ts#createSchedulerSystem` (lines 2282–
-2711) returns the system named `scheduler`. `lat.md/simulation.md#Tick ordering`
-places it in `CANONICAL_SYSTEM_ORDER` between climate and agronomy (line 21);
-`runTick` advances the clock first and passes the just-closed phase as
-`completedClock`. The system calls `runScheduler` at lines 2528–2536.
+## Contract
 
-## `runScheduler` trace (`index.ts:655–1580`)
+`lat.md/scheduler.md#Scheduling loop`: `createSchedulerSystem` wraps `runScheduler`, dispatches queued work at each tick, posts fuel and wear costs, gates crop completion, and enforces qualification/truck-slot/fatigue rules. `lat.md/simulation.md#Tick ordering` describes the four-phase clock.
 
-1. Derive resources/reserve once (`capacityResourcesForState`,
-   `resolveOverheadReserveHours`, `crewSlotsAfterReserves`, 676–716) so the
-   capacity snapshot agrees with `get_action_capacity`.
-2. `resumeWeatherPausedOrders` reactivates gated pauses using `sortWorkOrders`
-   (717–726, implementation 1695–1972).
-3. **Sort active:** `const active = sortWorkOrders(orders.filter(...active))`
-   (738–740); build squad last-run map (749–762); produce `dispatchOrder`
-   (807–822) — direct `active` when ≤1 squad, otherwise
-   `capacity.ts#orderSquadSlotClaims` to give every squad a floor.
-4. **Active loop** (824–1205): rejects shared bindings, truck-slot overflow,
-   exhausted/unqualified operators, unknown/blocked field, broken machine,
-   failed capability verdict, stop-rule breach; then claims slots, apportions
-   crew hours, applies fatigue slip and
-   `advanceWorkOrder` (1119–1133), commits zones (1139–1183), and posts
-   `WORK_ORDER_COMPLETE` / `WORK_ORDER_PAUSED` effects.
-5. **Queued loop** (1240–1509): `selectNextQueuedOrder` (1241), field/truck
-   gates, `availableSlotsFor`, operator qualification, `preemptQueuedOrder`
-   (1309) → `preemptForHigherPriority` (1676), then
-   `reserveWorkOrder` → `activateWorkOrder` (1416–1417), seed inventory and
-   expense settlement for planting (1440–1504).
-6. Reconcile `nextOrders`, apply effects, charge worked operator hours,
-   `assertStateInvariants`, return `SchedulerResult` (1512–1579).
+## Source trace
 
-`createSchedulerSystem` then, for each progressed order, calls
-`recordCompletedWorkOrder` (2540), `postWorkOrderCosts` for fuel/wear
-(2556–2577), `applyFieldOperationCompletion` (2616) and
-`applyCropWorkOrderCompletion` (2689), with fail-closed settlement via
-`failCropSettlement` (2681–2705). Terminal crop catalog faults never turn a
-completed order back into `failed` (see `failCropSettlement`, 143–176).
+- `src/farmbench/engine/scheduler/index.ts#runScheduler` (line 662) is invoked by `createSchedulerSystem` (index.ts:2299) which is registered as the `scheduler` TickSystem in `src/farmbench/engine/systems.ts:240`. Every `end_phase`/`end_day` tick runs it.
+- Ordering inside `runScheduler`:
+  1. Derive capacity once from state (`capacityResourcesForState`, `phaseCapacity`, `resolveOverheadReserveHours`).
+  2. At Night, cancel stale paused orders, release stale machines, apply the overdue priority bump (`index.ts:2415-2445`).
+  3. Resume weather-paused/operator-paused orders on gates.
+  4. Dispatch active orders in `sortWorkOrders` order (index.ts:745).
+  5. Loop over queued orders: `selectNextQueuedOrder` (index.ts:1256); on a capacity shortfall call `preemptQueuedOrder` (index.ts:1324) → `preemptForHigherPriority` (index.ts:1716); on success `reserveWorkOrder` + `activateWorkOrder` (index.ts:1432-1433).
+  6. Progress each active order via `advanceWorkOrder` (workers/fuel/wear/gate effects), and the wrapper posts ledger costs and emits `WORK_ORDER_COMPLETE`.
+- The chosen orders are settled, not cosmetic: the progression loop calls `advanceWorkOrder` and captures `progressed` entries; `createSchedulerSystem` posts fuel and wear entries to the ledger and gates crop completion.
+
+## Evidence (`probe-verified`, seed 1)
+
+Two queued `till` orders, `WO-LOW` priority 0 and `WO-HI` priority 9, one crew/two machines, `runScheduler` ticks (`fieldHours = 4`, `seed = '1'`):
+
+```
+t=0 WO-LOW:queued priority=0 progress=0%  WO-HI:active priority=9 progress=0%
+t=1 WO-LOW:active progress=0%             WO-HI:complete progress=100%
+t=2 WO-LOW:active progress=67%            WO-HI:complete
+t=4 WO-LOW:complete progress=100%         WO-HI:complete
+```
+
+The higher-priority order is dispatched, completes, and the lower-priority order runs to settlement afterwards.
 
 ## What works
 
-- All three named helpers are live: `sortWorkOrders` (738, 1734, 1769, 1871),
-  `selectNextQueuedOrder` (1241), `preemptForHigherPriority` via
-  `preemptQueuedOrder` (1309/1676).
-- Chosen orders are **settled**, not merely announced: bindings,
-  `progressPct`/coverage, ledger entries, seed inventory, operations log and
-  crop completion are all real state mutations.
-- Idempotency guards exist at each seam (commit bits, `seedSettled`,
-  once-keyed notices, reversal on blocked bale at 2632–2643).
+- The live loop calls every helper the docs name (`sortWorkOrders`, `selectNextQueuedOrder`, `preemptForHigherPriority` via `preemptQueuedOrder`, `runScheduler`), and chosen orders really progress and complete.
+- Settlement is real (ledger fuel/wear, progress, completion effects).
 
-## What is broken / missing for this lens
+## What is broken or missing
 
-- When no slot is free, the selected order is left queued and the engine emits
-  a `CAPACITY_SHORTFALL` notice with `enablingTool: 'hire_contractor'`
-  (1386–1402). That notice is advisory; the order does not progress. This is
-  honest, but it means "fair arbitration" can be dominated by a 1-slot fleet —
-  an agent must hire or buy capacity for a second enterprise to make progress.
-- The winner of selection is not emitted as an effect, so an agent cannot
-  directly observe *why* an order was chosen from the dispatch trace; it must
-  infer from the `fairness` read (stage 1) and the resulting status change.
+- **The generic activation path does not queue on a busy resource.** `activateOperationWorkOrder` (`src/farmbench/tools/registry-work-order-activation.ts`) checks `boundMachineIds(otherOrders).includes(machineId)` → `MACHINE_BUSY` (line 1133) and `boundOperatorIds(otherOrders).includes(operatorId)` → `OPERATOR_BUSY` (line 1147) *before* the capacity-queue branch at line 1159. With one tractor/one operator, `activate_work_order` refuses the second order and leaves it `proposed` (probe below), so the generic work-order path cannot build a queue at all. Domain tools (`plant_field`, `spray_field`, `fertilise_field`, `harvest_field`, `apply_lime`) route through `maybeActivateCropWorkOrder` → `activateCropWorkOrderCore` (`src/farmbench/tools/registry-work-orders.ts:2829,2987`) which converts a capacity failure into `queueWorkOrder(order, 'phase_capacity')` and returns `QUEUED`. The two paths disagree.
+- **`proposed` orders never dispatch.** Only `active` and `queued` are considered by the loop; an order created with `start_work_order` stays `proposed` until activated. That is by design (the observation surfaces it as an alert), but it means an agent that only calls `start_work_order` will never see arbitration.
+- **`runScheduler` does not re-check starvation protection after preemption** (see 07).
+
+Probe (`seed 1`, public tool surface):
+
+```
+configure: OK
+start1: OK WO-001
+start2: OK WO-002
+activate1: OK active
+activate2: MACHINE_BUSY
+obs: WO-001 active priority 0; WO-002 proposed priority 0
+```
 
 ## Fix
 
-- Emit a bounded `WORK_ORDER_SELECTED` effect carrying
-  `{ orderId, reason: 'priority' | 'starvation' | 'enterprise-age' }` from the
-  queued loop so the arbitration decision is auditable in the session trace.
-- Document the `CAPACITY_SHORTFALL` path in `lat.md/scheduler.md#Capacity` as
-  the point where fairness yields to fleet size, with the priced remedy
-  (`hire_contractor`) already named by the notice.
+- In `src/farmbench/tools/registry-work-order-activation.ts#activateOperationWorkOrder`, when the specific machine/operator is held by another order and the order is otherwise valid, return `QUEUED` via `queueWorkOrder(order, 'resource_busy')` instead of `MACHINE_BUSY`/`OPERATOR_BUSY` (or at least accept an explicit `queue: true` argument), matching the field-tool path.
+- Document in `lat.md/scheduler.md#Scheduling loop` that `proposed` orders need activation and that `activate_work_order` refuses a bound machine rather than queueing (or fix the inconsistency).
+
+Evidence class: `source-verified` + `probe-verified (seed 1)`.

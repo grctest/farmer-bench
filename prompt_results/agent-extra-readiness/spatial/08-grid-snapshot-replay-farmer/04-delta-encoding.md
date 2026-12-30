@@ -1,69 +1,41 @@
-# Stage 4 — Delta encoding
+# Delta encoding
 
-**Question:** drive `encodeFieldDelta`; are dirty chunks sorted and the payload deterministic
-across replays? Is the field-level delta used by the persisted record, or only asserted in tests?
+## Question
 
-**Contract from docs.** `lat.md/spatial-internals.md#Delta encoding` (`:45-52`) says chunks are
-sorted ascending, exact Float32 inequality flags a whole chunk, clean chunks are skipped, and
-`grid-chunk-delta-v1` uses explicit `chunkLens` for short edge chunks. `lat.md/spatial-realism.md#Grid snapshots`
-(`:45`) names both `encodeFieldDelta` and `encodeRecordFieldDelta` as producers of the wire format.
+Drive `encodeFieldDelta`; are dirty chunks sorted and the payload deterministic across replays? And is the field-level delta used by the persisted record, or only asserted in tests?
 
-## What works (source-verified)
+## Contracts (docs)
 
-- `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta` (`:2112-2128`) builds a delta from
-  the **live** entry: `grid: entry.field.grid`, `data: entry.field.layers[layer]`, and
-  `gridChunks: entry.dirty.dirtyList()`. `DirtyChunks.dirtyList()` returns sorted chunk ids, and
-  `encodeGridChunkDelta` (`:2085-2108`) preserves that order into `gridChunks`/`chunkLens`.
-- `encodeChunkSlices` (`:2059-2082`) packs only the dirty chunks' cells into one Float32 vector and
-  calls the shared `encodeDelta`; `chunkLens` is authoritative geometry. With no dirty chunks it
-  emits an empty delta (`encodeDelta(packed, [], 1)`), so a clean layer carries no cells.
-- `src/farmbench/engine/spatial/grid-tick.ts#decodeFieldDelta` (`:2163-2212`) enforces sorted, in-range
-  chunk ids (`chunkId <= previousChunk` throws, `:2188-2195`), matching `chunkLens` to
-  `chunkCellRange` (`:2197-2200`), and geometry agreement with the payload (`:2177-2179`), then
-  overlays onto a copy of the base raster (`:2204-2210`). No timestamps or wall-clock input enter
-  the record, so the payload is deterministic across replays.
-- The persisted record does use a delta: `src/farmbench/persistence/grid-snapshots.ts#encodeAllLayerDeltas`
-  (`:72-83`) sorts `Object.keys(record.layers)` and calls `encodeRecordFieldDelta` per layer, which
-  rebuilds geometry and dirty bits from the full snapshot and produces the same sorted wire format
-  (`grid-tick.ts#encodeRecordFieldDelta :2135-2160`).
+- [lat.md/spatial-realism.md#Grid snapshots](../../../../lat.md/spatial-realism.md) — "the tick produces `grid-chunk-delta-v1` via `encodeFieldDelta` or `encodeRecordFieldDelta`, with explicit `chunkLens`".
+- [lat.md/spatial-internals.md#Delta encoding](../../../../lat.md/spatial-internals.md) — chunks sorted ascending, clean chunks skipped, deterministic byte records.
+- [lat.md/persistence-formats.md#Grid snapshots](../../../../lat.md/persistence-formats.md) — records use `grid-chunk-delta-v1`; layer names sorted before encoding.
 
-## What is broken or missing for the agent
+## Source
 
-1. **`encodeFieldDelta` has no live caller in `src/`.** A source-wide search finds it only at its
-   definition (`grid-tick.ts:2112`) and in tests
-   (`tests/unit/engine/p1-spatial-realism.test.ts:220,227`,
-   `tests/unit/engine/grid-tick-wiring.test.ts:438`, `tests/unit/engine/grid-audit-fixes.test.ts:604`).
-   The persisted record uses the parallel helper `encodeRecordFieldDelta` instead. This is exactly
-   the "published helper with no caller" defect the prompt flags: the docs' field-level delta
-   encoder is dead in production. `decodeFieldDelta`, by contrast, is live (used by
-   `restoreGridSnapshotsForReplay :246`).
-2. **Redundant payload.** `persistGridSnapshots` stores `{ ...record, kind, deltas }`
-   (`grid-snapshots.ts:52-55`). `record` already contains every full raster layer; `deltas` then
-   encodes the dirty-chunk values of those *same* layers. On replay,
-   `restoreGridSnapshotsForReplay` restores the full rasters (`:243`) and then overlays the deltas
-   (`:245-252`) — i.e. it writes back identical bytes. `assertRestoredGridChecksum` (`:163-202`)
-   confirms the overlay still equals `checksumV2`, so the deltas add no fidelity, only size.
-   The doc's "base rasters retained only for clean chunks" (`grid-tick.ts#encodeRecordFieldDelta`
-   comment `:2131-2133`) is not what the code stores.
-3. **The agent cannot exercise the codec.** `get_grid_status` exposes dirty chunk ids and delta
-   checksums but no encode/decode tool. Determinism is therefore a behind-the-scenes guarantee,
-   not something the agent can verify for the persona's "deterministic across replays" check.
-4. Runtime under `--seed 1` was **not re-probed** (operator constraint); determinism claims are
-   derived from the codec's deterministic construction and committed test assertions.
+- `src/farmbench/engine/spatial/grid-tick.ts#encodeFieldDelta` (L2126) encodes the live dirty-chunk slices of one layer; `#encodeRecordFieldDelta` (L2149) builds the same record from a persisted `GridSnapshot`; `#decodeFieldDelta` (L2177) applies it and rejects unsorted/out-of-range chunks.
+- `src/farmbench/persistence/grid-snapshots.ts#encodeAllLayerDeltas` (called from `persistGridSnapshots`, L40) sorts `Object.keys(record.layers)` and calls `encodeRecordFieldDelta` for each layer. The field-level `encodeFieldDelta` has **no production caller** — `rg` finds only its declaration plus tests (`tests/unit/engine/grid-tick-wiring.test.ts`, `p1-spatial-realism.test.ts`, `grid-audit-fixes.test.ts`).
 
-## Fix
+## Fixed-seed probe
 
-- Either call `encodeFieldDelta(seed, fieldId, layer, world)` from `snapshotSessionGrid` before
-  `commitPhase` and pass those live deltas to `persistGridSnapshots` (removing
-  `encodeRecordFieldDelta` from the hot path), or delete `encodeFieldDelta` from the public docs
-  and source and name `encodeRecordFieldDelta` as the single encoder. Avoid two doc-named
-  encoders with only one live.
-- Persist **either** a compact base-plus-delta record (with an allocation descriptor so clean
-  chunks need no base values) **or** the full rasters alone; do not store and replay both.
-- Add a read-only tool that returns a field's delta record stats (`gridSnapshotDeltaStats`) so an
-  agent can check sorted chunks/determinism without decoding rasters.
+`probes/probe-03-delta.seed1.ts` (output `probe-03-delta.seed1.out`), `seed = "1"`, at tick 1 (dirty chunks present) and tick 4 (night close):
 
-## Evidence
+| Check | Result |
+|---|---|
+| `kind` | `grid-chunk-delta-v1` |
+| dirty chunks at tick 1 | 52 of 52, strictly ascending |
+| deterministic within a run | true (`canonicalStringify` equality) |
+| deterministic across an independent seed-1 replay | true |
+| `decodeFieldDelta` reproduces the live `moistureMm` raster | true (cell-for-cell) |
+| layer deltas produced per record | 18 (one per `LAYER_NAMES`) |
+| after Night close (tick 4) | dirty bits cleared, delta has 0 chunks (all clean chunks skipped) |
 
-source-verified (call sites above); committed-artifact (tests that reference `encodeFieldDelta`,
-read only); runtime-probed: none.
+## What works
+
+- The persisted wire codec (`encodeRecordFieldDelta`) is deterministic, sorted, skips clean chunks, and round-trips through `decodeFieldDelta`.
+- `persistGridSnapshots` does use the record-level delta for every layer, so persisted records truly carry `grid-chunk-delta-v1` plus retained base rasters for clean chunks.
+
+## What is broken or missing
+
+- **Zero-caller published helper (F-05).** `encodeFieldDelta` is cited by the docs as the producer of the persisted wire format, but the live path uses `encodeRecordFieldDelta`; nothing in `src/` calls `encodeFieldDelta`. It is a test-only seam.
+  Fix: either wire `encodeFieldDelta` into a live seam (e.g. `get_grid_status` delta export or a replay helper) or annotate it as test-only and correct the doc references in `lat.md/spatial-realism.md` and `lat.md/spatial-internals.md`.
+- Minor: layers are sorted by `persistGridSnapshots` (`Object.keys(record.layers).sort()`), not by `encodeAllLayerDeltas`'s input order; both are deterministic, but the doc phrase "layer names are sorted before encoding" only holds at the `persistGridSnapshots` level.

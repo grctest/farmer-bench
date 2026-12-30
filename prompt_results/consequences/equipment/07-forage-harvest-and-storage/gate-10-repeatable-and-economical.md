@@ -1,44 +1,31 @@
-# Gate 10 - Repeatable and economical
+# Gate 10 — Repeatable and economical
 
-**Gate question:** does a second season terminate without harness faults, do guards fail safely, and is support cost separate from economic viability?
+**Verdict: Partial.** A second season terminates without harness faults (state is persisted and no year reset), guards fail safely, and support cost is separate from economic viability. The broken calibration seams and dead custom-hire helpers prevent a clean economic repeat.
 
-**Verdict: Not verifiable (runtime). Source-side: Partially supported.**
+## Repeatability (source-derived)
 
-Run identity: seed 1, ruleset `realism_v1`, standard opening, observability full, perturbation baseline, difficulty standard, stance pragmatist, 365 days; 730-day multi-season check specified but not executed. No probe was authorized, so no second-season run was performed.
+| Check | Result | Source | Evidence |
+|---|---|---|---|
+| Clock rollover does not fault or reset a running forage season | `advancePhase` increments `yearIndex` and resets `day` to 1; all forage/machinery state is retained | `engine/clock.ts#advancePhase` | source-verified |
+| Season-2 windrow/grazing state is re-usable | `forageFieldCutThisYear` only blocks the same `yearIndex`; an unbaled windrow remains and blocks the field (bounded terminal: bale or never cut) | `engine/forage.ts#forageFieldCutThisYear`, `#forageCutBlockReason` | source-verified |
+| Calibration staleness grows | `calibrationOverdue` compares absolute ordinals; prior-year stamps become overdue | `engine/calibration.ts#calibrationOverdue` | source-verified |
+| Repair/parts debt survives | `machine.outOfService`, `readyTick` persist; `repairPartsDelayDays` delays | `engine/machinery.ts#repairPartsDelayDays` | source-verified |
+| No phantom capacity after refused bales | `STORAGE_FULL` leaves windrow ready and inventory unchanged; next storage offered | `engine/forage.ts#baleForage` | source-verified |
+| Guards fail safely | `CROP_SCOPE_MISMATCH`, `IMPLEMENT_INCOMPATIBLE`, `MACHINE_OUT_OF_SERVICE`, `MACHINE_LAID_UP`, `WET_BALING_COMBUSTION_RISK`, `STORAGE_FULL` all return a refusal with a stated code and no partial mutation | `engine/scheduler/machine-capability.ts`, `engine/forage.ts` | source-verified |
+| Error handling on bad dispatch | `manage_forage` unknown action is `VALIDATION_ERROR`; unknown storage is `UNKNOWN_PRODUCT` | `tools/registry-work-order-forage.ts` | source-verified |
+| Replay idempotency | test/notice ids derived from year/day/sequence; emergency feed keyed by year; spoilage loss deterministic per seed/day/lot | `engine/forage.ts`, `core/ids.ts` | source-verified |
 
-## Consequence record
+## Economics (qualitative, source-derived)
+- **Support cost vs economic viability**: `FORAGE_TEST_COST_CENTS` 4,500¢, storage charges 0–2¢/kg, `MACHINE_LAY_UP_COST_CENTS` 8,500¢, calibration worker hours, repairs, fuel, and `hire_contractor` are all separately bookable. A well-managed second season can be economically viable: barn storage costs 0¢/kg with 0.5% monthly rot, early dry cut earns 1.08× and quality 92 base, and forage sells at an 18¢/kg anchor (realised price = min book, grade-adjusted market)).
+- **Handicaps that make a repeat uneconomic**:
+  - F1 charges every bale a 6% quality debit regardless of paying for baler calibration, and F3/F4 make mower/mulcher calibration payments yield zero benefit. The rational manager cannot buy back quality with real upkeep spend.
+  - F7 removes the cheap/short cut-window replacement option (`customHireWindow` quote) so any mower/baler breakdown forces a full `buy_machine` (used 1,837,500¢ for a baler) to preserve the window.
+  - F5/F6 mean barn fire spread and unsafe-feed refusal cannot alter the economics, so wet-bale risk is under-priced relative to the intended design.
+- A second season is source-repeatable: no constructor/init code fails on an already-populated `extendedSystems.forage` (collection caps are enforced by `assertForageState`).
 
-| Aspect | Public tool/action + schema | Availability predicate | Handler | Engine mutation | Scheduler/Night caller | Persisted state | Observation/alert | Recovery | Buyer/disposal gate | Ledger/NAV | Source symbol | Evidence |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| Second season terminates | n/a | n/a | n/a | Year clock advances; no forage-year reset | `advancePhase` | All state | n/a | n/a | n/a | No reset | `clock.ts#advancePhase` | source-verified for state; **runtime not verified** |
-| Guards fail safely | `manage_forage`, `start_work_order`, `repair_machine` | Invalid input | Handlers | Refusals leave state unchanged (unknown field/crop/storage, full storage, wet bale, no windrow, mismatched acres) | n/a | Unchanged on refusal | Refusal codes + enabling tool | Retry | n/a | None | `forage.ts`, `registry-work-order-forage.ts`, `registry-work-orders.ts` | source-verified |
-| Record bounds | Night | Many lots/tests | Pruning | 24 fields/lots/tests; monotonic sequences | Labor Night pass | Bounded seam | Status | n/a | n/a | No id reuse | `forage.ts#MAX_FORAGE_FIELDS`, `#MAX_FORAGE_LOTS`, `#MAX_FORAGE_TESTS` | source-verified |
-| Support cost vs economics | n/a | n/a | n/a | Machinery purchase (baler 3,500,000c, cutter 1,200,000c, roller 700,000c, mulcher 1,200,000c), repairs, diesel, storage, tests | n/a | n/a | n/a | n/a | n/a | Cash vs lot value | `equipment.json`; `forage-constants.ts` | committed-artifact + source-verified |
-
-## Economic sketch (source prices, not a runtime result)
-
-- Alfalfa band: 6,000 kg/ha, 40 ac = 16.19 ha, quantity factor 0.85 x quality factor. At full quality that is about 82,000 kg; at 18c/kg base the gross is about 1,480,000c before price factors, minus storage (barn 0c/kg) and the baler purchase.
-- A 21% bale can lose up to 20% of its mass per Night while risk stays high, so delay is expensive.
-- Field stack stores at 4%/month versus barn 0.5%/month; because storage kind cannot change after baling (F-07-05), a field-stack choice keeps costing.
-- Lab tests cost 4,500c each and can be repeated (F-07-18).
-- Emergency feed is bought at nominal value per kg when a budget is short.
-
-These are catalog/constant-derived estimates, not a simulated profit. No claim is made that a forage enterprise is profitable.
-
-## Guard behaviour
-
-- Storage full: refused with `STORAGE_FULL`, windrow kept, order requeued, costs reversed. **fails safely**
-- Wet bale: refused at bale time. **fails safely**
-- Wrong crop scope: `CROP_SCOPE_MISMATCH` with `configure_machine`. **fails safely** (but also refuses the mulcher on its own listed capability, F-07-07)
-- No operator/machine: order stays proposed/queued with an activation hint. **fails safely**
-- Record caps: `RECORD_CAP_EXCEEDED` with pruning of terminal records. **fails safely**
-- Cash short for test: `INSUFFICIENT_FUNDS`. **fails safely**
-- Emergency feed with no cash: does not fail safely (F-07-16).
-
-## Harness-fault surface
-
-No forage handler throws an unclassified error for ordinary bad input in the paths read: refusals are domain codes (`VALIDATION_ERROR`, `UNKNOWN_PRODUCT`, `PRECONDITION_FAILED`, `PREREQUISITE`, `STORAGE_FULL`, `RECORD_CAP_EXCEEDED`, `NO_FORAGE_STAND`, `ALREADY_CONTAINED`, `CAPACITY_EXCEEDED`, `WET_BALING_COMBUSTION_RISK`, `INSUFFICIENT_FUNDS`). `foragePriceFactor` throws `RangeError` only for a non-finite delay, which is engine input, not agent input. **source-verified**
-
-## Conclusion
-
-Source supports a second season structurally (no reset, bounded records), but repeatability, long-run economics and the 730-day legacy cannot be claimed without a run. Under the evidence contract this gate is **Not verifiable** at runtime and only **Partially supported** on source.
+## Recommendation (verdict driver)
+- Fix F1/F2 as one calibration change: read the baler stamp from `workingMachineId`, delete the Night lot lookup (or make it use the canonical lot id and remove the completion factor).
+- Wire `mowerSettings` via `configure_machine` (or drop the inert mower branch) and call `mulcherCalibrationLossPct` in the mulch completion path.
+- Wire `storeForageBale` to set `storageStructureId` and top-level `moisturePct` so F5's fire/contagion path and aeration work.
+- Apply `unsafeForageConsumptionBlock` in `consumeStoredForage` (F6).
+- Call `quoteCustomHireReplacement`/`customHireWindowAvailable` from a public tool (e.g. a replacement action on `manage_forage`/`repair_machine`) to deliver P4 (F7).

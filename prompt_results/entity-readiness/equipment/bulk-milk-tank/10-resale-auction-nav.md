@@ -1,32 +1,62 @@
 # Stage 10 — Resale, auction and NAV
 
-**Stage verdict: Fully functional** (economic caveat BT-USED-NAV).
+**Status: pass.** Evidence class: `source-verified`.
 
-Seed/ruleset/opening/horizon: `audit-bulk-tank-2026` / `realism_v1` / `standard` / day 1–365. Runtime not re-probed.
+## Resale
 
-## End-to-end trace
+- `resaleValueAtCondition` (`src/farmbench/engine/machinery.ts:493`) prices
+  `fullConditionValueCents × condition / 100`.
+- `withRecomputedResale` (`machinery.ts:550`) calls `realisticResaleValueCents`
+  (`machinery.ts:569`), which applies `appraisalResaleCents` (condition once,
+  engine-hours depreciation, `USED_MACHINE_SALE_HAIRCUT_PCT = 0.25`) and returns
+  0 for a leased machine.
+- The tank carries `acquisitionYearIndex`/`acquisitionDay` so its calendar age
+  counts (a drained idle cooler still ages).
 
-| Gate | Evidence class | Exact source / reality |
-|---|---|---|
-| Exposed — sale and auction tools | source-verified | `sell_machine` (registry/machinery.ts:1460), `list_machine_auction`/`settle_machine_auction`/`relist_machine_auction` (`tools/registry/machinery-auction.ts#auctionToolEntries`), all single registrations; `configureToolEntries` alias at machinery.ts:103. |
-| Reachable — price from real condition/hours | source-verified | `engine/machinery.ts#resaleValueAtCondition` (506) = fullCondition basis × condition/100; `#realisticResaleValueCents` (580) adds hours/age depreciation and the 0.25 haircut; `#machineBookValueCents` (1918) caps at recorded cost/ledger balance; `#machineSaleQuoteCents` (1905). Caller price/transport keys are echoed as ignored by the sale handler. |
-| Executed — auction economics | source-verified | `#auctionRealisedGrossCents` (1954) = `book × conditionFactor × 1/(1+hours/4000) × max(0.4, 1−age×0.04) × (1±0.10 noise)` on the `machinery.auction` stream; `#auctionMeetsReserve` (2013) gates gross; `#auctionSettlement` (2106) applies 3% commission and 15,000¢ transport. `AUCTION_COMMISSION_RATE` 1820, `AUCTION_TRANSPORT_CENTS` 1823, `AUCTION_AGE_DEPRECIATION_PER_YEAR` 1835, `AUCTION_MIN_AGE_FACTOR` 1837, `AUCTION_RELIST_COST_CENTS` 1829. |
-| Executed — failed sale and relist | source-verified | `machinery-auction.ts`: a failed reserve marks `not_sold` and posts the flat 7,500¢ fee **once** at settlement (`relistCostCents` stamp, lines 234–286); `relist_machine_auction` (390+) never recharges it; a second settle on `not_sold` returns `AUCTION_CLOSED`/`reserve failed: relist before settling again` (159–165). Leased kit is refused at list and relist. |
-| Effective — NAV counts asset and receivable | source-verified | `engine/scoring.ts#scoreFarmRun` (1291) → `#computeNav` (1032) → `#rawNavSums` machinery fold (780) = sum of `machine.resaleValueCents`; leased tanks have resale 0, so no phantom equity. Inventory `milk` lots contribute via `lot.valueCents` (771–774). |
-| Settled — lease return removes asset/liability, no double sale | source-verified | `machinery-system.ts#repossessExpiredLeases` (1612+) removes leased machines at expiry; `sellMachine` (equipment-acquisition.ts:78) filters the id; sale/auction settle once via once-keys and state removal; invariants at tick.ts:117 and dispatcher.ts:1620. |
+## Auction and sale
+
+- `auctionRealisedGrossCents` (`src/farmbench/engine/machinery.ts:2058`) applies
+  account age/hours depreciation (`AUCTION_AGE_DEPRECIATION_PER_YEAR = 0.04`,
+  floor 0.4 at `machinery.ts:1912-1914`), the used haircut, and a ±10% seeded
+  noise band (`AUCTION_MARKET_NOISE_PCT = 0.1`) over the
+  `machinery.auction` RNG stream.
+- `auctionSettlement` (`machinery.ts:2218`) charges 3% commission
+  (`AUCTION_COMMISSION_RATE`) and 15,000¢ transport (`AUCTION_TRANSPORT_CENTS`).
+- Failed reserves post one flat `AUCTION_RELIST_COST_CENTS = 7,500` and relisting
+  never charges it again (`machinery-auction.ts:399-440`).
+- `sell_machine` (`registry/machinery.ts:1503`) refuses leased kit
+  (`LEASED_MACHINE`) and a herd-bound tank (`MACHINE_IN_USE`), prices from
+  `machineSaleQuoteCents`, and posts cash + equipment + gain/loss entries once.
+- `auctionToolEntries` exposes `list_machine_auction`, `settle_machine_auction`
+  and `relist_machine_auction` (`src/farmbench/tools/registry/machinery-auction.ts`).
+
+## NAV and lease return
+
+- `scoreFarmRun` → `collectRawSums`
+  (`src/farmbench/engine/scoring.ts:852-864`) sums
+  `state.machinery.machines.resaleValueCents`; the tank's resale is a machine
+  line in `NavBreakdown.machinery` and is included in the total NAV identity.
+- `repossessExpiredLeases` (`machinery-system.ts:1704`) removes the asset at
+  expiry and emits `LEASE_EXPIRED`; a leased tank has `resaleValueCents: 0` and
+  `purchaseCostCents: 0`, so removing it changes no asset value.
+- Selling removes the tank from the fleet and the ledger credits the `equipment`
+  book value; a sale cannot post twice because the asset is gone from
+  `state.machinery.machines`.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
+| Gate | Result | Evidence |
 |---|---|---|
-| `resaleValueAtCondition` prices from condition and hours | source-verified | `machinery.ts#resaleValueAtCondition`, `#realisticResaleValueCents`, `#appraisalResaleCents` |
-| Auction = 3% + 15,000¢, 4%/yr with 0.4 floor, ±10% noise, 7,500¢ relist | source-verified | `machinery.ts#auctionRealisedGrossCents`, `#auctionSettlement`, constants 1820–1829/1835–1837; `machinery-auction.ts` |
-| NAV includes the tank and milk receivables | source-verified | `scoring.ts#rawNavSums` (771–783), `#computeNav`, `#scoreFarmRun` |
-| Lease return removes asset and liability | source-verified | `machinery-system.ts#repossessExpiredLeases`; `machinery.ts#realisticResaleValueCents` leased → 0 |
+| Exposed | Pass | `sell_machine`, `list_machine_auction`, `settle_machine_auction`, `relist_machine_auction`. |
+| Reachable | Pass | Delivered, unbound, non-leased tank. |
+| Executed | Pass | Sale/auction handlers validate, quote, post once. |
+| Effective | Pass | Condition/hours/age move gross; 3% + transport + haircut reduce net. |
+| Observable | Pass | Response returns gross, commission, transport, book, gain/loss, noise. |
+| Recoverable | Pass | `not_sold` relist path; rejected reserve posts 7,500¢ once. |
+| Settled | Pass | Included in NAV, no double post, lease return leaves zero book. |
 
-## Findings and notes
+## Finding
 
-- **BT-USED-NAV** (Medium, open) applies at acquisition rather than disposal: the used mint (574,200¢) is ~52% of the 1,100,000¢ price. The disposal helpers themselves are correct and once-only. See `findings-and-fixes.md`.
-- Prior report's "resaleValueAtCondition ignores hours" is a published-helper distinction, not a settlement defect: `auctionSettlement`/`realisticResaleValueCents` apply hours at the live path (`lat.md/machinery-labor.md#Acquisition and auctions`).
-
-Back to [pack index](README.md).
+- **F-TANK-04 (Medium):** the lease-return path removes the tank but leaves
+  `herd.tankMachineId` dangling; an agent that does not buy another tank is
+  stuck at `COOLER_UNAVAILABLE` with no unbind.

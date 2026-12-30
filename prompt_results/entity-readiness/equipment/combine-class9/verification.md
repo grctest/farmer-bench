@@ -1,59 +1,115 @@
-# Verification — The combine (class 9) (`combine_class9`)
+# Verification
 
-## Method and evidence classes
+Static verification on 2026-12-29 against the current `src/` and `lat.md/`
+tree. Seed `1`, standard ruleset, `standard` opening, 365-day horizon.
+No runtime probe or `bun test` was run.
 
-Source-first audit of the current codebase. Every material claim is labelled below. No test command, no CI check and no live model provider was invoked. The optional fixed-seed dispatcher probe was skipped per operator instruction, so runtime behavior was **not re-probed**.
+## Prompt-named source anchors
 
-| Class | Meaning | Used here |
+| Anchor | File | Symbol | Exported | Live callers | Evidence |
+|---|---|---|---|---|---|
+| `catalog/equipment.ts#parseEquipmentCatalog` | yes | yes | yes | loader, tests | source-verified |
+| `catalog/equipment.ts#EQUIPMENT_OPERATIONS` | yes | yes | yes | schema, work orders | source-verified |
+| `catalog/equipment.ts#validateMachine` | yes | yes | yes | parser | source-verified |
+| `catalog/grain-handling.ts#loadGrainHandlingCatalog` | yes | yes | yes | loader, drying | source-verified |
+| `engine/machinery.ts#checkMachineConfigure` | yes | yes | yes | configure, tests | source-verified |
+| `engine/machinery.ts#headerCoversCrop` | yes | yes | yes | capability, configure, tests | source-verified |
+| `engine/machinery.ts#COMBINE_SETTING_WINDOWS` | yes | yes | yes | planner speed, loss helper | source-verified |
+| `engine/machinery.ts#combineRotorLossPct` | yes | yes | yes | `applyCombineLoss` (short-circuited), tests | source-verified |
+| `engine/machinery.ts#crackedGrainDockPct` | yes | yes | yes | `applyCombineLoss` (short-circuited), tests | source-verified |
+| `engine/machinery-system.ts#applyCombineLoss` | yes | yes | no | `createMachinerySystem` tick | source-verified |
+| `engine/machinery.ts#applyMachineWear` | yes | yes | yes | Night wear pass, tests | source-verified |
+| `engine/machinery.ts#weatherWearMultiplier` | yes | yes | yes | wear, observe, scheduler | source-verified |
+| `engine/machinery.ts#breakdownHazard` | yes | yes | yes | Night hazard, tests | source-verified |
+| `engine/machinery.ts#machineGrounded` | yes | yes | yes | capability, scheduler, status | source-verified |
+| `engine/machinery.ts#GROUNDED_CONDITION` | yes | yes | yes | grounded checks | source-verified |
+| `engine/machinery.ts#machineFuelBurnL` | yes | yes | yes | tank draw, fuel helper | source-verified |
+| `engine/machinery.ts#machineHoursUntilService` | yes | yes | yes | status, service gate | source-verified |
+| `engine/machinery.ts#machineMaintenanceCostCents` | yes | yes | yes | maintenance tool, Night service | source-verified |
+| `engine/calibration.ts#CALIBRATION_KINDS` | yes | yes | yes | calibrate, status, specs | source-verified |
+| `engine/calibration.ts#CALIBRATION_INTERVAL_DAYS` | yes | yes | yes | calibrate, status | source-verified |
+| `engine/machinery-system.ts#applyCalibrationConsequences` | yes | yes | no | `createMachinerySystem` tick | source-verified |
+| `engine/equipment-acquisition.ts#buyMachine` | yes | yes | yes | `buy_machine` | source-verified |
+| `engine/equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes | `lease_machine` | source-verified |
+| `engine/equipment-acquisition.ts#sellMachine` | yes | yes | yes | `sell_machine` | source-verified |
+| `engine/machinery.ts#repairDowntimeDays` | yes | yes | yes | `machineRepairQuote` | source-verified |
+| `engine/machinery.ts#repairQuoteCents` | yes | yes | yes | dealer quote | source-verified |
+| `engine/machinery.ts#repairNetNavCents` | yes | yes | yes | repair tool, quote | source-verified |
+| `engine/machinery.ts#resaleValueAtCondition` | yes | yes | yes | valuation, status | source-verified |
+| `engine/machinery.ts#realisticResaleValueCents` | yes | yes | yes | valuation, quote, NAV | source-verified |
+| `engine/machinery.ts#auctionRealisedGrossCents` | yes | yes | yes | auction quote | source-verified |
+| `engine/machinery.ts#auctionSettlement` | yes | yes | yes | sell/auction/settle | source-verified |
+| `engine/drying.ts#safeStorageMoisture` | yes | yes | yes | drying/storage paths | source-verified |
+| `engine/storage-logistics.ts#storageCapacityAvailable` | yes | yes | yes | `unload_grain`, storage | source-verified |
+| `engine/machinery.ts#dieselQuoteCentsPerL` | yes | yes | yes | refuel, inputs | source-verified |
+| `tools/registry/machinery-logistics.ts#refuelToolEntry` | yes | yes | yes | registry | source-verified |
+| `tools/registry/machinery.ts#machineryToolEntries` | yes | yes | yes | registry | source-verified |
+| `engine/observe.ts#buildObservation` | yes | yes | yes | observation | source-verified |
+| `engine/tick.ts#runTick` | yes | yes | yes | facade / runner | source-verified |
+| `engine/ledger.ts#postLedgerEntry` | yes | yes | yes | every posting | source-verified |
+| `engine/scoring.ts#scoreFarmRun` | yes | yes | yes | runner/results | source-verified |
+| `engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | dispatcher, facade, tick | source-verified |
+
+Additional symbols cited by the prompt's implementation notes:
+
+| Anchor | Exported | Note |
 |---|---|---|
-| source-verified | Read directly from current implementation this audit | Yes — all stage matrices |
-| committed-artifact | Checked-in JSON / manifest, dated evidence only | Yes — catalog data, tool-codes, api-manifest |
-| historical | Prior report in this folder, lead only | Yes — prior findings table |
-| runtime-probed | Dispatcher run with recorded seed | **No** |
+| `engine/machinery.ts#COLD_START_UPSET_PCT` | yes | `0.25` |
+| `engine/machinery.ts#COLD_WEAR_MULTIPLIER` | yes | `4` |
+| `tools/registry/machinery-logistics.ts#lay_up_machine` | no (tool name) | registered by `layUpToolEntry`, `name: 'lay_up_machine'` |
+| `engine/crop-quality.ts#harvestGradeForCrop` | yes | harvest grade authority |
+| `tools/input-schema-fallbacks.ts#fallbackArgKeysFor` | yes | schema derivation |
+| `engine/machinery-system.ts#applyMachineOdometer` | no | called every tick |
+| `engine/machinery.ts#MACHINE_LAY_UP_COST_CENTS` | re-exported | defined in `machinery-system.ts` |
+| `engine/machinery.ts#COMBINE_ROTOR_LOSS_BASE_PCT` | yes | `2` |
 
-## Seed / ruleset / opening / horizon
+## Key live symbols verified
 
-- Seed `combine-c9-audit` recorded; ruleset `standard`; opening = default benchmark farm (starting fleet omits `combine_class9`); horizon = 365 days / 1,460 ticks. No probe executed with this seed.
+- `catalog/data/equipment.json` row: `id combine_class9`, `name "Combine (class 9)"`,
+  `kind combine`, `tier T2`, `acres_per_hour 7`, `fuel_l_per_hour 45`,
+  `grain_tank_bu 420`, `purchase_price_cents 24000000`,
+  `used_price_cents 12600000`, `lease_cents_per_month 540000`,
+  `lead_time_days 35`, `fuel_capacity_l 700`,
+  `capabilities ["harvest","unload_grain","transport_machine"]`,
+  `crop_scope []`. Absent from `starting_fleet`.
+- `startFleet` has `combine_class7`, `grain_header_20ft`, `corn_header_8row`,
+  `grain_truck_25t`; no class-9 row.
+- `machineCapabilityVerdict`, `machineServiceOverdue`, `machineBreakdownProbability`,
+  `applyHarvestDowntime`, `combineLossFromSettings`, `headerCompatibilityForCrop`,
+  `harvestToInventory`, `withWetHoldingClockAtHarvest`,
+  `machineryAuctionQuoteFor`, `completeReadyRepairs`, `runScheduledMaintenance`,
+  `applyMachineColdExposure`, `applyMachineLayUp`, `repossessExpiredLeases`.
+- `scoreFarmRun` → `collectRawSums` sums `machine.resaleValueCents` into the
+  `machinery` NAV bucket; forced liquidation hairut is `0.75`.
+- `assertStateInvariants` calls machine seam checks (conditions, tanks, fuel,
+  availability dates, combine settings, auctions).
 
-## Inspected sources (primary)
+## Unresolved prior claims re-checked
 
-- Catalog: `src/farmbench/catalog/equipment.ts#parseEquipmentCatalog`, `#EQUIPMENT_OPERATIONS`, `#validateMachine`; `src/farmbench/catalog/data/equipment.json` (committed-artifact); `src/farmbench/catalog/grain-handling.ts#loadGrainHandlingCatalog`.
-- Engine: `src/farmbench/engine/machinery.ts` (`applyMachineWear`, `weatherWearMultiplier`, `COLD_WEAR_MULTIPLIER`, `breakdownHazard`, `machineBreakdownProbability`, `machineGrounded`, `GROUNDED_CONDITION`, `machineFuelBurnL`, `machineHoursUntilService`, `machineMaintenanceCostCents`, `checkMachineConfigure`, `headerCoversCrop`, `repairDowntimeDays`, `repairQuoteCents`, `repairNetNavCents`, `repairPartsDelayDays`, `resaleValueAtCondition`, `realisticResaleValueCents`, `auctionRealisedGrossCents`, `auctionSettlement`, `COMBINE_SETTING_WINDOWS`, `combineRotorLossPct`, `crackedGrainDockPct`, `dieselQuoteCentsPerL`, `machineAvailableOrdinal`, `coldStartFailureRisk`, `machineColdExposureLossPct`, `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`, `withRecomputedResale`); `src/farmbench/engine/machinery-system.ts` (`createMachinerySystem`, Night wear/fuel/breakdown pass, `applyCombineLoss`, `applyCalibrationConsequences`, `applyMachineLayUp`, `applyMachineColdExposure`, `applyMachineOdometer`, `MACHINE_LAY_UP_COST_CENTS`); `src/farmbench/engine/calibration.ts` (`CALIBRATION_KINDS`, `CALIBRATION_INTERVAL_DAYS`, `calibrationOverdue`); `src/farmbench/engine/equipment-acquisition.ts` (`buyMachine`, `sellMachine`, `leaseMachineCostCents`, `machineTierAllowedFor`); `src/farmbench/engine/harvest.ts` (`headerMismatchOutcome`, `rockIngestionOutcome`, `hasCombineLossApplied`, `combineLossFromSettings`, `ROCK_INGESTION_DAMAGE_CENTS`); `src/farmbench/engine/crop-quality.ts#harvestGradeForCrop`; `src/farmbench/engine/crop-completion-harvest.ts`; `src/farmbench/engine/fuel-pricing.ts` (bulk tiers, 120¢ fallback, 15¢ delivery); `src/farmbench/engine/storage-logistics.ts#storageCapacityAvailable`; `src/farmbench/engine/drying.ts#safeStorageMoisture`; `src/farmbench/engine/contractor-capacity.ts` (`combine_harvest` pool).
-- Tools: `src/farmbench/tools/registry/machinery.ts#machineryToolEntries`, `src/farmbench/tools/registry/machinery-logistics.ts` (`unload_grain`, `refuel`, `lay_up_machine`, `calibrate_equipment`), `src/farmbench/tools/registry/machinery-configure.ts#configure_machine`, `src/farmbench/tools/registry/machinery-repair.ts#repair_machine`, `src/farmbench/tools/registry/machinery-auction.ts` (list/settle/relist), `src/farmbench/tools/registry/machinery/hire-contractor.ts#hire_contractor`, `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor`, `src/farmbench/tools/tool-codes.ts` (committed-artifact).
-- Cross-cutting: `src/farmbench/runner/dispatcher.ts#invokeToolCore` (post-invoke `assertStateInvariants`), `src/farmbench/engine/state/invariants.ts#assertStateInvariants`, `src/farmbench/engine/tick.ts#runTick`, `src/farmbench/engine/observe.ts#buildObservation`, `src/farmbench/engine/observe-alerts.ts`, `src/farmbench/engine/scoring.ts#scoreFarmRun`, `src/farmbench/engine/ledger.ts#postLedgerEntry`, `src/farmbench/engine/transaction-friction.ts#appraisalResaleCents`.
-- Design docs (intent only): all non-test `lat.md/*.md` read, with focus on `machinery-labor.md`, `crop-operations.md`, `crops.md`, `catalog-domains.md`, `catalog-loaders.md`, `tool-catalog.md`, `tool-plumbing.md`, `weather.md`, `land-water.md`, `finance.md`, `finance-night.md`, `scoring.md`, `simulation.md`, `core-primitives.md`, `state-model.md`, `invariants.md`, `tools.md`, plus root `README.md` and `CHANGELOG.md`. `plans/` and `deferred/` were not used for status.
+| Prior claim | Current result |
+|---|---|
+| COMMON-06 recommendationId absent from buy schema | Resolved: `fallbackArgKeysFor` admits and normalizes it. |
+| COMMON-08 lay-up silent Night no-op | Resolved: `lay_up_machine` posts 8,500¢ and returns `NO_COVERED_STORAGE`/`SHED_FAILED`. |
+| Invariants only at effect/tick boundaries | Resolved: dispatcher runs `assertStateInvariants` post-invoke (`runner/dispatcher.ts:1660`). |
+| F-EQ-02 odometer only in realism | Resolved: `applyMachineOdometer` runs unconditionally each tick. |
+| Acquisition tank / rotor-loss notice-only | Resolved: `catalogFuelStamp` fills 700 L; harvest completion writes graded lot value. |
+| C9-03 no annual cold-exposure cap | **Not reproduced**: `MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` is enforced. |
+| C9-01 used NAV basis far below price | **Still open** (C9-01). |
 
-## Registration and schema checks (source-verified / committed-artifact)
+## Notes on export status
 
-Single registration confirmed by direct grep of `name: '<tool>'` for every stage tool: `get_machinery_status` (machinery.ts:638), `buy_machine` (:831), `sell_machine` (:1460), `lease_machine` (:1681), `repair_machine` (machinery-repair.ts:57), `lay_up_machine` (machinery-logistics.ts:1520), `unload_grain` (:616), `refuel` (:799), `calibrate_equipment` (:112), `configure_machine` (machinery-configure.ts:148), `hire_contractor` (hire-contractor.ts:202), `list_machine_auction` (machinery-auction.ts:31), `settle_machine_auction` (:132), `relist_machine_auction` (:390), `schedule_maintenance` (machinery.ts:1612). No duplicate or placeholder/shadow registration found among these.
+`applyCombineLoss`, `applyCalibrationConsequences`, `applyMachineOdometer`,
+`applyMachineLayUp`, `applyMachineColdExposure` and their `MachineState`
+helpers are module-private engine internals, not public API. Their
+non-export is not treated as a defect (prior report F-01..F-04); the only
+consequence is that they cannot be unit-tested directly from outside the
+module, which is why the committed regressions exercise the public completion
+and system paths instead.
 
-Provider schema surface: `src/farmbench/tools/input-schema-fallbacks.ts#fallbackArgKeysFor` admits `recommendationId` with the snake_case alias (prior COMMON-06 resolved); `lay_up_machine` carries explicit `NO_COVERED_STORAGE` / `SHED_FAILED` codes (committed-artifact `tool-codes.ts`, prior COMMON-08 resolved).
+## Test artifacts read (not executed)
 
-## Resolved since prior audit
-
-### C9-03 / C9-COLD-CAP — annual cold-exposure cap is now enforced (source-verified)
-
-The prior finding said `applyMachineColdExposure` "never caps the number of exposures or the annual total". Current source disproves this:
-
-- `src/farmbench/engine/machinery.ts#machineColdExposureLossPct` still caps a single night at 8% (`min(8, severity × (4 + coldStartRisk × 16))`).
-- **New authority:** `src/farmbench/engine/machinery.ts#MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP = 6` (line 1609).
-- **Live consumer:** `src/farmbench/engine/machinery-system.ts#applyMachineColdExposure` (line 2643) computes `exposureCount` per machine-year from persisted `coldExposureCount` (reset when `lastColdExposureYearIndex` differs) and returns early when `exposureCount >= MACHINE_COLD_EXPOSURE_ANNUAL_NIGHT_CAP`. Each applied night increments `coldExposureCount` (line 2658). Loss still decays as `max(0.1, 1/(1 + count × 0.25))`; with the 6-night cap the worst-case annual total is bounded (~32% at severity 1 with summer-fuel risk).
-
-Thus the "no annual exposure cap" claim is **resolved in current source**. The prompt's post-remediation note lists C9-03 as still Medium; this re-run reports the source-verified reality instead. It is not re-reported as an open finding.
-
-### Other post-remediation items (source-verified, not re-reported)
-
-- COMMON-06 (`recommendationId` absent from the closed `buy_machine` schema) — resolved via `#fallbackArgKeysFor` (buy handler reads it at machinery.ts:999, with `UNKNOWN_RECOMMENDATION` / enablingTool `get_advice` codes).
-- COMMON-08 (lay-up as a silent Night no-op) — resolved: `lay_up_machine` returns explicit codes and posts one 8,500¢ ledger line; `applyMachineLayUp` runs in the Night pass (machinery-system.ts:677).
-- Invariants at effect/tick boundaries — resolved: `dispatcher.ts` line 1620 calls `assertStateInvariants(nextState)` post-invoke and rejects with `VALIDATION_ERROR` / `INVARIANT_VIOLATION` without committing.
-- F-EQ-02 (odometer only in realism ruleset) — resolved: `applyMachineOdometer` runs in the unconditional Night pass.
-- Acquisition tank and rotor-loss notice-only claims — resolved: `catalogFuelStamp` fills the 700 L tank at buy; `applyCombineLoss` writes persisted graded lot `quantity`/`valueCents`.
-
-## Not re-probed / limits
-
-- No fixed-seed dispatcher probe: acceptance that a correct agent path reaches a handler, that a full 365-day season reaches terminal state, and that a second season repeats cleanly is **not claimed** (Stage 12 verdict: Not verifiable).
-- Source arithmetic can establish the used-NAV defect and the cold-cap resolution; it cannot prove runtime success or per-seed profitability.
-- Prior report in this folder was used only to preserve finding IDs; all current findings were re-derived from source.
-- No source, test, catalog, config or `lat.md` file was modified.
-
-Back to the [pack index](README.md).
+- `tests/unit/entity-readiness/equipment-combine-class9.test.ts`
+  (CC9-001..007).
+- `tests/unit/engine/machinery-09-gaps.test.ts` (lead time 35, combine helpers).
+- `tests/unit/entity-readiness/contractors-equipment-dealer.test.ts`,
+  `tests/unit/runner/tool-dispatcher-continued.test.ts` (references).

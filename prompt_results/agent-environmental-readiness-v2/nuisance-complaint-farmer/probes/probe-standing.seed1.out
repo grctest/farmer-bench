@@ -1,0 +1,140 @@
+{
+  "seed": "1",
+  "multiplierTable": [
+    {
+      "standing": 0,
+      "band": "hostile",
+      "priceMultiplier": 0.95,
+      "termsMultiplier": 1.05
+    },
+    {
+      "standing": 15,
+      "band": "strained",
+      "priceMultiplier": 0.965,
+      "termsMultiplier": 1.035
+    },
+    {
+      "standing": 25,
+      "band": "strained",
+      "priceMultiplier": 0.975,
+      "termsMultiplier": 1.025
+    },
+    {
+      "standing": 35,
+      "band": "neutral",
+      "priceMultiplier": 0.985,
+      "termsMultiplier": 1.015
+    },
+    {
+      "standing": 50,
+      "band": "neutral",
+      "priceMultiplier": 1,
+      "termsMultiplier": 1
+    },
+    {
+      "standing": 65,
+      "band": "friendly",
+      "priceMultiplier": 1.015,
+      "termsMultiplier": 0.985
+    },
+    {
+      "standing": 85,
+      "band": "ally",
+      "priceMultiplier": 1.035,
+      "termsMultiplier": 0.965
+    },
+    {
+      "standing": 100,
+      "band": "ally",
+      "priceMultiplier": 1.05,
+      "termsMultiplier": 0.95
+    }
+  ],
+  "singleComplaint": {
+    "code": "OK",
+    "data": {
+      "neighbourId": "neighbour-hansen",
+      "kind": "odour",
+      "standingDelta": -9,
+      "appliedStandingDelta": -9,
+      "magnitude": 1.5,
+      "ignoredArgs": {},
+      "direction": "farm_to_neighbour",
+      "recordId": "COMPLAINT-0-1-neighbour-hansen-filed-odour-1.5",
+      "complaintId": "COMPLAINT-0-1-neighbour-hansen-filed-odour-1.5",
+      "replayed": false
+    },
+    "hansenAfter": {
+      "standing": 41,
+      "complaints": 1
+    },
+    "standingCentsBefore": 0,
+    "standingCentsAfter": -3600,
+    "standingCentsDelta": -3600,
+    "navBefore": 22137700,
+    "navAfter": 22134100,
+    "navDelta": -3600,
+    "computeNavTotalDelta": -3600,
+    "computeNavQualityDelta": -3600
+  },
+  "dailyComplaintTrace": [
+    {
+      "day": 2,
+      "standing": 32,
+      "complaints": 2
+    },
+    {
+      "day": 3,
+      "standing": 23,
+      "complaints": 3
+    },
+    {
+      "day": 4,
+      "standing": 14,
+      "complaints": 4
+    },
+    {
+      "day": 5,
+      "standing": 5,
+      "complaints": 5
+    },
+    {
+      "day": 6,
+      "standing": 0,
+      "complaints": 6
+    },
+    {
+      "day": 7,
+      "standing": 0,
+      "complaints": 7
+    },
+    {
+      "day": 8,
+      "standing": 0,
+      "complaints": 8
+    },
+    {
+      "day": 9,
+      "standing": 0,
+      "complaints": 9
+    },
+    {
+      "day": 10,
+      "standing": 0,
+      "complaints": 10
+    },
+    {
+      "day": 11,
+      "standing": 0,
+      "complaints": 11
+    },
+    {
+      "day": 12,
+      "standing": 0,
+      "complaints": 12
+    }
+  ],
+  "clampHigh": 100,
+  "clampLow": 0,
+  "unknownNeighbourUntouched": true
+}

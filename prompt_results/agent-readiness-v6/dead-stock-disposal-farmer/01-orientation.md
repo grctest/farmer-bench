@@ -1,30 +1,78 @@
-# Stage 1 — Orientation: can the agent see deaths, deadlines and the next tool?
+# 01 — Orientation
 
-**Stage verdict: Partial.** A mortality manager can see movement counts, a compounding preview on `get_herd_status`, and a `disposal` row on `get_observation`, but no tool discloses an inspection preview, and the disposal row's `enablingTool` is a tool with no `dispose` action.
+Trace `get_herd_status`, `get_observation`, `get_waste_status`, and
+`manage_predation action=status`: are deaths, undisposed stock, severity,
+deadline clocks, and enabling tools visible?
 
-## Evidence matrix
+Evidence class: **source-verified** throughout (runtime not re-probed).
 
-| Claim | Label | Source |
-|---|---|---|
-| `get_herd_status` is a read-only foundation entry, order 130, phase `*`, and publishes `disposalCompoundingPreview` per herd | source-verified | `src/farmbench/tools/registry/foundation.ts:130-139,432,476` |
-| `get_observation` is read-only order 0 phase `*`; `buildObservation` type declares a `sales.disposal` slice with `deadlineHours`, `daysSinceDeath`, `enablingTool` | source-verified | `src/farmbench/tools/registry/observe.ts#observeToolEntries`; `src/farmbench/engine/observe.ts:2321-2329` |
-| The disposal slice is populated from death movements and a `dispose` care task, using `deadStockDeadlineHours(severity)` and `enablingTool: 'manage_livestock'` | source-verified | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices:1589-1620` |
-| `manage_livestock` has no `dispose` action in its advertised action enum or handler table | source-verified | `src/farmbench/tools/livestock/registry-livestock.ts#MANAGE_LIVESTOCK_ACTIONS:3597-3629` |
-| `manage_predation action=status` returns predation herds, events, controls, disposal method, bedding/pest counters and alerts | source-verified | `src/farmbench/tools/registry/predation.ts:140-163` |
-| `get_waste_status` discloses pickup due date and `nightSweep` with `enablingTool: collect_waste`, but no deadstock deadline and no inspection preview | source-verified | `src/farmbench/tools/registry/operations.ts:74-194` |
+## Tools and schemas
 
-## Complete trace
+| Tool | Registration | Phase | Schema (provider-facing) | Reachability |
+|---|---|---|---|---|
+| `get_observation` | `src/farmbench/tools/registry/observe.ts#observeToolEntries` (order 0) | `*` | generated/read-narrowed: `includeProvenanceGapReport`, paging args | always listed, read-only |
+| `get_herd_status` | `src/farmbench/tools/registry/foundation.ts#foundationToolEntries` (order 130) | `*` | hand-written: `herd_id`, `detail` (`herd|cohort|individual`), `cursor`, `limit` | always listed |
+| `get_waste_status` | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (order 40) | `*` | generated: `collectionDay`, `day`, common keys | always listed |
+| `manage_predation` | `src/farmbench/tools/registry/predation.ts#predationToolEntries` (order 95.4) | `M/A/E` | generated + conditional required (`install`→`controlId`): `action`, `herdId`/`herd_id`, `controlId`/`control_id`, `permit`, `method`, plus common keys (`guardianHerdId` from `COMMON_TOOL_ARG_KEYS`) | always listed (no `available` predicate) |
 
-- **Public tools and exact schemas.** `get_herd_status` (`foundationToolEntries`, order 130, phase `*`, read-only; provider keys `herd_id`, `detail`, `cursor`, `limit` per `lat.md/tool-catalog.md#Provider schema surface`). `get_observation` (`observeToolEntries`, order 0, phase `*`). `get_waste_status` (`operationsToolEntries`, order 40, phase `*`, key `collectionDay` validated 1..365; `day` rejected). `manage_predation` (`predationToolEntries`, order 95.4, domain `livestock`, phase `M/A/E`; provider schema includes `action`/`verb`, `herdId`/`herd_id`, `control_id`, `method`, `permit` — committed shard `docs/reference/tools/livestock-8.json` corroborates the generated surface).
-- **Registration and availability.** `TOOL_REGISTRY` sorts all domain entries once (`registry.ts#TOOL_REGISTRY:844-905`). `availableToolsForState` (`registry.ts:1054-1078`) gates `husbandry_task` by `available: state.livestock.length > 0` and `prerequisite: 'livestock'`; the eight reads above are phase `*` and always admitted. `manage_predation` has neither an `available` gate nor a `LIVESTOCK_ONLY_TOOLS` entry, so it is advertised in `M/A/E` even with no herd and returns `NOT_FOUND` at runtime.
-- **Handler.** `foundation.ts#get_herd_status` invokes `disposalCompoundingPreview(herd, clockOrdinal)` (`:432`) and nests it as `disposalCompoundingPreview` (`:476`). `observe-views.ts#buildSalesObservationSlices` builds the per-herd disposal row (`:1589-1620`). `predation.ts#invoke` case `status` (`:140-163`).
-- **Engine mutation.** None — all four are reads; `buildObservation` is cached per state identity/option key (`lat.md/livestock.md#poultry lifecycle` notes shared `cachedObservation`).
-- **Scheduler/Night caller.** None during orientation; the preview helper `disposalCompoundingPreview` is a pure read (it calls `staleDisposalClock`, which reads persisted movements/care/health only).
-- **Persisted state and invariants.** Read inputs: `herd.movements` (`kind === 'death'`), `herd.care.recentTasks` (`task === 'dispose'`), `herd.healthPct`, `herd.disease`, `herd.predation`. Bounded by `assertLivestock`, `assertPredationState` (`invariants-livestock.ts:396-432`) and `assertWasteState` (`invariants-waste.ts`).
-- **Observation/alert.** The `disposal` row is the only disposal deadline surface in `get_observation`; `get_herd_status` supplies the richer `disposalCompoundingPreview` (`code`, `deadlineDays`, `daysLate`, `wouldBeChargeCents`, `entericPressure`, `note`). `DISPOSAL_COMPOUND` notices are written only at Night by `advanceDisposalCompounding` (`:1753-1769`) and carry no `enablingTool`.
-- **Ledger/NAV settlement.** None at this stage.
-- **Exact symbols.** `observe-views.ts:1615` (`enablingTool: 'manage_livestock'`), `registry-livestock.ts:3597-3629`, `foundation.ts:432,476`, `observe.ts:2321-2329`, `predation.ts:140-163`, `operations.ts:74-194`.
+`schema` parity: `TOOL_REGISTRY` spreads all three entry arrays
+(`src/farmbench/tools/registry.ts` lines 180/188/201); `exportToolSchemas`
+exports `providerVisibleTools()`; `validateToolArgs` uses `validationInputSchema`
+(closed domain-wide set with the tool's `allOf`), then `unsupportedToolArgs`
+checks declared provider keys; `normalizeToolArgKeys` mirrors snake_case.
 
-## Residual finding
+## Stage trace
 
-DS-02 (Medium): the observation row names `manage_livestock`, which has no dispose action; see `findings-and-fixes.md`. The compounding preview's fixed `deadlineDays` is treated in Stage 2.
+| Element | Source symbol | Behaviour | Evidence |
+|---|---|---|---|
+| Death records | `src/farmbench/engine/livestock-tick.ts#advanceHerdForTick` | on Night, `appendHerdMovement(base, {kind:'death', head: deaths, ...})` when `deaths > 0`; dystocia stillbirth also appends a `death` row | source-verified |
+| Predation deaths | `src/farmbench/engine/predation.ts#advancePredationNight` | a kill appends a `death` movement so disposal clocks see it | source-verified |
+| Observation disposal slice | `src/farmbench/engine/observe-views.ts#buildSalesObservationSlices` attached via `src/farmbench/engine/observe.ts#buildObservation` | per herd with ≥1 death: `herdId, deathDay, deadlineHours, disposed, daysSinceDeath, hoursRemaining, overdue, warningBand, enablingTool`; capped at `SALES_SLICE_LIMIT` (4) | source-verified |
+| Deadline clock in herd read | `src/farmbench/engine/livestock-husbandry.ts#disposalCompoundingPreview` called by `src/farmbench/tools/registry/foundation.ts#herdStatus` | returns `code` (`DISPOSAL_ROUTINE|DISPOSAL_DUE`), `deadlineDays`, `daysLate`, `wouldBeChargeCents`, `entericPressure`, `note` | source-verified |
+| Predation/hygiene alert | `src/farmbench/engine/predation.ts#predationAlerts` read by `manage_predation action=status` | for registered herds with uncollected carcasses: message with `deadlineHoursRemaining`, `enablingTool: 'manage_predation'` | source-verified |
+| Overdue notice | `src/farmbench/engine/predation.ts#deadStockDisposalGate` + `deadStockOverdueNoticeId` in `advancePredationNight` | one `DEAD_STOCK_OVERDUE` notice per herd/day naming `manage_predation` | source-verified |
+| Night compounding notice | `src/farmbench/engine/livestock-husbandry.ts#advanceDisposalCompounding` | `DISPOSAL_COMPOUND` notice `NOTICE-DISPOSAL-<herd>-<year>-<day>` | source-verified |
+| Waste status | `src/farmbench/tools/registry/operations.ts#operationsToolEntries` (`get_waste_status`) | collection due / last pickup / night sweep; **no dead-stock, severity, deadline or inspection data** | source-verified |
+
+## What the agent can see
+
+- **Deaths**: only as a count (`movements` length) in `get_herd_status`, plus
+  the latest `deathDay` / `daysSinceDeath` in `get_observation.sales.disposal`.
+- **Undisposed stock**: `get_observation.sales.disposal.disposed`,
+  `alert`, and `get_herd_status.disposalCompoundingPreview.code === 'DISPOSAL_DUE'`
+  for unregistered herds. For predation-registered herds, `predationAlerts`
+  also gives `deadlineHoursRemaining`.
+- **Severity / deadline**: `deadlineHours` (24–72, from
+  `deadStockConditionSeverity` → `deadStockDeadlineHours`) and
+  `hoursRemaining` / `deadlineDays`. **Severity itself is never shown.**
+- **Enabling tool**: `manage_predation action=dispose` / `husbandry_task task=dispose`
+  are named in `predationAlerts` (as `manage_predation`), `DEAD_STOCK_OVERDUE`
+  and `noticeEnablingTool` **except** `get_observation.sales.disposal.enablingTool`,
+  which is `manage_livestock` — a tool with no dispose action (DS-02, confirmed open).
+
+## Gaps found at this stage
+
+1. **DS-02 (open, Medium):** `src/farmbench/engine/observe-views.ts` sets
+   `enablingTool: 'manage_livestock'` on the disposal slice. `MANAGE_LIVESTOCK_ACTIONS`
+   (`registry-livestock.ts`) has no `dispose` verb. The valid entries are
+   `husbandry_task task=dispose` and `manage_predation action=dispose`.
+2. **Readout is not the pairing authority (Medium):** `disposed` is computed as
+   "any dispose task with ordinal ≥ the latest death day". One disposal after
+   `N` deaths makes the observation say `disposed: true` while
+   `pairedDisposalClear` still leaves `N-1` deaths outstanding (and compounding
+   continues). See F6.
+3. **`get_waste_status` does not expose dead stock**; the deadline lives only
+   in the sales slice / herd preview, split across three tools.
+4. **Predation alerts require `manage_predation action=register`**; an
+   unregistered flock (the opening state) has no alert path, only the
+   observation slice and herd preview.
+5. **Disposal slice capped at 4 herds** (`SALES_SLICE_LIMIT`); larger farms lose
+   visibility of the fifth herd onward (Low).
+
+## Gate assessment
+
+- Exposed: pass.
+- Reachable: pass (read-only tools always listed).
+- Observable/recoverable: **partial** — state is visible, but the primary
+  disposal slice's `enablingTool` is wrong and the `disposed` flag can disagree
+  with the engine pairing.

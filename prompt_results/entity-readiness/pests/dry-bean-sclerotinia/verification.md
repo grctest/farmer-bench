@@ -1,79 +1,83 @@
-# Verification — dry_bean_sclerotinia
+# Verification — dry bean sclerotinia
 
-## Scope and configuration
+Re-derived from current source on **2026-12-29**. Fixed experiment record: seed `1` (plus `2` and `3` for phenology arithmetic), standard ruleset, default sandbox scenario, 365-day horizon. **No dispatcher probe, no `bun test`, no check chain, and no model provider were run** (no operator authorization for a probe). All claims below are `source-verified` or `source-derived arithmetic`.
 
-- Prompt executed in full: `prompts/plan-prompt/pest-09-dry-bean-sclerotinia.md`.
-- Design docs read first: all non-test Markdown directly under `lat.md/` (excluding
-  `lat.md/tests/**` and `lat.md/.cache/**`), with priority on `precision-agronomy.md`,
-  `crops.md`, `weather.md`, `compliance-trade.md`, `enterprise-economics.md`,
-  `scoring.md`, `finance-night.md`, `tool-catalog.md`, `tool-domains.md`,
-  `tool-plumbing.md`, `tools.md`, `architecture.md`, `scheduler.md`,
-  `season-workflows.md`, `error-model.md`; plus root `README.md` and `CHANGELOG.md`.
-  `plans/` and `deferred/` were not used to establish current status.
-- Persona record: seed `1` (declared), ruleset `realism_v1`, canonical `standard`
-  opening state (dry bean with sunflower in rotation), horizon 365 days / 4 phases.
-- Prior report in this folder read as **historical lead only**; its claims were
-  re-derived from current source rather than accepted.
+## Source anchors
 
-## Evidence classes used
+| Anchor | File present | Symbol present | Exported | Production caller(s) |
+|---|---|---|---|---|
+| `src/farmbench/engine/pests.ts#PEST_PROFILES` | yes | yes | yes | `profileForCropState`, `crop-zones.ts`, `crop-completion-harvest.ts`, `observe-alerts.ts` |
+| `src/farmbench/engine/pests.ts#pestDegreeDaysForDay` | yes | yes | yes | `field-work-advisory.ts`, `pests.ts` |
+| `src/farmbench/engine/pests.ts#leafWetnessHours` | yes | yes | yes | `crop-zones.ts:2065`, `observe-alerts.ts:2467`, `field-work-advisory.ts:145` |
+| `src/farmbench/engine/pests.ts#diseaseInfectionPressure` | yes | yes | yes | `crop-zones.ts:2086`, `pestDegreeDayPressure` |
+| `src/farmbench/engine/pests.ts#sclerotiniaDiseasePressure` | yes | yes | yes | `crop-completion-harvest.ts`, `crop-zone-commit.ts`, `observe-views.ts:5043`, `observe-alerts.ts:1673` |
+| `src/farmbench/engine/pests.ts#advancePestPressure` | yes | yes | yes | `agronomy.ts:966` |
+| `src/farmbench/engine/pests.ts#pestDegreeDayPressure` | yes | yes | yes | `field-work-advisory.ts:240`, `observe-alerts.ts:2499`, `observe-views.ts:4611` (advisory only) |
+| `src/farmbench/engine/pests.ts#pestDailyGrowth` | yes | yes | yes | **none** (SCL-08) |
+| `src/farmbench/engine/pests.ts#pestLossBand` | yes | yes | yes | `pestSettlementEconomics`, `pestTreatmentDecision`, `observe-views.ts:4615` |
+| `src/farmbench/engine/pests.ts#projectResistanceTrajectory` | yes | yes | yes | `observability.ts:3031` (advisory) |
+| `src/farmbench/engine/pests.ts#pestTreatmentDecision` | yes | yes | yes | `field-work-advisory.ts:184`, `info-economy.ts:825`, `observe-alerts.ts:4620`, `pestObservationAlerts` |
+| `src/farmbench/engine/pests.ts#economicThresholdPressure` | yes | yes | yes | `pestTreatmentDecision`, `wildlife.ts` (`economicThresholdForSpecies`) |
+| `src/farmbench/engine/pests.ts#pestSettlementEconomics` | yes | yes | yes | `crop-completion-harvest.ts:1477` |
+| `src/farmbench/engine/pests.ts#pestObservationAlerts` | yes | yes | yes | `observe-views.ts:7640` |
+| `src/farmbench/engine/agronomy.ts#advancePestPressure` call site | yes | n/a | n/a | `agronomy.ts:966` |
+| `src/farmbench/engine/crop-zones.ts#cropWeatherStress` | yes | yes | yes | `agronomy.ts:1647` |
+| `src/farmbench/engine/crop-completion-harvest.ts#sclerotiniaHarvestSettlement` | yes | yes | yes | `crop-completion-harvest.ts:1283`, `crop-zone-commit.ts:620` |
+| `src/farmbench/engine/application-constraints.ts#resistanceFactorAfterSpray` | yes | yes | yes | `agronomy.ts`, `spatial-nutrients-spray-health.ts:872` |
+| `src/farmbench/engine/beneficials.ts#beneficialSuppression` | yes | yes | yes | `cropRelevantBeneficialSuppression` -> `agronomy.ts:870` |
+| `src/farmbench/engine/beneficials.ts#cropRelevantBeneficialSuppression` | yes | yes | yes | `agronomy.ts:882` |
+| `src/farmbench/engine/wildlife.ts#wildlifeFieldFactor` | yes | yes | yes | `agronomy.ts:1777`, `2275` |
+| `src/farmbench/engine/tick.ts#runTick` | yes | yes | yes | dispatcher / runner |
+| `src/farmbench/engine/observe.ts#buildObservation` | yes | yes | yes | observation consumers |
+| `src/farmbench/engine/scoring.ts#scoreFarmRun` | yes | yes | yes | scoring callers |
+| `src/farmbench/engine/state/invariants.ts#assertStateInvariants` | yes | yes | yes | `tick.ts:122`, `dispatcher.ts:1660`, `facade.ts` |
 
-| Class | Used for |
-|---|---|
-| `source-verified` | all current code/symbol/caller-graph claims, profile magnitudes, gate predicates, arithmetic |
-| `committed-artifact` | catalog crop values (`dry_bean.json`, `sunflower.json`), `SEASON_HORIZON_DAYS`, published tool/schema version |
-| `historical` | prior report in this folder; `lat.md` narrative treated as intent, not proof of runtime |
-| `runtime-probed` | **none** — no runtime evidence in this audit |
+## lat.md references resolved
 
-## What was traced (source-first)
+| Reference | Present | Used for |
+|---|---|---|
+| `lat.md/precision-agronomy.md` | yes | profile mechanics, advisory-only split, beneficial drift (SCL-09) |
+| `lat.md/crops.md` | yes | yield and harvest context |
+| `lat.md/weather.md` | yes | leaf wetness / GDD drivers |
+| `lat.md/compliance-trade.md` | yes | label/PHI gates, sprayer hygiene |
+| `lat.md/enterprise-economics.md` | yes | treatment cost context |
+| `lat.md/scoring.md` | yes | scoring context |
+| `lat.md/finance-night.md` | yes | Night settlement context |
+| `lat.md/tool-catalog.md`, `tool-domains.md`, `tool-plumbing.md`, `tools.md` | yes | current tool surface |
 
-1. `TOOL_REGISTRY` → `providerVisibleTools`/`exportToolSchemas` →
-   `availableToolsForState` → `validateToolArgs`/`normalizeToolArgKeys` →
-   `invokeTool` (`tools/registry.ts`, `runner/tool-validation.ts`,
-   `runner/dispatcher.ts`). Registry uniqueness asserted at construction; no
-   placeholder or duplicate `spray_field`/`scout_field`/harvest registration found.
-2. `engine/pests.ts#PEST_PROFILES`, `#profileForCropState`,
-   `#pestDegreeDaysForDay`, `#leafWetnessHours`, `#diseaseInfectionPressure`,
-   `#sclerotiniaDiseasePressure`, `#pestSettlementEconomics`,
-   `#pestSettledValueFactor`, `#pestTreatmentDecision`,
-   `#economicThresholdPressure`, `#CROP_SPRAY_WINDOWS`, and the advisory helpers.
-3. Caller graph of every named helper: `pestDailyGrowth` and
-   `projectResistanceTrajectory` have zero callers; `pestLossBand` and
-   `pestDegreeDayPressure` have both settlement/advisory callers as documented;
-   `pestTreatmentDecision` has three all-state-derived callers.
-4. Live pressure path: `agronomy.ts#pestPressureComponents` /
-   `#fieldPestQuality` / `#weedCompletionCharges` / `#fieldMoaResistance`,
-   `crop-zones.ts#cropWeatherStress`, `crop-completion-harvest.ts#applyHarvestCompletion`
-   / `#sclerotiniaHarvestSettlement`, `yield.ts#diseaseSeverityYieldFactor`,
-   `crop-quality.ts#sclerotiniaTimingGrade` / `#ROTATION_PATHOGEN_HOST_GROUPS`.
-5. Compliance/economics: `application-constraints.ts` (label, resistance),
-   `beneficials.ts`, `wildlife.ts`, `market-sale-paths.ts#settledLotPriceCents`,
-   `grade-discounts.ts`, `scoring.ts`, `tick.ts#runTick`,
-   `state/invariants.ts#assertStateInvariants`.
-6. Observation: `observe-alerts.ts` (head-rot, spray-window, infection alerts),
-   `observe-views.ts:5077` (pest alerts published), `observability.ts`
-   (field status and spray-stop readouts), `scouting.ts` + `field-work-advisory.ts`
-   (scouting truth and advisory).
+## Source-derived arithmetic (reproducible with `bun -e`)
 
-## Not done (explicitly forbidden or unauthorized)
+Warm-season dry bean is day-neutral, so `quarterlyCropGdd` receives no solar modifier (`agronomy.ts:1412-1420`). Over a fixed seed the available GDD is:
 
-- No `bun test`, `npm test`, test harness, CI check, or full check chain.
-- No live model provider / LLM API invocation.
-- No fixed-seed dispatcher probe (no explicit operator authorization); runtime
-  behavior was **not re-probed** and no runtime success is claimed.
-- No source, test, catalog, config, or `lat.md/` file was modified. Only the four
-  report types in `prompt_results/entity-readiness/pests/dry-bean-sclerotinia/` were
-  written; prior files there were overwritten.
+```
+bun -e "
+import { dailyWeather } from './src/farmbench/engine/weather.ts';
+import { gddForDay } from './src/farmbench/engine/phenology.ts';
+for (const seed of ['1','2','3']) {
+  let s=0; for (let d=135; d<=365; d++) { const w=dailyWeather(seed,d); s+=gddForDay(10,w.tMinC,w.tMaxC,30); }
+  console.log(seed, Math.round(s));
+}"
+```
 
-## Results
+Observed: seed 1 = 1,060; seed 2 = 1,038; seed 3 = 1,063. The mature threshold is `0.95 * 1100 = 1045`. Only May 15–16 plantings reach it (seeds 1, 3); seed 2 never does. This is an inference from exported pure helpers, not a dispatcher run (SCL-01).
 
-- Overall verdict: **Partially functional**.
-- Technical support: strong for the core loop on both hosts; four Medium parity /
-  wiring gaps (DBS-01 sunflower status read, DBS-02 sunflower window alert,
-  DBS-03 discarded timing value factor, DBS-08 missing insufficient-cash spray
-  rejection) and four Low gaps.
-- Economic viability: **not established** (source-derived thresholds only; no
-  runtime probe, no entity-specific lens).
-- Finding counts: Critical 0, High 0, Medium 4, Low 4.
-- A source-only audit can establish the defects above; it cannot establish that a
-  fixed-seed 365-day dispatcher run reaches terminal state cleanly. That is why
-  Stage 11 is `not verifiable` rather than `fully functional`.
+## What was not verified at runtime
+
+- No dispatcher sequence (`plant` -> `scout_field` -> `spray_field` -> `harvest_field` -> sale) was executed; the reachability and settlement claims are read off the source.
+- No economic NAV or repeat-year run was executed; the profit figures are arithmetic from the published catalog and profile values.
+- The committed reference-year baselines were not consulted as current-status evidence.
+
+## Summary
+
+- Source anchors checked: 25; missing: 0.
+- lat.md references checked: 10; missing: 0.
+- Dead helpers found: 1 (`pestDailyGrowth`).
+- Findings: 3 High, 4 Medium, 5 Low (see `findings-and-fixes.md`).
+
+## Tool plumbing trace (source-verified)
+
+1. `TOOL_REGISTRY` (`src/farmbench/tools/registry/*.ts` via `src/farmbench/tools/index.ts`) has exactly one entry each for `get_field_status`, `get_spray_stop_status`, `scout_field`, `scout_field_visit`, `spray_field`, `harvest_field`, `release_beneficials`; no duplicate name shadowing.
+2. `providerVisibleTools` / `exportToolSchemas` filter `isAgentAdmitted` (no placeholder and no `agentSafe === false`) and alias names; all seven are admitted.
+3. `availableToolsForState` applies phase, `available(state)`, domain prerequisite and the livestock-only exclusion. None of the seven sets an extra `available` predicate for dry bean; phases are `*` for the read/scout tools and `M/A/E` for `spray_field` / `harvest_field` / `release_beneficials`.
+4. `validateToolArgs` / `normalizeToolArgKeys` apply `TOOL_ARG_ALIASES` (for example `field_id` -> `fieldId`) before `invokeTool`; handlers re-read both spellings with `stringArgAny`.
+5. `invokeTool` routes to the handler, which returns a new `FarmState` (success) or the identical `FarmState` plus a code (rejection); the dispatcher performs one `assertStateInvariants` on the result (`dispatcher.ts:1660`).

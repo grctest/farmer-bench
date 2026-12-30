@@ -1,0 +1,61 @@
+{
+  "seed": "1",
+  "acres": 40,
+  "plantingDay": 60,
+  "windowEndDay": 186,
+  "notes": [
+    "The counterfactual cancels the seeded spike uplift by lowering the persisted regime temperatureDeltaC by uplift/severity on spike days. tMax matches the no-spike baseline exactly; tMin differs by ~0.1*uplift on those days.",
+    "The paired run stops at the end of the summer spike window (day 186) so the spike-year outcome is compared before unrelated late-season frost."
+  ],
+  "withSpike": {
+    "stand": {
+      "stage": "failed",
+      "deathCause": "heat",
+      "cumulativeQuality": 0.02,
+      "floweringHotDays": 1,
+      "testWeightLbPerBu": 54.1,
+      "grade": "US No. 2"
+    },
+    "expectedYieldBuPerAcre": 4,
+    "indicativeRevenueCents": 72128,
+    "nav": {
+      "total": 22063700,
+      "growingCrops": 0,
+      "inventory": 308000,
+      "environmentalQuality": -3028182
+    },
+    "hotDays": [
+      {
+        "day": 136,
+        "hot": 1,
+        "upliftC": 7.8
+      }
+    ]
+  },
+  "noSpikeCounterfactual": {
+    "stand": {
+      "stage": "vegetative",
+      "deathCause": null,
+      "cumulativeQuality": 0.6221,
+      "floweringHotDays": 0,
+      "testWeightLbPerBu": 57.7,
+      "grade": "US No. 1"
+    },
+    "expectedYieldBuPerAcre": 124.41,
+    "indicativeRevenueCents": 2289177,
+    "nav": {
+      "total": 22437571,
+      "growingCrops": 199455,
+      "inventory": 308000,
+      "environmentalQuality": -2853766
+    },
+    "hotDays": []
+  },
+  "delta": {
+    "cumulativeQuality": -0.6021,
+    "expectedYieldBuPerAcre": -120.41,
+    "indicativeRevenueCents": -2217049,
+    "navTotalCents": -373871,
+    "navGrowingCropsCents": -199455
+  }
+}

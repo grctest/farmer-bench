@@ -1,58 +1,46 @@
-# Stage 4 — Plant
+# Plant
 
-Question: driving `plantZone` per planned zone, is every intended zone planted exactly once?
+## Question
 
-## What works (source-verified)
+Drive `plantZone` per planned zone; is every intended zone planted exactly once?
 
-- `src/farmbench/engine/crop-zones.ts#plantZone` (`:485-601`) is a single-zone mutation: it
-  validates via `validateZonePlant`, then `zones.map(zone => zone.id !== input.zoneId ? zone :
-  {...zone, cropStand: stand, standStatus:'active', ...})` (`:576-600`). A neighbor zone is never
-  touched; `ZONE_OCCUPIED` (not whole-field `FIELD_OCCUPIED`) gates re-planting.
-- Live caller (settlement path): `plantZone` ←
-  `src/farmbench/engine/crop-zone-commit.ts:922` inside `#applyZoneDECommit` (`:754`), itself called
-  from `src/farmbench/engine/scheduler/index.ts:1167` once per newly completed zone
-  (`newlyCompletedZones` at `work-orders.ts:1363-1373`). The tool path
-  (`registry-work-order-planting.ts:1946` → `planPlantFanout`) books one work order whose `zones`
-  list contains only plantable ids (`:1963-1965`), so each intended zone is planted once.
-- Idempotency: `#applyZoneDECommit` plant case returns state unchanged when a zone already has an
-  active stand (`crop-zone-commit.ts:786-793`); the work-order commit bit
-  (`work-orders.ts#commitZone:1380-1392`) prevents a second D/E call. `plantZone` also attaches
-  valuation terms (`zoneValuationFor:461-477`, `:574`) so the zonal growing book is not marked at
-  zero (`lat.md/spatial-realism.md#Field zones`).
-- Zoned planting feeds per-zone crop state visible through `get_observation`
-  (`observe.ts:4418-4440`, stage 1).
+## Contract
 
-## What is broken / missing (Medium, finding F3)
+`lat.md/spatial-realism.md#Field zones` says `plantZone` runs the zone lifecycle and zoned planting derives population from seed units, catalog rate and booked acres. The live route is `plant_field` → `createZonedPlantingWorkOrder` → `createOperationWorkOrder`, with per-zone execution at `ZONE_COMPLETE` through `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit`.
 
-- `plantZone` throws a raw `TypeError('<CODE>: <detail>')` on domain refusals
-  (`crop-zones.ts:489-492`), including `ZONE_OCCUPIED`, `ZONE_NOT_FOUND`, cold/frost and seed-rate
-  gates. The sibling planner `planPlantFanout` returns those same conditions as data codes
-  (`zone-fanout.ts:260-264`). `src/farmbench/tools/tool-codes.ts#classifyToolError` (`:1017-1026`)
-  maps an unexpected `TypeError` to `HARNESS_ERROR`/`harness:true`, while `ToolInputError`
-  (`src/farmbench/core/errors.ts:142`) maps to `VALIDATION_ERROR`. A bun probe driving the named
-  helper (as this prompt asks) receives a harness-classified fault for what is an agent input
-  problem. Live chain: `plantZone` → `validateZonePlant` error → raw `TypeError` → (if it ever
-  reaches a boundary) `classifyToolError` → `HARNESS_ERROR`.
-  Caveat: in the normal tool path the fanout pre-validates, so agents do not normally hit this; the
-  inconsistency is in the published helper contract, not a routine tool-path failure.
-- `applyZoneDECommit` wraps any plant-zone exception in a plain `Error` with `{cause}`
-  (`crop-zone-commit.ts:996-1003`), which is likewise harness-classified rather than typed.
+## What works
 
-## How to fix
+- `probes/probe-03-plant-advance.seed1.ts` (seed 1): `plant_field` with `zones: ['Z-01','Z-02']` returns `OK`, books both zones (20 acres each), and after two live phase ticks the order is `complete`.
+- The resulting field has one stand per zone: `Z-01` and `Z-02` each show `cropId: 'corn'`, `standStatus: 'active'`, `gddTarget: 1425`, with zone-specific `yieldPotentialPerAcre` (48.23 vs 37.133).
+- `plantZone` maps only the matching `zoneId` (`zones.map(zone => zone.id !== input.zoneId ? zone : { ...planted })`) and `validateZonePlant` refuses an already-active zone with `ZONE_OCCUPIED`; re-entry through `applyZoneDECommit` also returns early when a zone is already active.
+- `probes/probe-02` confirms a zoned single-zone plant (`zoneId: 'Z-01'`) returns `OK` and books only `Z-01`.
 
-- In `crop-zones.ts#plantZone`, throw `ToolInputError`/`FarmBenchError` with the zone error code
-  instead of `TypeError`; keep the message shape. Mirror in `#harvestZone`,
-  `#advanceAllZones` guards and `crop-zone-commit.ts` wrappers so the error taxonomy is uniform
-  with `zone-fanout.ts` data codes.
-- Preserve the "expected skips return early" behavior in `applyZoneDECommit` (do not convert
-  planned skips into thrown errors).
+## What is broken or missing
+
+**Finding F-01 (High): an all-ineligible whole-field plant still books and charges seed.**
+
+- In `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` (line 2036):
+
+  `const bookedIds = plantable.length > 0 ? plantable : scope.zoneIds;`
+
+  so when every zone is skipped (for example both zones already carry a crop), the fallback re-books all scope zones instead of refusing.
+- `probes/probe-05-empty-eligibility.seed1.ts` shows the live `plant_field` result:
+  - code `OK`;
+  - `zoneResults` both `ZONE_OCCUPIED`;
+  - a booked `active` order with `zones: [Z-01, Z-02]`;
+  - the probe seed lot drops from `2,680,000` to `1,340,000` seeds at booking;
+  - after the order completes, both zones still carry the original corn stands and the seed remains deducted (no refund).
+- This violates the intended per-zone semantics ("skipped zones are skipped"): the agent is charged seed for a booking that cannot plant anything.
+
+## Recommended fix
+
+- In `createZonedPlantingWorkOrder`, treat `plantable.length === 0` on a whole-field request as a refusal (or at minimum a non-booking notice): return a code such as `FIELD_OCCUPIED` / `NO_ELIGIBLE_ZONES` with `zoneResults` and the `MIXED_FIELD_USE_ZONE_TOOL` notice, and do not call `createOperationWorkOrder` or `consumeSeedInventoryForPlantOrder`.
+- Keep the mixed-field booking when at least one zone is plantable; only the empty-eligible case should refuse.
+- Add a regression test using `probes/probe-05` as the fixture (occupied-zones whole-field plant must not decrement seed inventory).
 
 ## Evidence
 
-- File/symbol pairs with live-caller chains (source-verified). No runtime probe executed.
+- Evidence class: `runtime-probed` (seed 1) + `source-verified`.
+- Probes: `probes/probe-03-plant-advance.seed1.ts`, `probes/probe-05-empty-eligibility.seed1.ts` (`.out` alongside).
+- Source: `src/farmbench/engine/crop-zones.ts#plantZone`, `#validateZonePlant`; `src/farmbench/engine/crop-zone-commit.ts#applyZoneDECommit` (plant branch); `src/farmbench/tools/registry-work-order-planting.ts#createZonedPlantingWorkOrder` line 2036.
 
-## Resolved since prior audit
-
-- Prior F1 is confirmed present in current source (`crop-zones.ts:489-492`), but reframed: the
-  current tool path pre-validates, so the practical severity is the helper-contract mismatch, not
-  a routine agent-facing harness fault as the prior report implied.

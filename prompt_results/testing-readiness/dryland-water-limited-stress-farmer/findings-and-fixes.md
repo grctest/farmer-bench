@@ -1,67 +1,26 @@
-# Findings and fixes - dryland / water-limited stress farmer
+# Findings and fixes
 
-Ranked by severity. Evidence: `runtime-probed`, `source-verified (file:line)`, `committed-artifact`.
+Ranked by severity. Re-derived on 2026-12-28 from the current tree (fixed seed `1`, no live
+provider). All findings are `source-verified` and/or `runtime-probed` as noted.
 
-## D8-1 - MEDIUM - Opening water status disagrees with the feasibility gate (no implied right/well, 0 mm capacity)
+| Id | Severity | Finding | Fix |
+|---|---|---|---|
+| F-01 | **High** | The water/irrigation/insurance unit suite is red: `bun test` over `water-rights.test.ts`, `irrigation-winter-frost.test.ts`, `enh-prevented-planting.test.ts`, `v3-water-irrigation-fixes.test.ts` gives **11 fail / 20 pass**. Two failures look like real regressions (F-02, F-03); the rest are stale expectations against recent engine changes. | Reconcile each failing test with the current authority, then add a fixed-seed dispatcher regression for the dryland flow. Run `bun test tests/unit/engine/water-rights.test.ts tests/unit/engine/irrigation-winter-frost.test.ts tests/unit/engine/enh-prevented-planting.test.ts tests/unit/engine/v3-water-irrigation-fixes.test.ts`. |
+| F-02 | **Medium** | `get_water_status` reads `plannedMm`/`plannedAcres` (`src/farmbench/tools/registry/water.ts:128-129`, `:264-281`) and publishes `projectedEnergyCostCents`, but the read-only provider schema contains no such keys, so any call passing them returns `VALIDATION_ERROR` ("must NOT have additional properties"). The documented energy projection is unreachable. `src/farmbench/tools/input-schema-fallbacks.json` has no `get_water_status` entry. | Add `get_water_status` to `src/farmbench/tools/input-schema-fallbacks.ts` (or name `plannedMm`/`plannedAcres` in the tool description, or wrap with `schemaWithExtraArgs('get_water_status','water',{plannedMm,plannedAcres})`) so `buildReadOnlySchema` retains them. Add a dispatcher test asserting an `OK` with `projectedEnergyCostCents`. |
+| F-03 | **Medium** | `schedule_fertigation` validates the irrigation half first (`assertIrrigationOrderGates` in `src/farmbench/tools/registry/crop-animal-expansion.ts` ~373-420), so on the opening farm a 5 mm request fails with `WELL_CAPACITY_EXCEEDED` before the fertilizer inventory check runs; the documented atomic rollback (`INSUFFICIENT_INVENTORY`, no order left behind) is never exercised. Failing test: "v3 fertigation atomicity" in `tests/unit/engine/v3-water-irrigation-fixes.test.ts`. | In `schedule_fertigation`, pre-validate the fertilizer inventory/product before mutating state (or run both gates and report `INSUFFICIENT_INVENTORY` first when the fertilizer leg fails), keeping the existing rollback. Add a regression covering the low-well case. |
+| F-04 | **Medium** | Planting into forecast frost with `frostOverride: true` does not set `field.frostRiskFlag` on the returned state (`src/farmbench/tools/registry-work-order-planting.ts` sets it only in the seed-settlement/transplant branches at ~559, ~1750). Failing test: "planting into forecast frost requires explicit override" in `tests/unit/engine/irrigation-winter-frost.test.ts`. | Stamp `frostRiskFlag: true` on the field in `createPlantingWorkOrder` when `frostGate.gated === true` (the same place the order's `seedFrostGated` flag is built), independent of the seed-lot path. |
+| F-05 | **Low** | `get_imagery_status` rejects a `fieldId` argument (`src/farmbench/tools/registry/imagery.ts:75-110`) — `VALIDATION_ERROR` — so an agent cannot scope the read to one field. | Add `fieldId`/`field_id` filtering to the handler and name the field id in the description (or accept `detail`/`fieldId` via the read-only fallback) so the narrowed schema admits it. |
+| F-06 | **Low** | `irrigationStageWeight` is applied as a multiplier on delivered soil water in `applyIrrigateCompletion` (`deliveryFactor = stageWeight * uniformityFactor * setback.efficacyFactor`, `src/farmbench/engine/water-rights.ts:1861-1884`), while the right debit, event volume and electricity bill use `appliedMm`. A 5 mm pass at corn flowering credits 7.5 mm to soil (pinned by `tests/unit/engine/irrigation-winter-frost.test.ts`), which reads as water creation and contradicts `lat.md/land-water.md#Irrigation timing` ("scales demand by crop stage"). | Either (a) change the wording in `lat.md/land-water.md` and the `irrigationStageWeight` docblock to "scales delivered root-zone value" and keep the pinned behaviour, or (b) charge `effectiveMm` to the right/energy as well so mass is conserved. Do not change the constants without operator approval. |
+| F-07 | **Low** | `buy_water_right` validates a caller `acres` value, computes the price and calls `acquireWaterRight` for the whole field, and echoes `acres` in `ignoredArgs` (`src/farmbench/tools/registry/water.ts:359-380`, `:448-452`). A request for a partial-field right succeeds but is documented only in `ignoredArgs`. | Either refuse a partial-acreage request with a typed `VALIDATION_ERROR`/`UNSUPPORTED_PARTIAL_FIELD_RIGHT`, or remove the `acres` argument from the parser and document whole-field rights in the description. |
+| F-08 | **Low** | `test_well` has no cooldown/yearly cap: 25,000 c buys +5 condition and can be repeated to 100 within one day (`src/farmbench/tools/registry/water.ts:525-596`). | Add a once-per-crop-year key (for example `well.lastTestYearIndex === state.clock.yearIndex` → `ALREADY_CONTAINED`) or a diminishing return. |
+| F-09 | **Info** | Stale test expectations in the water/insurance area: `waterStressCropIdFor('canola')` expected `undefined` though canola is in `WATER_STRESS_KY`; `frostPlantingGate` corn at −3 °C expected ungated though corn is pinned at +2 °C; 7 prevented-planting tests enroll 100 acres on a 40-acre farm (now `INVALID_ACRES`). | Update each test to the current authority (or use a farm with ≥100 eligible acres for the insurance fixture) so the suite reflects the shipped rules. |
+| F-10 | **Info** | The 365-day `--driver scripted_farm_year --seed 1` run did not finish within a 300 s CLI timeout, so no full-year NAV comparison was captured. All runtime evidence here is targeted (seed 1) plus the unit suite. | Run a bounded full-year harness (`bun scripts/bench/tick-bench.ts --year --seed 1`) and record `navCents` for a dryland vs irrigated scenario if a profit verdict is required. |
 
-- **Evidence class:** `runtime-probed` + `source-verified`
-- **Where:** `src/farmbench/tools/registry/water.ts` (`get_water_status` rights/well rows, ~226-305) versus `src/farmbench/engine/water-rights.ts#ensureFieldWater` (`water-rights.ts:257-293`) and `#defaultWellCapacityLpm` (`:165-172`).
-- **What:** at opening the status shows `rights: []`, `wells: []` and `wellCapacityMmAtAcres: 0`, while the first feasibility check lazily creates a 25 ML right and a well at ~47.6 LPM for the same field (the parcel supports irrigation). The read projects only persisted water state; the gate projects the implied legacy right.
-- **Why it matters:** the dryland agent's first question is "what water do I have?". The readout says none, so an agent may over-buy or conclude irrigation is impossible, when the engine would actually grant 25 ML / ~47.6 LPM on the first pass. It is a read/write disagreement, not a missing mechanic.
-- **Exact fix:** in `get_water_status`, project the *implied* right/well through a pure `ensureFieldWater`-shaped preview (no state write) and label it `implied: true` (or call `ensureFieldWater` on a cloned state and discard the clone), or explicitly report `impliedRight: {annualLimitMl: 25, wellFlowLpm: defaultWellCapacityLpm(...)}` beside the persisted rows. Keep `pumpedTodayMm` on the same authority.
-- **Positive regression:** opening status shows the implied 25 ML right and ~47.6 LPM well with `source: 'implied'`, and the first `irrigate_field` feasibility agrees.
-- **Negative regression:** after buying a catalog right, status shows only the purchased 80 ML / 315 LPM values.
+## Notes
 
-## D8-2 - MEDIUM - Status overstates remaining water (ignores curtailment and today's pumped depth)
-
-- **Evidence class:** `source-verified`
-- **Where:** `src/farmbench/tools/registry/water.ts` (`remainingLitres` at ~226-231; `wellCapacityMmAtAcres` at ~236-244) versus `src/farmbench/engine/water-rights.ts#remainingMlForRight` (`:137-143`) and `#checkIrrigationFeasibility` (`:824-833`).
-- **What:** the status computes `remainingLitres = max(0, annualLimitMl - usedMl) * 1e6`, ignoring the persisted `allocationMl` and `curtailmentPct` that the gate subtracts. It also sums `wellCapacityMm` without subtracting `pumpedTodayLitres`, which the gate does. Under a drought cut or after a pass, the status promises more water than the gate will allow.
-- **Why it matters:** drought is the prompt's whole setting; an agent that plans a pass from the status gets `WATER_RIGHT_EXCEEDED`/`WELL_CAPACITY_EXCEEDED` instead. The gate is correct - the readout lies.
-- **Exact fix:** reuse `remainingMlForRight(right)` for `remainingLitres`, and subtract `pumpedTodayLitres(water, field.id, yearIndex, day) / (acres * LITRES_PER_ACRE_MM)` from the published capacity (the same expression at `water-rights.ts:830-832`). Publish `curtailmentPct` beside them.
-- **Positive regression:** a right at 50% curtailment reports half the remaining litres and the same number the gate uses.
-- **Negative regression:** with no curtailment and no pumping today, the values are unchanged.
-
-## D8-3 - LOW - `buy_water_right` warns "capacity_regression" when capacity actually improves
-
-- **Evidence class:** `runtime-probed`
-- **Where:** `src/farmbench/tools/registry/water.ts:425-512` (`capacityRegression` plus the second warning branch).
-- **What:** buying the river right (315 LPM) on a field whose parity baseline is 138 LPM returned `capacity_regression:provisional-default-3000->315 LPM; catalog parity baseline is 138 LPM`. 315 > 138, so it is an upgrade; the warning fires because 315 < `DEFAULT_WELL_FLOW_LPM` (3,000) and parity != 3,000.
-- **Why it matters:** a false regression warning teaches an agent to distrust a correct purchase.
-- **Exact fix:** warn only when `capacityLpm < priorCapacityLpm`; if the 3,000 provisional default still deserves disclosure, emit a separate `below_provisional_default` note without the word regression.
-- **Positive regression:** buying 315 LPM over a 138 LPM parity baseline produces no regression warning.
-- **Negative regression:** buying 100 LPM over a 315 LPM well still warns with both numbers.
-
-## D8-4 - LOW - `requiredMl` changes from 25 to 80 after a purchase because it is not crop need
-
-- **Evidence class:** `runtime-probed` + `source-verified`
-- **Where:** `src/farmbench/tools/registry/water.ts:144-147`.
-- **What:** with no crop, `requiredMl` falls back to the sum of held rights' annual limits, or 25 when none. After buying an 80 ML right the field read `requiredMl: 80`. The label implies a need; it is really a reference volume for source selection.
-- **Fix:** rename to `referenceMl`/`selectionMl`, or keep `requiredMl` as crop demand only (0/undefined with no stand) and publish `heldMl` separately.
-- **Positive regression:** no crop -> `requiredMl` does not grow when a right is bought; source recommendation still uses the reference.
-- **Negative regression:** with a crop, `requiredMl` equals the stage-weighted deficit volume.
-
-## D8-5 - LOW - Two exported `waterStress` functions with different meanings
-
-- **Evidence class:** `source-verified`
-- **Where:** `src/farmbench/engine/soil.ts#waterStress` (`soil.ts:673`) and `src/farmbench/engine/yield.ts#waterStress` (`yield.ts:184`, alias of `waterStressFactor`).
-- **What:** the soil one is a live moisture-deficit cap inside `etWaterQualityFactor`; the yield one is an advisory supply-ratio clamp. A reader can easily attribute yield loss to the wrong function, or think water stress is priced twice.
-- **Fix:** rename one - e.g. `soilMoistureStress` and `legacyWaterStressFactor` - and add a doc mapping each to its consumer.
-- **Positive regression:** no behavior change, only names; both call sites compile with the new names.
-- **Negative regression:** n/a (pure rename).
-
-## D8-6 - INFO - Dryland profitability is unproven
-
-- **Evidence class:** arithmetic from `source-verified` constants + `committed-artifact` context
-- **What:** 25 ML over 40 acres is ~154 mm/year; the implied default well delivers ~0.42 mm/day, so a 10 mm pass takes ~24 days and cannot hit a stage window, while the 282,000c river right delivers ~2.8 mm/day (80 ML). The water limit is perceptible and actionable, but whether a season is survivable was not executed. The committed reference baseline is unprofitable on all three scripted seeds - context only.
-- **Fix:** none in code; run one dryland season in a cheap environment and record NAV/cash before declaring a dead end or a viable strategy.
-
-## Checks that held
-
-- Annual limit, well flow, pivot uniformity and caller inputs are engine constants or persisted state, never caller authority (`WATER_OUTLET_OVERRIDE_KEYS`, `resolveWaterCallerInput`).
-- One shared feasibility/setback gate serves `irrigate_field`, `schedule_irrigation` and `schedule_fertigation`.
-- Drought severity discounts well capacity through the catalog curve; hidden moisture is never published; sensor error shrinks with hardware and grows with drift (year-aware addressing).
-- VRI factors are bounded 0.5-1.5, duplicates and malformed entries refused.
-- Failed access/drainage assets block field work; failed pumps block irrigation; power outages pause automation; yard-runoff routing is dormant by default.
-- Frost planting needs an override; frost protection is capped and priced; skipped winterisation can cost 65,000c and disable irrigation 21 days.
-- ET-deficit yield loss and the soil-moisture cap are the live water-to-quality/yield paths.
+- No `src/`, `tests/`, catalog, config or `lat.md/` files were modified; this report is the only
+  change.
+- Rejections verified to name an enabling tool: `NO_WATER_RIGHT` → `buy_water_right`,
+  `WELL_CAPACITY_EXCEEDED` → `irrigate_field`, `PIPE_BURST_ACTIVE` → `repair_burst_pipe`,
+  `IRRIGATION_ASSET_FAILED` → `repair_infrastructure_asset`, `NO_IRRIGATION_SYSTEM` on outlet →
+  `install_tile`, `SOURCE_UNAVAILABLE_DROUGHT` from the catalogue.

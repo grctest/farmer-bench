@@ -1,39 +1,52 @@
-# Stage 7 — Profit (watched vs. neglected vs. frozen vs. under-fed)
+# Profit
 
-**Stage verdict: Not verifiable.** No fixed-seed 365-day run was executed (operator forbids tests/probes and no live model). Source-verified mechanisms establish that condition watching *can* change survival, production, cull condition, inventory, cash and NAV in the intended direction; they cannot establish that the persona is profitable on seed 1 or any seed. Generic/reference profitability does not prove this persona — the committed reference artifact records all three reference attempts as `profitable: false` (`lat.md/scoring.md`, committed-artifact class).
+## Scope
+
+Compare watched, neglected, frozen, and under-fed herds through survival, production, cull/sale condition, inventory, cash, and NAV.
+
+## Status
+
+- Evidence class: `source-verified` only (no runtime comparison run)
+- Runtime probe: not performed
+- Stage gates: **Exposed** ✓, **Reachable** ✓, **Executed** ✓, **Effective** ✓, **Observable** ~, **Settled** ✓, **Repeatable** ~
+- Outcome: **not established economically** — the settlement mechanics for survival, production, cull condition and NAV are wired, but no watched-vs-neglected fixed-seed season was executed, so persona profitability is unproven.
 
 ## Evidence matrix
 
-| Gate | Result | Evidence |
-|---|---|---|
-| Exposed | Pass | Reads: `get_herd_status`, `get_observation`, `get_welfare_report`, `get_nav_breakdown`, `get_balance_sheet`, `get_cash_flow_statement`, `get_livestock_guide`, `manage_forage status`. Mutations: `manage_livestock action=feed|water|reserves`, `manage_water`, `manage_forage budget`, `cull_livestock`, `sell_product` (schema exposure gap BC-04 applies to the herd-mutation tools). |
-| Reachable | Pass | All reads phase `*`; mutations phase M/A/E with livestock/domain prerequisites; sale outlets share the authoritative `livestockSaleGate`. |
-| Executed | Pass (mechanism) | Night tick folds sufficiency into production, condition and mortality; ledger/scoring settle the result. Not runtime-probed. |
-| Effective | Pass (mechanism) | Surviving head, health and condition rescale herd NAV; cull/sale prices apply condition and procedure factors; consumed feed is expensed from inventory; water care/fills post published costs. |
-| Observable / recoverable | Pass | `get_nav_breakdown` reconciles asset/liability parts; statements derive from the same journal; `get_herd_status` exposes condition/reserves/care/withdrawal; alerts name enabling tools. |
-| Settled / durable | Pass | `scoreFarmRun` always returns holding + forced-liquidation bases; `assertStateInvariants` and `assertLedgerBalanced` hold at night close and on reads; `assertNavBreakdownReconciles` keeps parts summing to whole. |
-| Repeatable / economical | **Not verifiable** | A second cycle / full-season path is structurally repeatable, but no 365-day dispatcher run was executed; profitability and guard-path behavior under seed 1 remain unproven. |
-
-## Complete trace — comparative mechanisms
-
-| Lever | Watched / timely top-up | Neglected / under-fed | Frozen water | Source (source-verified) |
+| Gate | Surface | Source symbol | Evidence | Result |
 |---|---|---|---|---|
-| Sufficiency | `feedSufficiency = waterSufficiency = 1` when cover is adequate | <1 → production scaled by `min(feed,water)` | drinkable share falls with `waterFreezeFraction`; physical reserve retained but not consumed | `livestock-tick-helpers.ts#herdSufficiency`, `livestock.ts:240-269,267,317`, `waterAvailabilityForHerd` |
-| Condition | `conditionDrift` +0.02/day when healthy & fully fed; history trends rising/steady | feed −0.25, water −0.35, disease −0.2 per unit shortfall | water shortfall −0.35 | `livestock-reserves.ts#conditionDrift`, `livestock-depth.ts#bcsTrend` |
-| Mortality | shortage rate terms vanish | `dailyMortality` feed +0.02/water +0.035/condition terms; `settleMortality` debt | water term drives loss | `livestock-reserves.ts#dailyMortality`, `livestock-tick-helpers.ts#settleMortality` |
-| Production | `productionSufficiency = 1` | output scaled down toward zero | scaled by drinkable share | `livestock.ts:267,315-317` |
-| Cull / sale | `cullValueCents` condition factor up to 1.0; `procedureAdjustedSaleCents` clean-record premium | thin cull realizes 60% of prime weight-value (factor 0.6 at score 1) | indirect via condition/health | `livestock-breeding.ts#cullValueCents`, `livestock-sale-gate.ts#procedureAdjustedSaleCents`, `animal-care.ts:1360-1365` |
-| Inventory / cash | feed debited from inventory at book value; water care/fills post published costs; emergency hay/silage bought once per year at nominal | same consumption but lower output; no free rescue | thaw/heat costs posted | `registry-livestock.ts#feedLivestock|#waterLivestock`, `forage.ts#applyForageBudgetClosure`, `livestock-tick.ts#finalizeHerdTick` |
-| NAV | `livestockNavValueCents` rescales by surviving head/health/condition; both bases in `scoreFarmRun` | head/condition loss writes herd NAV down once | condition/health write-down | `zone-observability.ts#livestockNavValueCents`, `scoring.ts#scoreFarmRun|#computeNav|#forcedLiquidationNav` |
+| Exposed | value reads | `get_nav_breakdown`, `get_herd_status`, `get_welfare_report` | `source-verified` | NAV and per-herd valuation readable |
+| Reachable | herd purchase/sale/cull | `buy_livestock`, `cull_livestock`, `manage_livestock sell`, `send_to_processing` | `source-verified` | all registered |
+| Executed | production scaling | `livestock.ts#updateLivestock` (`productionSufficiency`) | `source-verified` | milk/eggs scale with real shortfall |
+| Executed | cull value | `livestock-breeding.ts#defaultCullPriceCentsPerHead` → `cullValueCents(conditionScore)` | `source-verified` | condition factor applies; BC-03 resolved |
+| Executed | welfare gate | `livestock-welfare.ts#WELFARE_MINIMUM_STANDARD`, `livestock-sale-gate.ts#procedureAdjustedSaleCents` | `source-verified` | welfare/procedure adjustments are live |
+| Effective | survival | `livestock-reserves.ts#dailyMortality` + `settleMortality` | `source-verified` | under-fed/frozen herds lose head |
+| Effective | inventory/NAV | `scoring.ts#collectRawSums` adds `feedReserveValueCents`; `livestockNavValueCents` prices herds | `source-verified` | reserve feed value is in NAV |
+| Settled | ledger | `postLedgerEntry`; `livestockWriteOffEntries`; sale settlement | `source-verified` | once-keyed postings |
+| Observable | condition/cover | `get_herd_status`, `get_observation` | `source-verified` | **but** observation tier/cover uses generic thresholds (F-04) |
+| Repeatable | season end | `scoreFarmRun` terminal scoring; `isBankrupt` gate | `source-verified` | terminal NAV and outcome computed |
 
-## Economic verdict (separate from technical support)
+## Complete trace
 
-- **Technical support:** the full condition-watch → top-up → survival/production → settlement chain is live in source (stages 1–6).
-- **Economic viability:** **unproven.** Source proves directional effects but not a positive-NET outcome on a fixed seed. The committed reference artifact's attempts are `profitable: false` on the lens seeds (`lat.md/scoring.md`); that is dated, non-persona evidence. No seed-1 watched-vs-neglected delta was measured here because no run was executed and no live model was invoked.
-- **Do not infer** that the persona is profitable from the existence of the mechanisms, nor from generic reference data.
+- **Public surface:** `buy_livestock` (starter feed reserve at nominal 30 c/kg), `manage_livestock feed|water|sell|reserves`, `cull_livestock`, `get_nav_breakdown`, `get_herd_status`, `get_welfare_report`.
+- **Registration / availability:** all are provider-visible livestock entries; herd actions require an existing herd; `sell_product` remains available when livestock product lots outlive the herd.
+- **Handler / engine mutation:** feed/water change reserves and value; cull removes head and books cull revenue at the engine condition-adjusted price; mortality writes down herd value in the Night tick.
+- **Night caller:** `createLivestockSystem` runs reserves, production, mortality and value write-down; `createStandardSystems` places it in the canonical tick order.
+- **Persisted state and invariants:** herd `head`, `valueCents`, `feedReserveKg`, `feedReserveValueCents`, `conditionScore`, `conditionScoreHistory`, `waterReserveL`; `assertLivestock` and `assertStateInvariants` validate.
+- **Observation/alert:** `reserveAlerts` / `HERD_ATTRITION` / condition-falling alerts warn before losses; `get_observation` nutrition shows cover days and tiers.
+- **Ledger/NAV settlement:** `postLedgerEntry` for purchases, sales, culls, thaw/treat/repair and mortality write-offs; `scoring.ts#computeNav` prices herds via `livestockNavValueCents` and adds stored feed value to inventory.
+- **Repeatability and economy:** no fixed-seed 365-day comparison was run (no authorisation); therefore survival, cull condition, production and NAV differences between watched/neglected/frozen/under-fed herds are **not** measured.
 
-## Notes / limitations
+## Sources of economic advantage (source-verified mechanics, unmeasured)
 
-- No `runtime-probed` claims in this report.
-- Sale outlets share the authoritative gate (`LIVESTOCK_SALE_GATE_CODES`); condition cannot be forged by a caller label in the cull/sale paths (BC-03 resolved).
-- `deferredSaleClawbackCents` and `terminalSettlementPayout` are the forced-basis settlement authorities; holding attempts post no terminal payout (`lat.md/scoring.md`).
+- Early feed top-up avoids the 0.02 × shortfall death-rate term and keeps `productionSufficiency` at 1.
+- Thawing/heating water avoids the 0.035 × shortfall death-rate term and the frozen-water production loss.
+- Timely cull at a higher `conditionScore` yields a higher engine cull value (`cullValueCents`).
+- Stored feed value is counted in NAV (`feedReserveValueCents`), so feed purchased but not consumed is not a NAV loss; only actual consumption writes it down.
+- Forage/winter top-up avoids buying at spot and preserves winter production.
+
+## Findings referenced
+
+- F-04 (High) — economic decisions driven by the observation's generic thresholds can be timed wrong (e.g. dairy cow over-stated cover).
+- BC-02 (Medium) — no single readout of worst hunger/thirst tier / affected heads to plan intervention.
+

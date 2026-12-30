@@ -1,40 +1,58 @@
 # Stage 8 — Failure modes and recovery
 
-**Stage verdict: Partially functional.** Every enumerated rejection is specific, non-destructive and recoverable without minting cash. The two identity/alias gaps (FUT-04, FUT-05) make some recoveries ambiguous or require a non-obvious argument spelling.
+**Stage verdict: Partially functional (source-verified).**
+**Evidence class: `source-verified`.**
 
-Persona: seed `1`, standard ruleset/scenario, 365-day horizon. All claims **source-verified**; runtime not re-probed.
+Each rejection path is traced through the handler and the dispatcher's result
+code classifier. Most are specific, registered and non-destructive. One
+rejection on the margin-call cure path returns an unregistered code and is
+converted into a harness fault.
 
-## Evidence matrix
+## Failure matrix
 
-| Enumerated failure | Current result | Non-destructive | Recoverable | Evidence class |
+| Failure mode | Public action | Handler result | Dispatcher / recovery | Evidence |
 |---|---|---|---|---|
-| Insufficient cash at open | `INSUFFICIENT_FUNDS` + `enablingTool: borrow_operating_line`, required cents | Yes — no posting | Yes — borrow then retry | source-verified |
-| Ineligible (non-bushel) crop | bushel-only block code + reason, no posting | Yes | Yes — use a bushel crop | source-verified |
-| Invalid quantity/side/delivery day | `INVALID_HEDGE` / `VALIDATION_ERROR` with offending field | Yes | Yes — correct arg | source-verified |
-| Missed margin-call notice | Night `MARGIN_LIQUIDATION` after 3 nights/year boundary | Yes — balanced payable, no negative cash | Partial — position is gone; cure-by not on deadline wall (FUT-06) | source-verified |
-| Covenant breach / blocked sale | `COVENANT_BREACH` alert; `SALE_REQUIRES_LIEN_RELEASE` at lot outlets | Yes | Not applicable to cash-settled futures | source-verified |
-| Caller-forged price / premium / rate | ignored price-alias denylist; engine quote always used | Yes | Yes | source-verified |
-| Duplicate settlement | position removed before replay; fee once-keyed; dispatcher idempotency | Yes | Yes | source-verified |
-| Position id collision after close | two live positions share an id; first match wins (FUT-04) | Yes | **No** for the shadowed position | source-verified |
-| Dead crop-id alias | `INVALID_HEDGE: no futures quote available` (FUT-05) | Yes | Yes, but via undocumented `crop` | source-verified |
+| Insufficient cash for margin + fee | `buy_futures` | `INSUFFICIENT_FUNDS` → canonical `INSUFFICIENT_CASH`; `enablingTool: borrow_operating_line`; `requiredCents` | Specific rejection; state unchanged; agent can borrow or reduce qty | source-verified |
+| Ineligible crop (non-bushel) | `buy_futures` / `get_futures_curve` | `NON_BUSHEL_LOT` with expected unit | Specific; no state change | source-verified |
+| Invalid delivery day | `buy_futures` | `VALIDATION_ERROR` | No state change | source-verified |
+| No market quote for crop | `buy_futures` | `INVALID_HEDGE` with `reason` | No state change | source-verified |
+| Unknown position id | `close_position` / `deposit_futures_margin` / `roll_futures` | `UNKNOWN_POSITION` | Specific; no state change | source-verified |
+| Invalid / over-cash cure deposit | `deposit_futures_margin` | `INVALID_DEPOSIT` (**unregistered**) | Dispatcher line `if (!isKnownToolCode(result.code))` turns it into `HARNESS_ERROR` with `harness: true`; provider session ends the day with `agent_failure` / `harness_error` | source-verified |
+| Missed margin-call deadline | Night `enforceFuturesMaintenance` | No public rejection; forced liquidation | Posts `futuresSettlementEntries` once (`FUTURES-LIQUIDATION:<id>`), removes position, emits `MARGIN_LIQUIDATION` notice; uncovered loss to `accounts_payable`; no mint, no double-post | source-verified |
+| Recovered position (no cure call) | Night `enforceFuturesMaintenance` | Skip branch | Deadline is not cleared (FUT-06), so a later dip after the old date liquidates immediately | source-verified |
+| Call near year end | Night `enforceFuturesMaintenance` | Year-mismatch overdue | Liquidates at year day 1 instead of the full 3-day window (FUT-07) | source-verified |
+| Covenant breach at day 306 | Night `checkLenderCovenants` | Waiver fee, cure-by day 313, default after | Non-futures-specific; open margin excluded from current assets (FUT-10) | source-verified |
+| Caller-forged price (`priceCents`, `priceCentsPerBu`) | `buy_futures` / `close_position` | Engine quote used; `priceCents` echoed by shared policy; `priceCentsPerBu` declared and silently dropped | Engine quote is authoritative; no price can enter settlement (FUT-12 notes the echo gap) | source-verified |
+| Duplicate settlement (same call replayed) | `close_position` / expiry / liquidation | Position already removed → `UNKNOWN_POSITION`; replay Night finds no expired position; onceKeys prevent double posting | Non-destructive; no second posting | source-verified |
+| Blocked sale (pledged lot) | not applicable | Futures touch no lot; `lienSaleGuard` is only on lot outlets | N/A for this instrument | source-verified |
+| Three identical failing calls | dispatcher | `LIMIT_REACHED` lock clears at next phase | Guard path fails safely | source-verified |
 
-## Complete trace
+## Code classification check
 
-| Element | Current source reality |
-|---|---|
-| Public tool / action / exact schema | `buy_futures`, `close_position`, `deposit_futures_margin` (closed generated schemas, dry-run admitted); `get_futures_positions`, `get_upcoming_obligations` for diagnosis. |
-| Registration / availability | Single entries; `deposit_futures_margin` at phase `*` so a call can be cured in any phase; all rejection paths return the unchanged `state`. |
-| Handler / validation | `buy_futures` checks crop block, quote, qty, side, notional, cash, delivery day before posting (lines 1151–1229); `close_position` returns `UNKNOWN_POSITION` with the supplied id for a missing position (lines 1311–1316); `depositFuturesMargin` returns `UNKNOWN_POSITION` / `INVALID_DEPOSIT` for a missing id, non-integer/non-positive amount or insufficient cash (lines 1269–1276). |
-| Engine mutation on recovery | Curing deposit debits `margin`/credits `cash` and clears only the call fields when equity reaches the standing-aware floor (lines 1294–1319); forced liquidation uses `futuresSettlementEntries` and removes the position (lines 1401–1433). No path credits cash without a matching debit. |
-| Scheduler / Night caller | `enforceFuturesMaintenance` re-evaluates each Night; a non-cured call is not destructive until the cure day/year boundary, and the missed-deadline path posts a balanced loss with any excess to `accounts_payable`. |
-| Persisted state / invariants | Rejection handlers return the same immutable `state`; `postLedgerEntry` rejects unbalanced or replayed once-keys; no position-id uniqueness guard (FUT-04). |
-| Observation / alert | Specific codes with named `enablingTool` on insufficient cash, margin call, liquidation, expiry and unknown position; `noticeEnablingTool` preserves the notice's own tool. |
-| Ledger / NAV | Every recovery posting balances; a loss past margin is a payable counted in obligations, so NAV falls once and no cash is minted. |
-| Exact symbols | `tools/registry/markets.ts#buy_futures:1147–1291`, `#close_position:1303–1377`, `#deposit_futures_margin:1390–1412`; `market-system.ts#depositFuturesMargin:1248`, `#enforceFuturesMaintenance:1341`, `#futuresSettlementEntries:1180`; `runner/dispatcher.ts#invokeToolCore:1084` (content-addressed idempotency, lines 921–951); `runner/tool-validation.ts#validateToolArgs:252`. |
+| Code emitted on the futures path | Registered in `src/farmbench/tools/tool-codes.ts`? | Resulting status |
+|---|---|---|
+| `OK` | yes | ok |
+| `INVALID_HEDGE` | yes | rejected |
+| `NON_BUSHEL_LOT` | yes | rejected |
+| `INSUFFICIENT_FUNDS` | yes (legacy alias → `INSUFFICIENT_CASH`) | rejected |
+| `VALIDATION_ERROR` | yes | rejected |
+| `UNKNOWN_POSITION` | yes | rejected |
+| `INVALID_DEPOSIT` | **no** | **`HARNESS_ERROR` (harness true)** |
 
-## Recovery notes
+## End-to-end failure trace for FUT-04
 
-- The dispatch layer normalizes snake/camel aliases (`normalizeToolArgKeys`) and validates against the closed schema before any handler runs; malformed calls return `VALIDATION_ERROR` envelopes.
-- Idempotency is content-addressed per session (`session.idempotency`, cleared only at phase transition), and the exchange fee has a stable once-key. Combined with position removal after close/expiry/liquidation, a duplicate settlement cannot post twice.
-- `dry_run` is admitted for the `markets` domain, so an agent can preview a futures opening or close without mutating the farm.
-- The two real friction points are FUT-04 (a shadowed live position cannot be selected by id after a reuse) and FUT-05 (the conventional crop-id spelling fails at the opening gate). See [findings-and-fixes.md](findings-and-fixes.md).
+| Layer | Exact symbol | Behavior |
+|---|---|---|
+| Public surface | `deposit_futures_margin` (`markets.ts#marketsToolEntries`, order 64.5) | Accepts `positionId`/`position`, `amountCents`/`amount` |
+| Handler | `markets.ts#deposit_futures_margin` → `market-system.ts#depositFuturesMargin` | Rejects non-safe-integer, non-positive, or over-cash amounts with `{ ok: false, code: 'INVALID_DEPOSIT' }` |
+| Dispatcher | `src/farmbench/runner/dispatcher.ts#invokeToolCore` | `if (!isKnownToolCode(result.code))` → `pushHarnessError(...)` and returns a `HARNESS_ERROR` envelope with `harness: true` |
+| Session | `src/farmbench/providers/session.ts` | `if (session.harnessErrors.length > 0) return result('agent_failure', 'harness_error')` — the day ends as a harness failure |
+| Recovery | none within the day | A normal agent mistake (typing a stale amount or depositing more than cash) kills the day and marks the attempt non-rankable |
+
+## Stage findings
+
+- **FUT-04 (High):** `INVALID_DEPOSIT` is unregistered; the cure path's own
+  rejection becomes a harness fault. Fix: register `INVALID_DEPOSIT` in
+  `TOOL_RESULT_CODES` (and map its status in `DOMAIN_REJECTION_CODES` if needed)
+  or return the existing `INVALID_AMOUNT` code.
+- **FUT-06 / FUT-07** are the nightly recovery edges described in stage 4.

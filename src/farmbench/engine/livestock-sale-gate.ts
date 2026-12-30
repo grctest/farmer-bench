@@ -143,6 +143,7 @@ export function livestockSaleEnablingTool(code: LivestockSaleGateCode): string {
         () => 'manage_predation action:assign_guardian',
       )
       .with('IMMATURE_BATCH', () => 'manage_livestock action:feed')
+      .with('TRACEABILITY_INCOMPLETE', () => 'manage_livestock action:inspect')
       .otherwise(() => 'manage_livestock action:inspect')
   );
 }

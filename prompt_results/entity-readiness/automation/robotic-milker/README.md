@@ -1,42 +1,81 @@
-# robotic milker (`robotic_milker`) — entity readiness audit
+# Robotic milker — FarmBench individual-entity audit
 
-**Overall verdict: Partially functional**
+Audit date: 2026-12-28. Scope: one `robotic_milker` automation asset
+(18,000,000¢ capital, 900,000¢/yr maintenance, 6 kW, 4 h/day saved, 1.5 h/day
+still required, 40-head minimum, `set_milking` rule).
 
-| Result | Summary |
+## Verdict
+
+**Partially functional** — source-verified only; no fixed-seed dispatcher probe
+was run.
+
+- **Technical support: partially functional.** Exposure, scale-gated purchase,
+  `set_milking` rule binding, Night execution, condition wear/service, the 6 kW
+  power gate, observation, NAV and resale all exist and resolve. The core effect
+  is only a stamp, and for any herd that has ever been collected the same-Night
+  livestock tick recomputes and overwrites that stamp (F-01). The `collect` gate
+  also accepts a robotic milker without checking power (F-02). `get_automation_status`
+  does not report last execution (F-03).
+- **Economic result: not established and not viable from the milker's own
+  output.** The asset mints no milk lot and no cash. Its cost stack is
+  18,000,000¢ capital + 900,000¢/yr maintenance + 985,500¢/yr of still-required
+  labour (1.5 h/day × 1,800¢/h) + a 6 kW load. Its only production channel is
+  unlocking `collect` without a milking parlor and avoiding missed-session yield
+  loss (up to 15% per missed session), which F-01 defeats for collected herds.
+
+## Fixed setup for this audit
+
+| Item | Value |
 |---|---|
-| Technical support | **Partially functional.** The profile, purchase/scale gate, `set_milking` rule authority, powered Night execution, condition wear, service, power gating, observation and resale are source-wired. Three High defects remain: the parlor crew reserve is *added* when only a robot exists (RM-04), the Night milking stamp is overwritten by the livestock tick once `milkingsToday` is defined (RM-05), and an unpowered robot still satisfies the dairy collect gate while bypassing parlor labour (RM-08). Two Medium schema gaps hide the exact-binding arguments the engine validates (RM-06, RM-07). |
-| Economic result | **Not established.** Arithmetic on published constants is negative on the labour-saving line: about 1.89M¢/yr fixed (900k maintenance + 985.5k hands-on) plus up to about 3.29M¢/yr of condition repairs and 18M¢ capital against a 2.5 h/day net capacity gain (1.64M¢/yr at the direct-labour rate) that is *reversed* by the parlor reserve. The case improves only if it replaces a parlor plus a hired milker or avoids missed-milking/mastitis losses, and RM-05 undermines even the latter. No 365-day run was executed, so profitability is not claimed either way. |
+| Seed | `'farmbench'` (the `runNightAutomations` default) |
+| Ruleset | `realism_v1` (the single fixed ruleset) |
+| Opening | canonical opening farm (`src/farmbench/engine/scenario.ts#buildStartingState`) |
+| Horizon | 365 days / 4 phases per day |
+| Runtime probe | **not run** (no operator authorization) — no `runtime-probed` claims |
 
-## Audit frame
+## Evidence classes
 
-No run was executed. Recorded frame for any future fixed-seed run: **seed `1`**, ruleset **`realism_v1`**, opening scenario **`buildStartingState`** (10,000,000¢ cash, one 60-head layer herd, one leased field, no dairy herd and no automation assets), horizon **365 days / year 0** (1,460 phase ticks, 4 phases per day). The persona is an AI agent that acquires 40+ dairy head, buys one robotic milker, binds `set_milking`, keeps power and service, and observes the Night pass.
+- `source-verified` — established by reading the current tree.
+- `committed-artifact` — not used for current status in this pass.
+- `runtime-probed` — **none** in this pass.
+- `historical` — only used to note prior finding IDs and the prompt's stale caveats.
 
-One automation asset is in scope: `robotic_milker` — 18,000,000¢ capital, 900,000¢/yr maintenance, 6 kW, 4 h/day saved, 1.5 h/day still required, 40-head minimum, rule kind `set_milking`. The dairy herd, parlor, tank, power and scheduler are audited only where the milker depends on them.
+## Report contents
 
-Evidence classes: **source-verified** (read from current `src/`), **committed-artifact** (catalog/checked-in artifact), **runtime-probed** (none), **historical** (earlier audit or prompt note). Three static in-process evaluations of the exported schema/validation functions were used (not simulation runs) and are listed in [verification.md](verification.md).
+- [verification.md](verification.md) — anchor, caller and evidence check
+- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings and fixes
+- [01-identity-profile.md](01-identity-profile.md)
+- [02-purchase-scale-gate.md](02-purchase-scale-gate.md)
+- [03-rule-setup-enabling.md](03-rule-setup-enabling.md)
+- [04-night-execution.md](04-night-execution.md)
+- [05-persisted-effect.md](05-persisted-effect.md)
+- [06-condition-service.md](06-condition-service.md)
+- [07-power-load.md](07-power-load.md)
+- [08-enterprise-interaction.md](08-enterprise-interaction.md)
+- [09-observation-alerts.md](09-observation-alerts.md)
+- [10-nav-resale.md](10-nav-resale.md)
+- [11-failure-recovery.md](11-failure-recovery.md)
+- [12-profit-repeatability.md](12-profit-repeatability.md)
 
-## Stage index
+## Resolved prior caveats
 
-| # | Stage document | Stage verdict |
-|---|---|---|
-| 1 | [Identity and profile](01-identity-profile.md) | Fully functional |
-| 2 | [Purchase and scale gate](02-purchase-scale-gate.md) | Partially functional |
-| 3 | [Rule setup and enabling tools](03-rule-setup-enabling.md) | Partially functional |
-| 4 | [Night execution and the advisory trap](04-night-execution.md) | Partially functional |
-| 5 | [Effect on persisted state](05-persisted-effect.md) | Partially functional |
-| 6 | [Condition decay and service](06-condition-service.md) | Fully functional |
-| 7 | [Power and load](07-power-load.md) | Partially functional |
-| 8 | [Interaction with the enterprise it serves](08-enterprise-interaction.md) | Partially functional |
-| 9 | [Observation and alerts](09-observation-alerts.md) | Partially functional |
-| 10 | [NAV, resale and repeatability](10-nav-resale.md) | Partially functional |
-| 11 | [Failure modes and recovery](11-failure-recovery.md) | Partially functional |
-| 12 | [Profit, invariants and repeatability](12-profit-repeatability.md) | Not verifiable (economics not established) |
+- **RM-01 resolved** (source-verified): `set_milking` is now a member of
+  `AUTOMATION_RULE_KINDS`, `set_automation` accepts and validates it, and
+  `runNightAutomations` executes the bound robotic milker.
+- **RM-03/RM-M1 no longer matches current source** (source-verified):
+  `autoMilking` now filters through `milkableDairyHerd`, which rejects
+  non-dairy, zero-head and dry-off herds, and returns an unchanged state with no
+  notes when nothing is milkable.
+- **RM-02 remains open** (source-verified): the effect is still a milking-clock
+  stamp, not a milk-production change.
 
-## Findings at a glance
+## Method
 
-18 findings tracked: 16 open (**High 3**, **Medium 8**, **Low 5**) and 2 resolved/refuted (RM-01, RM-03). See [findings-and-fixes.md](findings-and-fixes.md).
+- Read `lat.md/*.md` (excluding `tests/` and `.cache/`), `README.md`,
+  `CHANGELOG.md` and the current `src/` tree.
+- Re-derive every claim from current source; prior reports were used only for
+  finding IDs and probe ideas.
+- No `bun test`, full check chain or live provider run was executed.
+- No files outside `prompt_results/entity-readiness/automation/robotic-milker/`
+  were modified.
 
-## Companion documents
-
-- [findings-and-fixes.md](findings-and-fixes.md) — ranked findings with exact file/symbol fixes and paired regression scenarios.
-- [verification.md](verification.md) — evidence classes, inspected corpus, static evaluations and limits.

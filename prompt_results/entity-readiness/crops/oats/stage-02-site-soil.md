@@ -1,33 +1,48 @@
-# Stage 2 — Site and soil: best and worst ground (oats)
+# Stage 02 — Site and soil: best and worst ground
 
-**Stage result: fully functional.**
-Persona: seed `1`, `realism_v1`, `standard`, 365 d. Source-verified; runtime not re-probed.
+## Scope checked
 
-## Complete trace
-
-| Gate | Current reality | Exact source symbol | Evidence class |
-|---|---|---|---|
-| Exposed | `get_field_status` publishes soil class, pH, trafficability and reason, compaction, stone load, rotation pathogen pressure, yield potential and next-tool hints before the agent commits. | `tools/registry/observability.ts#getFieldStatus` ~588–700; `soil.ts#soilTrafficabilityReason`, `isTrafficable` | source-verified |
-| Reachable | Field selection reads persisted soil texture, pH and compaction from field state; no hidden state gates the read. | `engine/state/field-state.ts#FieldState`; `observability.ts#getFieldStatus` | source-verified |
-| Executed | Soil multipliers and pH quality are consumed in yield potential: `soilClassMultiplier`, `soilGradingQualityFactor`, `phQualityFactor`, `isTrafficable` gate fieldwork. | `soil.ts#phQualityFactor`, `#waterStress`, `#nutrientSufficiency`; `soil-grading.ts#soilGradingQualityFactor`; `agronomy.ts` soil pass | source-verified |
-| Effective | Worst ground is real: waterlogging/crusting/drought stress; compaction, stone dockage, stale-lime ceiling and out-of-sufficiency pH all reduce realized quality/yield. Tile drainage and controlled drainage alter waterlogging and trafficability. | `soil.ts#updateSoilWithFlux/#nutrientMassBalance/#soilTrafficabilityReason`; `soil-grading.ts#limeStalenessYieldFactor`, `#LIME_STALE_DAYS_WITHIN_HORIZON`; `tile-drainage.ts#drainedWaterloggingFactor`, `#drainageTrafficabilityGain` | source-verified |
-| Effective | A preceding small grain raises `rotationPathogenPressure`; favourable rotation returns a quality bonus. Oats shares the small-grain host group with sorghum/barley. | `crop-quality.ts#rotationPathogenPressure`, `#ROTATION_PATHOGEN_HOST_GROUPS`, `#refinedRotationQualityFactor`; `observability.ts` ~689 | source-verified |
-| Effective | Stubble flag changes harvest residue handling; mulch/no-till residue credit reaches state: `MULCH_BONUS_CROPS` includes oats and is consumed at harvest; a `till` order on a no-till field is refused. | `crop-completion-harvest.ts` 1619–1625; `crop-completion.ts` 999/#applyPlantCompletion; `tillage-policy.ts#TILLAGE_FORBIDDEN_OPERATIONS` | source-verified |
-| Effective | Cool-season advantage is not display-only: the 4.4 °C GDD base and 4 °C soil gate make early, cool ground viable, while frozen ground (<2 °C) blocks traffic. | `crops/oats.json#gdd.base_c`; `timing-curves.ts#PLANTING_SLOPES.oats.minSoilTempC=4`; `weather.ts#work-window` trafficability note | source-verified |
-| Observable / recoverable | `soilTrafficabilityReason` and `stale lime` status are published with enabling tools (`install_tile`, soil retest); `scout_field` / spray-resistance gates surface before action. | `observability.ts` ~639–648; `observe-alerts.ts#fieldDecisionProjection`; `field-work-resistance.ts#sprayResistanceDecision` | source-verified |
-| Settled | Soil yield multiplier and residue/mulch bonus post into the harvest lot value once per completion (idempotent order id). | `crop-completion-harvest.ts#applyHarvestCompletion`; `ledger.ts#postLedgerEntry` | source-verified |
+Soil-class yield multiplier, `phQualityFactor`, `isTrafficable`,
+`soilTrafficabilityReason`, compaction/stone penalties, per-field weather variation,
+`MULCH_BONUS_CROPS`, rotation pathogen/quality effects, stubble handling and the
+4.4 °C base temperature on cooler sites.
 
 ## Evidence matrix
 
-| Claim | Class | Source |
-|---|---|---|
-| soil class / pH / trafficability / compaction / stone read before commit | source-verified | `observability.ts#getFieldStatus` |
-| small-grain pathogen pressure & rotation bonus | source-verified | `crop-quality.ts#rotationPathogenPressure` |
-| mulch credit includes oats and reaches harvest | source-verified | `timing-curves.ts#MULCH_BONUS_CROPS`, `crop-completion.ts` 999 |
-| stubble changes residue | source-verified | `crop-completion-harvest.ts` 1619 |
-| 4.4 °C base reflected in simulation, not just display | source-verified | `oats.json`, `crop-completion.ts#baseTempC`, `agronomy.ts#gddForDay` |
+| Gate | Surface | Registration / availability | Handler / mutation | Persisted state | Observation / ledger | Source symbol | Class | Result |
+|---|---|---|---|---|---|---|---|---|
+| Soil-class multiplier | `plant_field` | planting phases | `soilClassYieldMultiplier(field.soilClass)` | `cropStand.soilClassMultiplier` | `get_field_status` yield limiters | `engine/soil-grading.ts#soilClassYieldMultiplier` | source-verified | Pass |
+| pH sufficiency | fertilise/lime + yield | field work | `phQualityFactor` in soil quality path | `soil.ph` | field status | `engine/soil.ts#phQualityFactor` | source-verified | Pass |
+| Trafficability | `plant_field`, `harvest_field`, `spray_field` | work-order validation | `soilTrafficabilityReason` blocks frozen/saturated work; `isTrafficable` derives | `field.soil` temperature/saturation | `soilTrafficabilityReason` returned in refusal | `engine/soil.ts#isTrafficable`, `soilTrafficabilityReason`, `registry-work-order-planting.ts:921` | source-verified | Pass |
+| Compaction/stone | planting/harvest | field state | `compactionYieldFactor`, stone penalty inputs | `field.compaction`, stone state | `get_field_status` | `engine/soil-grading.ts#compactionYieldFactor` | source-verified | Pass |
+| Mulch/no-till credit | `plant_field` settlement | planting | `MULCH_BONUS_CROPS.has(crop.id)` on mulch-before-till | `field.establishmentBonusPct` | harvest/plant data | `engine/timing-curves.ts#MULCH_BONUS_CROPS`, `crop-completion.ts:1000` | source-verified | Pass — `oats` included |
+| Rotation pathogen/quality | planting/harvest | planting | `rotationPathogenPressure`, `refinedRotationQualityFactor`, `rotationAcceptance` | `field.fieldHistory` | field history / guide | `engine/crop-quality.ts#rotationPathogenPressure`, `refinedRotationQualityFactor` | source-verified | Pass — oats shares `sorghum_small_grain` and earns the +2% legume credit |
+| Stubble flag | harvest | `straw_yielding` | `crop.flags.includes('straw_yielding')` mints straw lot and removes residue | `straw-bedding` lot, field residue | `manage_harvest` straw fate | `crop-completion-harvest.ts:1715` | source-verified | Pass |
+| Cool-site GDD base | stand + field status | `get_field_status` | `gddForDay` uses stand `baseTempC = 4.4` | `cropStand.baseTempC` | GDD/stage readout | `engine/phenology.ts#gddForDay` | source-verified | Pass |
 
-## Notes
+## End-to-end trace
 
-No oat-specific soil defect found. `ZONE_GDD_BASE_C.oats = 5` is a fallback only;
-live zoned planting passes the catalog 4.4 °C from `crop-zone-commit.ts` ~812/887/939.
+1. **Exposed** — soil quality gates are not separate tools; they are read inside the
+   planting/harvest work-order validation and published by `get_field_status`.
+2. **Reachable** — an agent can read soil texture/class, pH, saturation, compaction and
+   stone state from field status before committing seed; `lime_field` and `fertilise_field`
+   correct pH and nutrients.
+3. **Executed** — `plant_field` rejects frozen/saturated fields via
+   `soilTrafficabilityReason`; a `till` order on a no-till field is refused
+   (`crop-operations.ts` `applyFieldOperationCompletion`), and mulch order is checked
+   from persisted `lastMulch*`/`lastTillage*` ordinals.
+4. **Effective** — soil-class multiplier feeds `yieldPotential`; compaction, pH and
+   rotation factors flow into the stand's `plantingFitness` / realized yield. The
+   4.4 °C base is used by the daily GDD accumulation on cooler sites.
+5. **Observable** — `get_field_status` publishes soil class, pH, trafficability,
+   compaction, weed/rotation reads, and the stand's yield limiters via
+   `observe-views.ts#harvestExplainView`.
+6. **Settled/durable** — soil state and `fieldHistory` are persisted; rotation
+   penalties and residue/stubble are re-read at the next season.
+7. **Repeatable** — the rotation host group and interval (oats 1 year) are durable
+   across the year boundary.
+
+## Assessment
+
+Source-verified pass. The 4.4 °C base is functionally used (not display-only), the
+mulch bonus includes oats, and rotation memory is live. No new source defect found.

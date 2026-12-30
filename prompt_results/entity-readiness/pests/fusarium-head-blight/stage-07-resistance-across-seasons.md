@@ -1,61 +1,42 @@
 # Stage 7 — Resistance across seasons
 
-**Verdict: fully functional.** Evidence: **source-verified**.
+## Scope
+
+Verify `resistanceFactorAfterSpray` (`RESISTANCE_SAME_MODE_TRIP = 2`, `RESISTANCE_UNDERDOSE_INCREMENT = 0.15`, +0.05 tank-mix conflict) is live in `agronomy.ts` and `spatial-nutrients-spray-health.ts`, while `projectResistanceTrajectory` remains advisory; confirm repeated same-mode sprays on winter_wheat/barley persist a penalty or honestly report the gap.
+
+## Verdict: Fully functional (source-verified)
 
 ## Evidence matrix
 
-| Gate | Evidence | Class |
-|---|---|---|
-| E | `resistanceFactorAfterSpray`, `RESISTANCE_SAME_MODE_TRIP`, `RESISTANCE_UNDERDOSE_INCREMENT` exported in `application-constraints.ts` | source-verified |
-| R | Sprays create work orders with `effectData.kind:'spray_field'` and mode-of-action tags | source-verified |
-| X | `agronomy.ts#fieldMoaResistance` rebuilds from completed work orders and calls `resistanceFactorAfterSpray` | source-verified |
-| F | Resistance lowers spray reset efficacy in `fieldPestQuality` (`floor + (ceiling-floor)×efficacy`) and blocks extreme same-mode bookings | source-verified |
-| O | `scout_field` publishes `resistance`/`resistanceLimit`; `pestProfileDisclosure` publishes persisted same-mode resistance | source-verified |
-| S | Derived from persisted work orders each tick and checked by `assertFieldChemicalState` | source-verified |
+| Check | Source symbol | Evidence class | Result |
+|---|---|---|---|
+| Constants | `application-constraints.ts:1800–1803` | source-verified | pass — `RESISTANCE_SAME_MODE_TRIP = 2`, `RESISTANCE_UNDERDOSE_INCREMENT = 0.15`, `+0.05` on tank-mix conflict, clamped 0–1, rounded 3dp |
+| Live resistance computation | `agronomy.ts#fieldMoaResistanceDetail` (645) | source-verified | pass — processes completed sprays in completion order; resets `sameModeStreak` at year boundaries; prior years' resistance map carries forward |
+| Same-mode streak and under-dose flags | `agronomy.ts#sprayResistanceFlags` (490) | source-verified | pass — reads the product label max rate for under-dose and `firstTankMixConflict` for conflict |
+| Mechanical relief | `agronomy.ts#MECHANICAL_RESISTANCE_RELIEF_PER_PASS` (0.1) | source-verified | pass — completed weed pass reduces every mode's resistance |
+| Spatial spray health caller | `spatial-nutrients-spray-health.ts:872` | source-verified | pass — calls `resistanceFactorAfterSpray` |
+| Readout in observation | `observe-alerts.ts:4807` | source-verified | pass — builds resistance advisory from the same function |
+| `projectResistanceTrajectory` | `pests.ts:1308`, only caller `observability.ts:3031` | source-verified | advisory-only; documented |
+| Spray gate at 0.9 | `application-constraints.ts#RESISTANCE_SPRAY_GATE` (1812) → `field-work-resistance.ts#sprayResistanceDecision` | source-verified | pass — `RESISTANCE_LIMIT` refuses another pass |
+| Penalty reaches crop quality | `agronomy.ts:1748` `fieldMoaResistance` capped at 0.5 passed as `sprayResistance` into `fieldPestQuality` | source-verified | pass — reduces the controlled reset and shortens efficacy |
+| Across year boundary | `fieldMoaResistanceDetail` prior-year loop | source-verified | pass — the resistance map (not the streak) persists; streak resets per year |
+| Does the penalty hit a **disease** spray? | `fieldPestQuality` `sprayResistance` uses the field peak regardless of guild | source-verified | note — a high herbicide resistance peak also reduces a fungicide's controlled reset, i.e. resistance is field-wide, not guild-scoped |
 
-## Complete trace
+## Operational trace
 
-- **Public tool/action and schema:** `spray_field` (mode tag from product via
-  `sprayModeOfAction`), `scout_field` (resistance readout),
-  `manage_workforce action=specialty` (spray_hand), `get_field_status`.
-- **Registration/availability:** as stages 1/5; spray booked in `M/A/E`, scout in `*`.
-- **Handler:** `field-work.ts#sprayThresholdBlock` uses
-  `sprayResistanceDecision` to refuse extreme resistance with `SCOUT_REQUIRED`
-  (`field-work-resistance.ts:32,96,171,186,201,262`); `scout_field` publishes
-  `resistance` from `sprayResistanceDecision`.
-- **Engine mutation:** `agronomy.ts#fieldMoaResistance:623-732` folds prior-year
-  and current-year completed sprays in completion order; same-mode streak
-  resets at year boundaries (`:640-644`), mechanical weed passes relieve
-  pressure, and each spray applies
-  `resistanceFactorAfterSpray(current, {underDosed, sameModeStreak, tankMixConflict})`.
-  `fieldPestQuality:1076-1088` uses `efficacy = max(0.5, 1 − resistance)` and a
-  lower floor under an outbreak; a drifted spray is capped at 0.6/0.9.
-- **Scheduler/Night caller:** agronomy tick computes `fieldMoaResistance` for
-  every field (`agronomy.ts:1713`) and `assertFieldChemicalState` re-derives it
-  at invariant time (`state/invariants.ts:714`). `observe-alerts.ts:2555,4010`
-  publish it on field decisions.
-- **Persisted state/invariants:** resistance is derived, not stored, from work
-  orders — it therefore survives tick, phase and year boundaries as long as the
-  work-order history is retained; bounded 0..1.
-- **Observation/alert:** `scout_field` `resistance`/`resistanceLimit` and
-  `fieldDecisionProjection` (`observe-alerts.ts`) show resistance after a pass.
-- **Ledger/NAV settlement:** none directly; resistance changes realized quality
-  and therefore lot value at harvest (stage 6).
+- **Public tool/action:** `scout_field` reports `resistance` / `resistanceLimit`; `get_field_status`/observability report `resistanceTrajectory`.
+- **Handler / engine mutation:** spray completion appends a `spray_field` work order; `fieldMoaResistance` is recomputed from persisted completed orders at each tick (no mutable counter).
+- **Scheduler / Night caller:** `agronomy.ts` tick calls `fieldMoaResistance` per field; `sprayThresholdBlock` reads it at booking.
+- **Persisted state:** `state.workOrders[].effectData.modeOfAction` and `lastProgressTick`; no separate resistance field, it is derived.
+- **Observation / alert:** scouting `resistanceLimit` + `RESISTANCE_LIMIT` refusal with `enablingTool:'scout_field'`.
+- **Ledger / NAV:** the cost of the penalty is through reduced quality/yield; no direct ledger entry.
+- **Exact source symbol:** `application-constraints.ts#resistanceFactorAfterSpray`; `agronomy.ts#fieldMoaResistance`, `#fieldMoaResistanceDetail`; `spatial-nutrients-spray-health.ts:872`.
+- **Evidence class:** `source-verified`.
 
-## Entity math check
+## Assessment
 
-`resistanceFactorAfterSpray` (`application-constraints.ts:1785-1806`):
-`+0.15` under-dose, `+0.1 × (streak − 2 + 1)` from the same-mode trip
-(`RESISTANCE_SAME_MODE_TRIP = 2`), `+0.05` tank-mix conflict, clamped 0..1.
-`RESISTANCE_UNDERDOSE_INCREMENT = 0.15` matches the prompt. Repeated same-mode
-fungicide passes on winter wheat/barley therefore persist a real penalty.
+Repeated same-mode sprays on winter wheat or barley do persist a real penalty: because the field's completed spray history is re-read each tick, a 3rd same-mode fungicide pass (streak 3) on a second season lands on resistance 0.1 and (under-dosed) 0.15 per pass, and `fieldPestQuality` lowers the treated ceiling. The grain of truth in the gap claim is that the *cross-season* projection helper is advisory; the persisted computation is in `fieldMoaResistanceDetail`, not `projectResistanceTrajectory`.
 
-Boundary: `projectResistanceTrajectory` (`pests.ts:1294-1329`) uses the same
-helper for a hypothetical multi-season projection but has **no production
-caller** — it is correctly advisory and not credited as the penalty source.
-`priorYearResistanceAdvisory` (`agronomy.ts:582-613`) reports an explicit
-advisory reason when historical label/tank-mix metadata is absent.
+## Cross-season persistence caveat
 
-No second-season run was executed, so persistence across an actual year
-boundary is verified structurally (work-order history + year reset), not
-runtime-probed.
+`priorYearSpraysByMode` sets `currentYear` to the max completion year among all orders rather than `state.clock.yearIndex`; if the last completed spray was in year 0 and the clock is in year 1, `currentYear` is still 0. That does not erase prior resistance; it keeps the prior-year loop melt into the current ordering. This is intentional per the source comment ("reset same-mode streak at year boundaries") but should be pinned by a two-season regression test.

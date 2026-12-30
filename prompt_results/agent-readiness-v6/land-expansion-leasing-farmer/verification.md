@@ -1,100 +1,116 @@
 # Verification
 
-## Scope
+Static re-verification on 2026-12-28 against the current `src/` and `lat.md/` tree.
+No runtime probe, `bun test`, full check chain, or live model provider was run.
 
-Persona: the land-and-capital expansion farmer
-(`prompts/scenario-prompts/11-land-expansion-leasing-farmer.md`), audited over
-one 365-day season against the public tool surface of FarmBench.
+## Method
 
-The delivered instruction file `/tmp/opencode/audit-run-instructions.md` was
-not present on disk (`find` over the filesystem returned nothing), so the audit
-was executed directly from the scenario prompt as delivered, including its
-deliverables and evidence rules.
+- Anchors enumerated from `prompts/scenario-prompts/11-land-expansion-leasing-farmer.md`.
+- For each `src/...ts#symbol`, verified file presence via filesystem and symbol
+  presence/export via `(export )?(function|const|interface|type|class) <symbol>`.
+- Occurrence count across `src/` via a single `rg -o -w -f` pass over the 55
+  identifiers.
+- `lat.md` paths and heading anchors checked against the current documentation tree.
+- Findings re-derived from current code by reading the named symbols and their
+  callers (not from prior reports).
 
-## What was done
+## Anchor summary
 
-1. Read the design graph first: every non-test Markdown file directly under
-   `lat.md/`, plus root `README.md` and `CHANGELOG.md`. `lat.md/tests/**`,
-   `lat.md/.cache/**`, `plans/` and `deferred/` were excluded.
-2. Adopted the persona and recorded the configuration: seed not drawn (planned
-   seed `1`), ruleset `realism_v1`, canonical `standard` opening, 365 days /
-   1,460 ticks.
-3. Traced the named authorities in current source:
-   - `src/farmbench/engine/parcel-transfers.ts` (closing costs, capital gain,
-     sale quote, cost basis, net cash, flex rent, 50/50 crop share, grazing rent)
-   - `src/farmbench/engine/lease-engine.ts` (agreement creation, rent due,
-     payable installment, structures, renewal, notice, crop-share settlement,
-     pending settlements, renegotiation)
-   - `src/farmbench/engine/leases.ts`, `lease-shared.ts`
-   - `src/farmbench/tools/registry/leases.ts` (2,304 lines), `land-auctions.ts`
-     (861 lines), and the relevant `community.ts` negotiation entry
-   - `src/farmbench/engine/finance/obligations-night.ts`,
-     `finance/lending-night.ts`, `finance-system.ts`, `property-tax.ts`
-   - `src/farmbench/engine/credit.ts`, `finance.ts`, `lender.ts`
-   - `src/farmbench/tools/registry/finance.ts` and `finance-credit.ts`
-   - `src/farmbench/tools/registry/water.ts`, `infrastructure.ts`,
-     `field-work.ts`, `machinery.ts`, `operations.ts`
-   - `src/farmbench/engine/scoring.ts` (NAV buckets and memo-only lines),
-     `state/invariants.ts` (id uniqueness and lease obligations),
-     `state/land-state.ts`, `core/ids.ts`
-   - Catalog values: `src/farmbench/catalog/data/parcels.json`,
-     `land-auctions/auctions.json`, `calibrated-finance.ts`
-4. Cross-checked the committed reference artifact
-   `docs/reference/scripted-year-baseline.json` (seeds 1–3, all unprofitable,
-   zero harvested crop lots).
-5. Wrote one document per stage, the finding register and this verification
-   record.
+- Source symbol anchors: **55 checked, 0 missing, 0 unexported, 0 with ≤1 occurrence**
+- Source files cited: **24 checked, 0 missing**
+- `lat.md` references: **17 checked, 0 unresolved**
 
-## Evidence classes used
+Key occurrence excerpt (single-pass scan):
 
-| Class | Meaning | Used |
-| --- | --- | --- |
-| `source-verified` | Read from current source (and catalog/constant values) | Yes, every finding and stage claim |
-| `committed-artifact` | Read from a committed artifact rather than re-executed | Yes: `docs/reference/scripted-year-baseline.json` |
-| `historical` | Prior reports / prompt notes, treated only as leads | Yes: the "Still open" notes in the prompt for LAND-06/LAND-07, re-derived from source |
-| `runtime-probed` | Executed dispatcher call in this audit | **No** |
+```
+total symbols: 55
+distinct found: 55
+(no symbol with <= 1 occurrence in src/)
+```
 
-## What was deliberately not done
+## Anchors verified
 
-- No `bun test`, no full `check` chain, no benchmark run.
-- No live model provider call.
-- No dispatcher probe. A minimal fixed-seed public-dispatcher probe is optional
-  only with explicit operator authorization, which was not present.
-- No source, test, catalog, configuration or `lat.md/` file was modified. The
-  only files written are under
-  `prompt_results/agent-readiness-v6/land-expansion-leasing-farmer/`.
-- Prior `agent-readiness*/`, `code-quality*/` or sales/environmental reports
-  were not consulted to establish status.
+| Anchor | File | Present | Exported |
+|---|---|---|---|
+| `parcel-transfers.ts#parcelClosingCostsCents` | yes | yes | yes |
+| `parcel-transfers.ts#parcelCapitalGainCents` | yes | yes | yes |
+| `parcel-transfers.ts#parcelSaleQuoteCents` | yes | yes | yes |
+| `parcel-transfers.ts#flexLeaseRentWithTriggerCents` | yes | yes | yes |
+| `parcel-transfers.ts#cropShareFiftyFiftyCents` | yes | yes | yes |
+| `parcel-transfers.ts#grazingLeaseCents` | yes | yes | yes |
+| `lease-engine.ts#createLeaseAgreement` | yes | yes | yes |
+| `lease-engine.ts#settleDueCropShare` | yes | yes | yes |
+| `leases.ts#leaseNoticeRequiredDay` | yes | yes | yes |
+| `leases.ts#missedNoticeRecurrenceDay` | yes | yes | yes |
+| `leases.ts#leaseRenews` | yes | yes | yes |
+| `registry/leases.ts#leasesToolEntries` | yes | yes | yes |
+| `registry/land-auctions.ts#landAuctionsToolEntries` | yes | yes | yes |
+| `credit.ts#creditDecision` | yes | yes | yes |
+| `credit.ts#creditRateBps` | yes | yes | yes |
+| `credit.ts#emergencyMicroDistressReason` | yes | yes | yes |
+| `finance.ts#issueTermLoan` | yes | yes | yes |
+| `finance.ts#borrowOperatingLine` | yes | yes | yes |
+| `finance.ts#serviceDueTermLoans` | yes | yes | yes |
+| `lender.ts#checkLenderCovenants` | yes | yes | yes |
+| `lender.ts#borrowingBaseFromState` | yes | yes | yes |
+| `lender.ts#lienSaleGuard` | yes | yes | yes |
+| `lender.ts#recordWarehouseReceipt` | yes | yes | yes |
+| `lender.ts#hasWarehouseReceipt` | yes | yes | yes |
+| `lending-night.ts#interestAccrualNight` | yes | yes | yes |
+| `lending-night.ts#settlementSweepsNight` | yes | yes | yes |
+| `lending-night.ts#covenantsNight` | yes | yes | yes |
+| `obligations-night.ts#leaseRentNight` | yes | yes | yes |
+| `obligations-night.ts#propertyTaxNight` | yes | yes | yes |
+| `obligations-night.ts#machineryLeaseNight` | yes | yes | yes |
+| `finance-system.ts#createFinanceSystem` | yes | yes | yes |
+| `water-rights.ts#acquireWaterRight` | yes | yes | yes |
+| `water-rights.ts#checkIrrigationFeasibility` | yes | yes | yes |
+| `water-rights.ts#winterisationStatus` | yes | yes | yes |
+| `water-rights.ts#burstPipeOutcome` | yes | yes | yes |
+| `tile-drainage.ts#installTile` | yes | yes | yes |
+| `tile-drainage.ts#repairTileBlowout` | yes | yes | yes |
+| `infrastructure-assets.ts#advanceInfrastructureNight` | yes | yes | yes |
+| `infrastructure-assets.ts#infrastructureBlocksField` | yes | yes | yes |
+| `infrastructure-assets.ts#COLD_STORE_FLOOD_PROTECTION_FACTOR` | yes | yes | yes |
+| `equipment-acquisition.ts#buyMachine` | yes | yes | yes |
+| `equipment-acquisition.ts#sellMachine` | yes | yes | yes |
+| `equipment-acquisition.ts#leaseMachineCostCents` | yes | yes | yes |
+| `contractor-capacity.ts#bookContractor` | yes | yes | yes |
+| `automation-assets.ts#buyAutomationAsset` | yes | yes | yes |
+| `automation-assets.ts#serviceAutomationAsset` | yes | yes | yes |
+| `power-system.ts#installGenerator` | yes | yes | yes |
+| `power-system.ts#advancePowerNight` | yes | yes | yes |
+| `capacity.ts#capacityResourcesForState` | yes | yes | yes |
+| `scoring.ts#computeDetailedNav` | yes | yes | yes |
+| `scoring.ts#scoreFarmRun` | yes | yes | yes |
+| `invariants.ts#assertStateInvariants` | yes | yes | yes |
+| `observe.ts#buildObservation` | yes | yes | yes |
+| `ledger.ts#postLedgerEntry` | yes | yes | yes |
+| `land-state.ts#LandParcelState` | yes | yes | yes |
 
-## Reproducing the key checks
+## `lat.md` references verified
 
-| Claim | Where to look |
-| --- | --- |
-| Rent is charged only on days 1/215 and skipped when terminated | `src/farmbench/engine/finance/obligations-night.ts#leaseRentNight`; `src/farmbench/engine/lease-engine.ts#payableLeaseInstallmentCents` |
-| Flex/crop-share leases post no base rent | `src/farmbench/engine/lease-engine.ts#payableLeaseInstallmentCents`; `src/farmbench/tools/registry/leases.ts#settle_crop_share` |
-| Termination leaves parcel/field | `src/farmbench/tools/registry/leases.ts#terminate_lease`; `src/farmbench/engine/lease-engine.ts#renewLeasesOnNoticeDay` |
-| No release path | `create_lease`/`bid_on_land_auction` `ALREADY_HELD`; `buy_land`; `sell_land` |
-| Property tax day-1 only | `src/farmbench/engine/property-tax.ts#applyPropertyTax` |
-| Capex/new debt only from machinery/line | `src/farmbench/tools/registry/machinery.ts` (`withCovenantCapex`); `src/farmbench/tools/registry/finance.ts` (`COVENANT_NEW_DEBT_MARKER`) |
-| Auction win records no basis | `src/farmbench/tools/registry/land-auctions.ts#bid_on_land_auction` versus `src/farmbench/tools/registry/leases.ts#buy_land` |
-| Authority guard list | `src/farmbench/tools/registry-types.ts#hasLeaseBindingAuthority` and its call sites |
-| Self-approved renegotiation | `src/farmbench/tools/registry/land-auctions.ts#decide_rent_renegotiation`; `src/farmbench/engine/lease-engine.ts#decideRentRenegotiationForState` |
-| Duplicate renegotiation tools | `community.ts#negotiate_lease`; `land-auctions.ts#request_rent_renegotiation` |
-| Acquired fields lack zones/grid | field literals in `leases.ts`/`land-auctions.ts` versus `src/farmbench/engine/scenario.ts#buildStartingState` |
-| Reference year unprofitable | `docs/reference/scripted-year-baseline.json` |
+`tool-catalog.md`, `tool-plumbing.md`, `tools.md`, `land-water.md`, `finance.md`,
+`finance-night.md`, `machinery-labor.md`, `scheduler.md`, `enterprise-economics.md`,
+`events-markets.md`, `state-model.md`, `scoring.md`, `tool-domains.md`,
+`runner-scripts.md#Stress packs and scenario families`,
+`validity-evidence.md#Coverage and methodology`,
+`error-model.md#Validation boundaries`, `validity.md#Publication gates` — all resolve.
 
-## Limits
+## Finding re-derivation checks
 
-A source-only audit can establish a defect or an impossibility, but it cannot
-prove that a dispatcher path succeeds at runtime. Accordingly:
+| Check | Command-equivalent | Result |
+|---|---|---|
+| `lastRenegotiatedYearIndex` reader exists | scan `src/` | Only declaration (`lease-engine.ts:80`) and assignment (`:354`); no reader → no per-year cap (LAND-02) |
+| Collateral-sale covenant writer exists | scan `withCovenantMarker(` | Only `COVENANT_NEW_DEBT_MARKER` call (`finance.ts:484`) → `COVENANT_COLLATERAL_SALE_MARKER` never written (LAND-04) |
+| `terminate_lease` retires parcel/field | read handler + invariants | Handler only sets `terminated` / filters scheduled; no field/parcel removal; no invariant ties a leased parcel to a live lease (LAND-03) |
+| Underwriting uses total debt | read `request_credit`/`get_credit_status` | Uses `state.finance.debtCents` (operating line) only; `dscr = cash/nav` (LAND-06) |
+| `sell_land` lien guard reachable | read `resolveCollateralValueCents` | Resolves machines/structures/lots only; parcels cannot be pledged (LAND-05) |
+| Duplicate renegotiation registration | read registry entries | `negotiate_lease` (community order 89) and `request_rent_renegotiation` (leases order 108) both create pending renegotiations (LAND-01) |
 
-- The rent-bypass and lease-release findings are proven from the code paths and
-  state transitions, not from an executed season.
-- The CRP cash amplification in LAND-01 is a chain of individually
-  source-verified gates; it was not executed.
-- Stage verdicts for water, infrastructure, machinery and automation rest on
-  registration plus the named engine authorities; those subsystems were
-  sampled, not exhaustively traced.
-- Economic viability is reported separately and is **not demonstrated**. The
-  committed reference year is unprofitable on all three seeds and harvests no
-  crop lots, and no persona run was executed.
+## Not verified (blockers)
+
+- Fixed-seed public-dispatcher run (no explicit operator authorization; runtime
+  behaviour marked **not re-probed**).
+- Profitability of the persona: no 365-day run executed.
+- `bun test` / full check chain: not run by instruction.

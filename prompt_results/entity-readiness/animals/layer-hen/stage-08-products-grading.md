@@ -1,58 +1,37 @@
-# Stage 8 - Products and quality grading
+# Stage 08 — Products and quality grading
 
-Verdict: **Partially functional.** Eggs accrue at the catalog rate, are floor-converted to
-integer units and dozens, carry a persisted grade and origin, and are priced per graded dozen
-with the range premium. The weak points are that sale quality is resolved herd-wide rather
-than lot-by-lot, warm-storage detection is unreachable for ordinary egg lots, and egg
-inventory can be stranded once the last herd is removed.
+**Verdict: Fully functional (source-verified).**
 
 ## Evidence matrix
 
-| # | Claim | Evidence class | Source | Result |
-|---|---|---|---|---|
-| 8.1 | Layer daily output is 0.85 per head per day | committed-artifact | `animals.json:15`; consumed `livestock-tick.ts:1607` | Confirmed |
-| 8.2 | The daily output is split across four ticks and accrues fractionally | source-verified | `livestock-tick-helpers.ts:566-575` (`/4`); `livestock.ts:315-318` | Confirmed |
-| 8.3 | Collection converts to integer units and dozens | source-verified | `registry-livestock.ts:458-462,1532-1543`; species chore `species-husbandry.ts:380-397,408` | Confirmed |
-| 8.4 | Egg base price is 320 cents/dozen from the catalog | committed-artifact | `catalog/data/products/livestock.json:6-19`; `automation-effects.ts:78-81` derives with a 320 fallback | Confirmed |
-| 8.5 | Range eggs carry the 1.12 premium, caged do not | source-verified | `registry-livestock-sales.ts:313-327,737-740,1226-1245` | Confirmed |
-| 8.6 | Egg grade is persisted on the lot, not a caller label | source-verified | `registry-livestock.ts:1996-2011` (`eggLotGrade`); chore `species-husbandry.ts:405,429-437`; `grade` caller arg ignored (`registry-livestock-sales.ts:487-516`) | Confirmed |
-| 8.7 | Spent-hen grade is persisted on the processing lot | source-verified | `animal-care.ts:1357-1410` (`calfCullGrade` + `processingQuality`) |
-| 8.8 | Egg sale price is per graded dozen, not a flat 320 | source-verified | `registry-livestock-sales.ts:612-683,1226-1245` (`settledLotPriceCents` x stage multiplier) | Confirmed |
-| 8.9 | A heat-stressed or medicated flock cannot ship a premium egg during withdrawal | source-verified | Sale gate `livestock-sale-gate.ts:648-666`; egg lot withdrawal `registry-livestock-sales.ts:777-795` | Confirmed |
-| 8.10 | The range premium is resolved for the actual producing herd | source-verified | `eggHousingPremiumMultiplier` is called with one `eggSourceHerd` = first lot with a resolvable origin, else `welfareHerds[0]` (`registry-livestock-sales.ts:720-740`); automated lots carry `AUTO-EGG` origins (`automation-effects.ts:276-280`) that never resolve | **Medium finding LH-F4** |
-| 8.11 | Shell quality is priced per sold lot | source-verified | `eggShellQualityMultiplier` takes the worst over every egg lot plus the live flock average (`registry-livestock-sales.ts:259-307`) | **Medium finding LH-F4** |
-| 8.12 | Warm-stored eggs are detected and spoiled | source-verified | `species-husbandry.ts:1039-1051` reads `stored.holdingTempC`; the egg collect path never writes it (`registry-livestock.ts:2007-2010`), so it defaults to the 7 C safe value | **Low finding LH-F11** |
-| 8.13 | Cold-stored stale eggs step down a grade | source-verified | `species-husbandry.ts:70,1042-1050` (B at 21 days) | Confirmed |
-| 8.14 | Contaminated floor eggs are refused at every sale outlet until disposed | source-verified | `food-safety.ts:544-600,823-880`; `lotFoodSafetyBlock` (`livestock-sale-gate.ts:164-177`); cure `dispose_contaminated_eggs` (`registry/species-husbandry.ts:113-126`) | Confirmed |
-| 8.15 | The automatic collector persists a real egg lot | source-verified | `automation-effects.ts:240-348` | Confirmed |
-| 8.16 | Egg inventory remains sellable after the last herd is removed | source-verified | `removeHead` deletes a zero-head herd (`animal-care.ts:250-255`); `sell_product` is livestock-gated when no herd exists (`registry.ts:1041-1078`) | **Medium finding LH-F20** |
+| Gate | Public surface | Registration / availability | Handler → mutation | Night/scheduler | Persisted state | Observation / alert | Ledger / NAV | Source symbol | Class |
+|---|---|---|---|---|---|---|---|---|---|
+| Daily egg accrual | — | tick | `productUnits += head * unitsPerHead * productionSufficiency`; base 0.85/head/day, split across 4 phases | `advanceHerdForTick` | `herd.productUnits`, `productUnitsByProductId.eggs` | `eggLay.uncollectedEggs` | — | `livestock-tick.ts#advanceHerdForTick`; `livestock-tick-helpers.ts#productUnitsPerHead` | source-verified |
+| Collect to dozens | `manage_livestock action=collect`, `perform_species_chore collect_eggs` | `eggs` catalog `unit: dozen` | `unitsPerPriceUnit = 12`; floor(units/12), capped; `EGG_UNITS_PER_DOZEN = 12` | `collectableFloorEggUnits` after Night breakage | egg lot `quantity` in egg units | `eggsCollectedDozens`, `floorEgg` state | lot `valueCents = dozens × EGG_CENTS_PER_DOZEN` | `species-husbandry.ts#performSpeciesChore`; `registry-livestock.ts` collect | source-verified |
+| Grades persisted | collect/egg chore | — | `eggChoreGrade`: shell < 80 → `B`; range → `free-range A`; else `A`; contamination → `contaminated` + quarantined | — | `lot.grade` | observation lots | grade multiplier | `species-husbandry.ts#eggChoreGrade`; `registry-livestock-sales.ts#eggShellQualityMultiplier` | source-verified |
+| Range premium 1.12 | `sell_product` | `eggHousingPremiumMultiplier` | reads persisted origin herd housing/facility; caller ignored | — | `lot.origin.herdId`, `herd.housing` | observation `eggPremiumMultiplier` | `settlementStageMultiplier` × shell × housing | `registry-livestock-sales.ts#eggHousingPremiumMultiplier` | source-verified |
+| Consistency across outlets | `sell_product` (eggs) | single settlement gate | grade, shell, housing, welfare, cert, residue gates in one function | — | lots | refusals with codes | single price authority | `registry-livestock-sales.ts#sellLivestockProduct` | source-verified |
+| Withdrawal blocks eggs | `sell_product` (eggs) | `RESIDUE_TESTED_PRODUCTS` includes `eggs`; `PRODUCT_RESIDUE_SPECIES.eggs = ['layer']` | `matchingWithdrawalActive` → `WITHDRAWAL_BLOCKED`; residue test may reject/fine | — | `herd.treatments` | rejection + enabling tool | no cash before gate | `engine/food-safety.ts#matchingWithdrawalActive`; `livestock-sale-gate.ts#livestockSaleGate` | source-verified |
+| Heat-stressed egg | — | heat lowers `productUnits` and `eggsPerHenPerDay` via `effectiveYieldMultiplier` | — | tick | `productUnits` | observation | — | `livestock-tick.ts`; `observe-alerts.ts` | source-verified |
+| Processor acceptance | `send_to_processing` (spent hen) | `processorDeliveryAcceptance` | welfare floor, withdrawal, quarantine, clinical sickness, weight band and slot capacity gate | — | — | refusal reasons | — | `engine/livestock-processing.ts#processorDeliveryAcceptance` | source-verified |
 
 ## Trace
 
-- **Public tools/actions** - `manage_livestock action:collect` (`product`, `unit`,
-  `inventoryLotId`, `animalIds`), `perform_species_chore choreId=collect_eggs`,
-  `sell_product` (`product`, `qty`/`quantity`, `channel`, `schedulePickup`, `pickupDay`),
-  `process_livestock`, `set_automation` (egg collector).
-- **Registration/availability** - `manage_livestock` with a herd; `sell_product` in the
-  livestock domain (`LIVESTOCK_ONLY_TOOLS`, `registry.ts:1041-1051`); `perform_species_chore`
-  always registered.
-- **Handler** - `collectLivestock` (`registry-livestock.ts:1194-2080`),
-  `performSpeciesChore` (`species-husbandry.ts:275-595`), `sellLivestockProduct`
-  (`registry-livestock-sales.ts:476-...`), `autoEggCollect` (`automation-effects.ts:240-348`).
-- **Engine mutation** - `productUnits` decrement and inventory lot append; the sale removes
-  lot quantity and posts cash.
-- **Scheduler/Night caller** - the layer tick accrues eggs; `advanceSpeciesChoresNight`
-  decays floor eggs, grades stored lots and runs the automated collector via
-  `runNightAutomations`.
-- **Persisted state and invariants** - inventory lots with `grade`, `origin`,
-  `storageQuality`, `hazardAssay`; `HerdState.productUnits`; `assertInventorySeams`.
-- **Observation/alert** - `eggLay` block (`observe-alerts.ts:4240-4262`), `FLOOR_EGG_DEGRADED`,
-  `EGG_COLD_CHAIN`, `EGG_STALE`, `AUTOMATION_EGGS_COLLECTED`,
-  `AUTOMATION_EGGS_CONTAMINATED`, poultry next-actions collect/sell.
-- **Ledger/NAV settlement** - collection debits `inventory` and credits `livestock_sales`;
-  sale debits `cash` and credits `inventory` plus margin.
-- **Exact source symbols** - `eggLotGrade`, `eggShellQualityMultiplier`,
-  `eggHousingPremiumMultiplier`, `settledLotPriceCents`, `collectableEggUnits`,
-  `collectableFloorEggUnits`, `EGG_CENTS_PER_DOZEN`, `eggPremiumMultiplierFor`,
-  `autoEggCollect`.
-- **Evidence class** - source-verified / committed-artifact. No runtime probe.
+1. Egg units accumulate in `herd.productUnits` at ~0.85/head/day under a
+   complete ration and thermoneutral weather.
+2. Collect converts units to integer dozens (`floor(units / 12)`), stamps a
+   persisted `lot.grade`, and books value at `EGG_CENTS_PER_DOZEN` (catalog
+   derived, 320 fallback).
+3. `sellLivestockProduct` reads persisted origin herd, grades and shell to price
+   the lot. Range eggs carry ×1.12, confinement ×1.0, shell <80 ×0.6, and the
+   caller cannot supply a grade or premium.
+4. `livestockSaleGate` runs per herd via `livestockProductGateBlock`, so an
+   active withdrawal, quarantine or control zone blocks egg settlement.
+5. Spent-hen processing uses `processorDeliveryAcceptance` with the same
+   welfare/withdrawal/quarantine/weight gates.
+
+## Notes
+
+- `EGG_CENTS_PER_DOZEN` is catalog-derived in
+  `src/farmbench/engine/automation-effects.ts` (320 fallback); the automation
+  egg collector uses the same authority.
